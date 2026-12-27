@@ -1,6 +1,4 @@
-import crypto from "node:crypto";
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { startDaemon } from "../src/daemon.ts";
@@ -61,7 +59,6 @@ interface WorkerBlueprint {
   };
   errorMessage?: string;
   steerPrompt?: string;
-  followUpPrompt?: string;
   postMainMessage?: string;
 }
 
@@ -355,6 +352,22 @@ function parsePositiveInt(raw: string | undefined, flag: string): number {
   return n;
 }
 
+function parseNonNegativeInt(raw: string | undefined, flag: string): number {
+  const n = Number(raw);
+  if (!Number.isInteger(n) || n < 0) {
+    throw new Error(`${flag} must be a non-negative integer (got "${raw ?? ""}")`);
+  }
+  return n;
+}
+
+function requireFlagValue(raw: string | undefined, flag: string): string {
+  const trimmed = raw?.trim() ?? "";
+  if (!trimmed || trimmed.startsWith("-")) {
+    throw new Error(`${flag} requires a value`);
+  }
+  return trimmed;
+}
+
 function usage(): void {
   process.stderr.write(
     [
@@ -407,11 +420,11 @@ function parseArgs(argv: string[]): SeedCliOptions {
       i++;
     } else if (arg.startsWith("--conversations=")) {
       conversations = parsePositiveInt(arg.slice(16), "--conversations");
-    } else if (arg === "--conversation-id" && next) {
-      conversationIds.push(next.trim());
+    } else if (arg === "--conversation-id") {
+      conversationIds.push(requireFlagValue(next, "--conversation-id"));
       i++;
     } else if (arg.startsWith("--conversation-id=")) {
-      conversationIds.push(arg.slice(18).trim());
+      conversationIds.push(requireFlagValue(arg.slice(18), "--conversation-id"));
     } else if (arg === "--workers") {
       const exact = parsePositiveInt(next, "--workers");
       minWorkers = exact;
@@ -432,15 +445,15 @@ function parseArgs(argv: string[]): SeedCliOptions {
     } else if (arg.startsWith("--max-workers=")) {
       maxWorkers = parsePositiveInt(arg.slice(14), "--max-workers");
     } else if (arg === "--seed") {
-      seed = parsePositiveInt(next, "--seed");
+      seed = parseNonNegativeInt(next, "--seed");
       i++;
     } else if (arg.startsWith("--seed=")) {
-      seed = parsePositiveInt(arg.slice(7), "--seed");
-    } else if (arg === "--runtime-dir" && next) {
-      runtimeDir = path.resolve(next);
+      seed = parseNonNegativeInt(arg.slice(7), "--seed");
+    } else if (arg === "--runtime-dir") {
+      runtimeDir = path.resolve(requireFlagValue(next, "--runtime-dir"));
       i++;
     } else if (arg.startsWith("--runtime-dir=")) {
-      runtimeDir = path.resolve(arg.slice(14));
+      runtimeDir = path.resolve(requireFlagValue(arg.slice(14), "--runtime-dir"));
     } else if (arg === "--replace") {
       replace = true;
     } else if (arg === "--attach") {
@@ -501,7 +514,7 @@ function buildDemoPlan(options: SeedCliOptions): {
     const suffix = Math.floor(rng() * 0xffff)
       .toString(16)
       .padStart(4, "0");
-    const slug = usedTopics.has(topic) ? `${topic}-${suffix}` : `${topic}-${suffix}`;
+    const slug = usedTopics.has(topic) ? `${topic}-${suffix}` : topic;
     usedTopics.add(topic);
     conversationIds.push(`demo-conv-${slug}`);
   }
@@ -675,6 +688,9 @@ async function stopExistingDaemonIfNeeded(runtimeDir: string, replace: boolean):
       }
       await delay(80);
     }
+    throw new Error(
+      `Existing daemon (pid=${existing.pid}, runtimeDir=${runtimeDir}) did not stop within 5s after /shutdown.`,
+    );
   } else {
     throw new Error(
       `Existing daemon (pid=${existing.pid}) is alive but failed health check (${probe.errorMessage ?? "unhealthy"}). Stop it manually before replacing.`,
@@ -757,6 +773,10 @@ async function seedDirectly(
   return seeded;
 }
 
+function getDemoScenariosPath(runtimeDir: string): string {
+  return path.join(runtimeDir, "demo-scenarios.json");
+}
+
 async function seedViaHttp(
   runtimeDir: string,
   plan: ReturnType<typeof buildDemoPlan>,
@@ -767,6 +787,22 @@ async function seedViaHttp(
       `No healthy tether daemon found in ${runtimeDir}. Omit --attach to start a demo daemon.`,
     );
   }
+
+  const scenariosFile = getDemoScenariosPath(runtimeDir);
+  if (!fs.existsSync(scenariosFile)) {
+    throw new Error(
+      `Daemon in ${runtimeDir} does not appear to be a demo daemon (missing ${scenariosFile}). Refusing to spawn demo workers into a non-demo daemon.`,
+    );
+  }
+  const existingScenarios = JSON.parse(fs.readFileSync(scenariosFile, "utf8")) as Record<
+    string,
+    DemoScenario
+  >;
+  fs.writeFileSync(
+    scenariosFile,
+    JSON.stringify({ ...existingScenarios, ...plan.scenariosByPrompt }, null, 2),
+    { mode: 0o600 },
+  );
 
   const seeded: SeededWorkerInfo[] = [];
   for (const w of plan.workers) {
@@ -789,17 +825,27 @@ async function seedViaHttp(
 
     if (w.targetState === "steering" && w.steerPrompt) {
       await delay(120);
-      await daemonHttpRequest(info, "POST", "/workers/steer", {
+      const steerRes = await daemonHttpRequest(info, "POST", "/workers/steer", {
         worker_id: res.data.worker_id,
         conversation_id: w.conversationId,
         prompt: w.steerPrompt,
       });
+      if (steerRes.status >= 400) {
+        throw new Error(
+          `Failed to steer ${w.name}: HTTP ${steerRes.status} ${JSON.stringify(steerRes.data)}`,
+        );
+      }
     } else if (w.targetState === "closed") {
       await delay(150);
-      await daemonHttpRequest(info, "POST", "/workers/close", {
+      const closeRes = await daemonHttpRequest(info, "POST", "/workers/close", {
         worker_id: res.data.worker_id,
         conversation_id: w.conversationId,
       });
+      if (closeRes.status >= 400) {
+        throw new Error(
+          `Failed to close ${w.name}: HTTP ${closeRes.status} ${JSON.stringify(closeRes.data)}`,
+        );
+      }
     }
 
     const listRes = await daemonHttpRequest<{ workers: WorkerSummary[] }>(
@@ -807,6 +853,11 @@ async function seedViaHttp(
       "GET",
       `/workers?conversation_id=${encodeURIComponent(w.conversationId)}`,
     );
+    if (listRes.status >= 400) {
+      throw new Error(
+        `Failed to list workers for ${w.conversationId}: HTTP ${listRes.status} ${JSON.stringify(listRes.data)}`,
+      );
+    }
     const summary = listRes.data.workers?.find((item) => item.worker_id === res.data.worker_id);
 
     seeded.push({
@@ -894,37 +945,21 @@ async function main(): Promise<void> {
 
   await stopExistingDaemonIfNeeded(options.runtimeDir, options.replace);
 
-  const scenariosFile = path.join(
-    os.tmpdir(),
-    `tether-demo-scenarios-${process.pid}-${crypto.randomUUID().slice(0, 8)}.json`,
-  );
-  fs.writeFileSync(scenariosFile, JSON.stringify(plan.scenariosByPrompt, null, 2), {
-    mode: 0o600,
-  });
-
-  const daemon = await startDaemon({
-    runtimeDir: options.runtimeDir,
-    acpCommand: process.execPath,
-    acpArgs: [DEMO_ACP_SCRIPT],
-    acpEnv: {
-      ...process.env,
-      TETHER_DEMO_SCENARIOS_FILE: scenariosFile,
-    },
-    sandbox: false,
-    enableLoopbackMcp: true,
-  });
-
+  const scenariosFile = getDemoScenariosPath(options.runtimeDir);
+  let daemon: Awaited<ReturnType<typeof startDaemon>> | null = null;
   let cleanedUp = false;
   const cleanup = async () => {
     if (cleanedUp) return;
     cleanedUp = true;
-    for (const w of daemon.manager.listWorkers()) {
-      if (w.status !== "closed") {
-        await daemon.manager.closeWorker(w.worker_id, w.conversation_id).catch(() => {});
+    if (daemon) {
+      for (const w of daemon.manager.listWorkers()) {
+        if (w.status !== "closed") {
+          await daemon.manager.closeWorker(w.worker_id, w.conversation_id).catch(() => {});
+        }
       }
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      await daemon.close();
     }
-    await new Promise<void>((resolve) => setImmediate(resolve));
-    await daemon.close();
     try {
       fs.unlinkSync(scenariosFile);
     } catch {
@@ -933,6 +968,22 @@ async function main(): Promise<void> {
   };
 
   try {
+    fs.mkdirSync(options.runtimeDir, { recursive: true, mode: 0o700 });
+    fs.writeFileSync(scenariosFile, JSON.stringify(plan.scenariosByPrompt, null, 2), {
+      mode: 0o600,
+    });
+
+    daemon = await startDaemon({
+      runtimeDir: options.runtimeDir,
+      acpCommand: process.execPath,
+      acpArgs: [DEMO_ACP_SCRIPT],
+      acpEnv: {
+        ...process.env,
+        TETHER_DEMO_SCENARIOS_FILE: scenariosFile,
+      },
+      sandbox: false,
+      enableLoopbackMcp: true,
+    });
     const seeded = await seedDirectly(daemon.manager, plan);
     const endpoint =
       daemon.info.transport === "unix"
@@ -965,8 +1016,18 @@ async function main(): Promise<void> {
   }
 }
 
-const isMain = process.argv[1] === fileURLToPath(import.meta.url);
-if (isMain) {
+function isMainModule(): boolean {
+  const entry = process.argv[1];
+  if (!entry) return false;
+  const selfPath = fileURLToPath(import.meta.url);
+  try {
+    return fs.realpathSync(entry) === fs.realpathSync(selfPath);
+  } catch {
+    return path.resolve(entry) === path.resolve(selfPath);
+  }
+}
+
+if (isMainModule()) {
   main().catch((err) => {
     process.stderr.write(`Error: ${err instanceof Error ? err.message : String(err)}\n`);
     process.exit(1);
