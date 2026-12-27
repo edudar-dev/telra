@@ -181,6 +181,14 @@ describe("sidebar Antigravity theme & preset matching", () => {
     assert.doesNotMatch(html, /box-shadow:\s*0 6px 20px rgba\(0, 0, 0, 0\.28\)/);
     assert.match(html, /@media\s*\(prefers-contrast:\s*more\)/);
     assert.match(html, /@media\s*\(forced-colors:\s*active\)/);
+    assert.match(html, /--accent:\s*var\(--color-ring-primary,\s*var\(--color-text-info,/);
+    assert.match(html, /contrast-color\(var\(--accent\)\)/);
+    assert.match(html, /\.model-trigger\[aria-expanded="true"\]\s*\{[^}]*var\(--accent-bg\)/s);
+    assert.match(html, /\.perm-trigger\[aria-expanded="true"\]\s*\{[^}]*var\(--accent-bg\)/s);
+    assert.match(html, /\.popover-row\.selected\s*\{[^}]*var\(--accent-bg\)/s);
+    assert.match(html, /\.perm-opt\.selected\s*\{[^}]*var\(--accent-bg\)/s);
+    assert.match(html, /\.popover-check\s*\{[^}]*var\(--accent\)/s);
+    assert.match(html, /\.perm-opt-check\s*\{[^}]*var\(--accent\)/s);
   });
 
   it("applies host variables on initialize, clears stale variables on switch, and updates host fonts in place", async () => {
