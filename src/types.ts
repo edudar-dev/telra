@@ -110,6 +110,15 @@ export interface MainInboxMessage {
   ts: string;
 }
 
+export interface ConversationSummary {
+  conversation_id: string;
+  worker_count: number;
+  active_count: number;
+  pending_permissions: number;
+  worker_names: string[];
+  last_activity_at: string;
+}
+
 export interface PollEventsResult {
   conversation_id: string | null;
   workers: WorkerSummary[];
@@ -118,6 +127,7 @@ export interface PollEventsResult {
   pending_permissions: PendingPermissionSummary[];
   next_seq: number;
   main_messages: MainInboxMessage[];
+  available_conversations?: ConversationSummary[];
 }
 
 export interface WorkerResultPayload {

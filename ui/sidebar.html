@@ -212,8 +212,11 @@
     display: flex;
     align-items: center;
     gap: 4px;
+    padding-right: 12px;
     overflow-x: auto;
     scrollbar-width: none;
+    -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 16px), transparent);
+    mask-image: linear-gradient(to right, #000 calc(100% - 16px), transparent);
   }
   .switcher::-webkit-scrollbar { display: none; }
 
@@ -699,6 +702,10 @@
     background: var(--danger-bg);
     color: var(--danger);
   }
+  .icon-btn.neutral:hover {
+    background: var(--bg-secondary);
+    color: var(--text-primary);
+  }
 
   .warnings {
     padding: 5px 8px;
@@ -747,6 +754,109 @@
     border: 1px solid var(--border-secondary);
     padding: 1px 5px;
     border-radius: 4px;
+  }
+
+  .empty-picker {
+    margin: auto;
+    width: 100%;
+    max-width: 340px;
+    padding: 20px 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .empty-picker-header {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+  }
+  .empty-picker-title {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text-primary);
+  }
+  .empty-picker-desc {
+    font-size: 12px;
+    line-height: 1.45;
+    color: var(--text-tertiary);
+  }
+  .conv-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .conv-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    width: 100%;
+    padding: 9px 11px;
+    border-radius: var(--radius-md);
+    border: 1px solid var(--border-secondary);
+    background: var(--bg-secondary);
+    color: var(--text-primary);
+    text-align: left;
+    cursor: pointer;
+    transition: background 120ms ease, border-color 120ms ease;
+  }
+  .conv-item:hover {
+    background: var(--bg-tertiary);
+    border-color: var(--border-primary);
+  }
+  .conv-item-main {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+    flex: 1 1 auto;
+  }
+  .conv-item-top {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    min-width: 0;
+  }
+  .conv-item-names {
+    font-size: 12.5px;
+    font-weight: 500;
+    color: var(--text-primary);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .conv-item-time {
+    margin-left: auto;
+    font-size: 10.5px;
+    color: var(--text-tertiary);
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+  .conv-item-meta {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 4px 8px;
+    font-size: 11px;
+    color: var(--text-tertiary);
+  }
+  .conv-item-id {
+    font-family: var(--mono);
+    font-size: 10.5px;
+    color: var(--text-secondary);
+    background: var(--bg-tertiary);
+    padding: 0 5px;
+    border-radius: 4px;
+  }
+  .conv-item-perm {
+    color: var(--warning);
+    font-weight: 500;
+  }
+  .conv-item-chevron {
+    color: var(--text-tertiary);
+    flex-shrink: 0;
+    display: inline-flex;
+    align-items: center;
   }
 
   /* Assistant prose flows directly on surface like Antigravity chat */
@@ -1298,6 +1408,7 @@
   <header class="topbar">
     <div class="topbar-row">
       <div id="switcher" class="switcher"></div>
+      <button id="switchConvBtn" class="icon-btn neutral" type="button" title="Switch conversation" aria-label="Switch conversation" style="display:none"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 5.5h8m0 0L10 3m2.5 2.5L10 8"/><path d="M11.5 10.5h-8m0 0L6 8m-2.5 2.5L6 13"/></svg></button>
       <button id="closeWorkerBtn" class="icon-btn" type="button" title="Close worker" aria-label="Close worker" style="display:none">×</button>
     </div>
     <div id="warningsBar" class="warnings" style="display:none"></div>
@@ -1740,6 +1851,9 @@
   // ---- App State ----
   const state = {
     conversationId: null,
+    scopeSource: null,
+    availableConversations: [],
+    userDetached: false,
     workers: [],
     activeWorkerId: null,
     eventsByWorker: new Map(),
@@ -1791,10 +1905,16 @@
       const compact = node.getAttribute("data-live-compact") === "1";
       node.textContent = `${prefix}${formatDuration(now - startMs, compact)}`;
     }
+    const relNodes = els.stream.querySelectorAll("[data-rel-ts]");
+    for (const node of relNodes) {
+      const iso = node.getAttribute("data-rel-ts");
+      if (iso) node.textContent = formatRelativeTime(iso);
+    }
   }
 
   const els = {
     switcher: document.getElementById("switcher"),
+    switchConvBtn: document.getElementById("switchConvBtn"),
     configBar: document.getElementById("configBar"),
     modelPopover: document.getElementById("modelPopover"),
     modelPickerBtn: document.getElementById("modelPickerBtn"),
@@ -1881,10 +2001,26 @@
     return "";
   }
 
-  function resetConversationScope(nextConvId) {
-    const normalized = typeof nextConvId === "string" && nextConvId.trim() ? nextConvId.trim() : null;
-    if (normalized === state.conversationId) return false;
-    state.conversationId = normalized;
+  function formatShortConvId(id) {
+    const text = String(id || "");
+    return text.length <= 12 ? text : `${text.slice(0, 8)}…`;
+  }
+
+  function formatRelativeTime(iso) {
+    const ms = parseTs(iso);
+    if (!ms) return "";
+    const diff = Math.max(0, Date.now() - ms);
+    const sec = Math.floor(diff / 1000);
+    if (sec < 5) return "just now";
+    if (sec < 60) return `${sec}s ago`;
+    const min = Math.floor(sec / 60);
+    if (min < 60) return `${min}m ago`;
+    const hr = Math.floor(min / 60);
+    if (hr < 24) return `${hr}h ago`;
+    return `${Math.floor(hr / 24)}d ago`;
+  }
+
+  function clearConversationCache() {
     state.workers = [];
     state.activeWorkerId = null;
     state.eventsByWorker.clear();
@@ -1898,13 +2034,37 @@
     closePicker();
     closePermPicker();
     closeMention();
+  }
+
+  function setConversationScope(nextConvId, source = "host") {
+    const normalized = typeof nextConvId === "string" ? nextConvId.trim() : "";
+    if (!normalized) return false;
+    if (normalized === state.conversationId) {
+      if (source === "host") {
+        state.scopeSource = "host";
+        state.userDetached = false;
+      }
+      return false;
+    }
+    state.conversationId = normalized;
+    state.scopeSource = source;
+    if (source === "host") {
+      state.userDetached = false;
+    }
+    state.availableConversations = [];
+    clearConversationCache();
     return true;
   }
 
-  function setConversationScope(nextConvId) {
-    const normalized = typeof nextConvId === "string" ? nextConvId.trim() : "";
-    if (!normalized) return false;
-    return resetConversationScope(normalized);
+  function detachConversation() {
+    if (state.scopeSource === "host") return;
+    state.conversationId = null;
+    state.scopeSource = null;
+    state.userDetached = true;
+    state.availableConversations = [];
+    clearConversationCache();
+    render();
+    if (connected) void pollOnce(true);
   }
 
   function mergePollResult(data, expectedConvId) {
@@ -1913,8 +2073,11 @@
     if (expectedConvId !== undefined && expectedConvId !== state.conversationId) {
       return;
     }
+    if (!incomingConv && state.conversationId) {
+      return;
+    }
     if (incomingConv && incomingConv !== state.conversationId) {
-      setConversationScope(incomingConv);
+      setConversationScope(incomingConv, "host");
       if (expectedConvId !== undefined) {
         state.pendingRepoll = true;
         render();
@@ -1923,6 +2086,25 @@
     }
     if (Array.isArray(data.workers)) {
       state.workers = data.workers;
+    }
+    if (!state.conversationId && Array.isArray(data.available_conversations)) {
+      state.availableConversations = data.available_conversations;
+    } else if (state.conversationId) {
+      state.availableConversations = [];
+    }
+    if (
+      !state.conversationId &&
+      state.workers.length === 0 &&
+      !state.userDetached &&
+      state.availableConversations.length === 1
+    ) {
+      const sole = state.availableConversations[0];
+      if (sole && sole.conversation_id) {
+        setConversationScope(sole.conversation_id, "auto");
+        render();
+        if (connected) void pollOnce(true);
+        return;
+      }
     }
     if (!state.activeWorkerId || !state.workers.some((w) => w.worker_id === state.activeWorkerId)) {
       state.activeWorkerId = data.active_worker_id || state.workers[0]?.worker_id || null;
@@ -1959,6 +2141,10 @@
 
   function renderSwitcher() {
     els.switcher.innerHTML = "";
+    const showSwitch = Boolean(
+      state.conversationId && (state.scopeSource === "auto" || state.scopeSource === "manual"),
+    );
+    els.switchConvBtn.style.display = showSwitch ? "inline-flex" : "none";
     if (state.workers.length === 0) {
       const span = document.createElement("span");
       span.style.color = "var(--text-tertiary)";
@@ -2231,6 +2417,80 @@
 
   function renderStream(worker) {
     if (!worker) {
+      if (!state.conversationId && state.availableConversations.length > 0) {
+        const pickerKey =
+          "__picker__:" +
+          state.availableConversations
+            .map(
+              (c) =>
+                `${c.conversation_id}:${c.worker_count}:${c.active_count}:${c.pending_permissions}:${(c.worker_names || []).join(",")}:${c.last_activity_at}:${formatRelativeTime(c.last_activity_at)}`,
+            )
+            .join("|");
+        if (state.lastStreamKey === pickerKey) return;
+        state.lastStreamKey = pickerKey;
+
+        const wrap = document.createElement("div");
+        wrap.className = "empty-picker";
+        wrap.innerHTML = `
+          <div class="empty-picker-header">
+            <div class="empty-picker-title">Select a conversation</div>
+            <div class="empty-picker-desc">Opened without a conversation scope. Choose a session with workers to attach.</div>
+          </div>
+        `;
+        const list = document.createElement("div");
+        list.className = "conv-list";
+        for (const conv of state.availableConversations) {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "conv-item";
+          const dotClass =
+            conv.pending_permissions > 0
+              ? "needs_permission"
+              : conv.active_count > 0
+                ? "running"
+                : "idle";
+          const names =
+            Array.isArray(conv.worker_names) && conv.worker_names.length > 0
+              ? conv.worker_names.join(", ")
+              : formatShortConvId(conv.conversation_id);
+          const countLabel = `${conv.worker_count} ${conv.worker_count === 1 ? "worker" : "workers"}`;
+          const activeLabel = conv.active_count > 0 ? `${conv.active_count} active` : "idle";
+          const relTime = formatRelativeTime(conv.last_activity_at);
+          const permBadge =
+            conv.pending_permissions > 0
+              ? `<span class="conv-item-perm">${conv.pending_permissions} permission${conv.pending_permissions === 1 ? "" : "s"}</span>`
+              : "";
+          btn.innerHTML = `
+            <span class="conv-item-main">
+              <span class="conv-item-top">
+                <span class="dot ${dotClass}"></span>
+                <span class="conv-item-names">${escapeHtml(names)}</span>
+                ${relTime ? `<span class="conv-item-time" data-rel-ts="${escapeHtml(conv.last_activity_at)}">${escapeHtml(relTime)}</span>` : ""}
+              </span>
+              <span class="conv-item-meta">
+                <span class="conv-item-id">${escapeHtml(formatShortConvId(conv.conversation_id))}</span>
+                <span>${escapeHtml(countLabel)}</span>
+                <span>${escapeHtml(activeLabel)}</span>
+                ${permBadge}
+              </span>
+            </span>
+            <span class="conv-item-chevron">${CHEVRON_SVG}</span>
+          `;
+          btn.onclick = () => {
+            state.userDetached = false;
+            if (setConversationScope(conv.conversation_id, "manual")) {
+              render();
+              if (connected) void pollOnce(true);
+            }
+          };
+          list.appendChild(btn);
+        }
+        wrap.appendChild(list);
+        els.stream.innerHTML = "";
+        els.stream.appendChild(wrap);
+        return;
+      }
+
       if (state.lastStreamKey === "__empty__") return;
       state.lastStreamKey = "__empty__";
       els.stream.innerHTML =
@@ -2656,6 +2916,7 @@
       return;
     }
     state.pollInFlight = true;
+    state.pendingRepoll = false;
     const reqConvId = state.conversationId;
     try {
       const workerId = state.activeWorkerId || undefined;
@@ -2720,6 +2981,7 @@
       if (state.permOpen) closePermPicker();
     }
   });
+  els.switchConvBtn.addEventListener("click", () => detachConversation());
   els.closeWorkerBtn.addEventListener("click", () => void closeActiveWorker());
   els.syncContextBtn.addEventListener("click", () => void handleSyncContext());
   els.sendMainBtn.addEventListener("click", () => void handleSendMain());
@@ -2764,27 +3026,41 @@
   // ---- Register Handlers Before Connect ----
   handlers.ontoolinput = (params) => {
     const convId = extractConversationId(params && params.arguments) || extractConversationId(params);
-    if (convId && setConversationScope(convId)) {
+    if (!convId) return;
+    const prevSource = state.scopeSource;
+    if (setConversationScope(convId, "host")) {
       render();
       if (connected) void pollOnce(true);
+    } else if (prevSource !== state.scopeSource) {
+      render();
     }
   };
   handlers.ontoolresult = (result) => {
     if (result && result.structuredContent) {
       const sc = result.structuredContent;
       const convId = extractConversationId(sc);
-      const switched = convId
-        ? setConversationScope(convId)
-        : Object.prototype.hasOwnProperty.call(sc, "conversation_id")
-          ? resetConversationScope(null)
-          : false;
+      if (convId) {
+        const switched = setConversationScope(convId, "host");
+        mergePollResult(sc);
+        if (switched && connected) void pollOnce(true);
+        return;
+      }
+      if (Object.prototype.hasOwnProperty.call(sc, "conversation_id") && sc.conversation_id === null) {
+        if (state.scopeSource === "host") {
+          state.conversationId = null;
+          state.scopeSource = null;
+          state.userDetached = false;
+          clearConversationCache();
+        } else if (state.conversationId) {
+          return;
+        }
+      }
       mergePollResult(sc);
-      if (switched && connected) void pollOnce(true);
     }
   };
   handlers.onhostcontextchanged = (ctx) => {
     const convId = extractConversationId(ctx);
-    if (convId && setConversationScope(convId)) {
+    if (convId && setConversationScope(convId, "host")) {
       render();
       if (connected) void pollOnce(true);
       return;
@@ -2805,7 +3081,7 @@
       applyHostContext((init && init.hostContext) || {});
       const initConvId = extractConversationId(hostContext);
       if (initConvId) {
-        setConversationScope(initConvId);
+        setConversationScope(initConvId, "host");
       }
       rpcNotify("ui/notifications/initialized", {});
       render();

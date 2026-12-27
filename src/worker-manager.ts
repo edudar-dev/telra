@@ -6,6 +6,7 @@ import {
   extractOrderedConfigEntries,
   normalizeConversationId,
   WorkerError,
+  type ConversationSummary,
   type MainInboxMessage,
   type PendingPermissionSummary,
   type PermissionOption,
@@ -779,8 +780,62 @@ export class WorkerManager extends EventEmitter {
     return filtered.map((w) => this.toSummary(w));
   }
 
+  listConversations(): ConversationSummary[] {
+    const grouped = new Map<string, WorkerRecord[]>();
+    for (const worker of this.workers.values()) {
+      if (!worker.conversationId || worker.status === "closed") continue;
+      const list = grouped.get(worker.conversationId);
+      if (list) {
+        list.push(worker);
+      } else {
+        grouped.set(worker.conversationId, [worker]);
+      }
+    }
+
+    const activeStatuses = new Set<WorkerStatus>([
+      "starting",
+      "running",
+      "steering",
+      "needs_permission",
+    ]);
+
+    const summaries: ConversationSummary[] = [];
+    for (const [conversationId, workers] of grouped.entries()) {
+      let activeCount = 0;
+      let pendingPermissions = 0;
+      let lastActivityAt = "";
+      const workerNames: string[] = [];
+
+      for (const w of workers) {
+        if (activeStatuses.has(w.status)) activeCount += 1;
+        pendingPermissions += w.pendingPermissions.size;
+        workerNames.push(w.name);
+        if (w.updatedAt > lastActivityAt) {
+          lastActivityAt = w.updatedAt;
+        }
+      }
+
+      summaries.push({
+        conversation_id: conversationId,
+        worker_count: workers.length,
+        active_count: activeCount,
+        pending_permissions: pendingPermissions,
+        worker_names: workerNames,
+        last_activity_at: lastActivityAt,
+      });
+    }
+
+    summaries.sort(
+      (a, b) =>
+        b.last_activity_at.localeCompare(a.last_activity_at) ||
+        a.conversation_id.localeCompare(b.conversation_id),
+    );
+    return summaries;
+  }
+
   pollEvents(workerId?: string, sinceSeq = 0, conversationId?: string): PollEventsResult {
     const scope = normalizeConversationId(conversationId);
+    const availableConversations = scope ? undefined : this.listConversations();
     const workers = this.listWorkers(scope, { strict: true });
     const scopedMessages = this.mainInbox.filter((m) => m.conversation_id === scope);
     const requested = workerId ? this.workers.get(workerId) : undefined;
@@ -803,6 +858,7 @@ export class WorkerManager extends EventEmitter {
         pending_permissions: [],
         next_seq: 0,
         main_messages: scopedMessages,
+        ...(availableConversations ? { available_conversations: availableConversations } : {}),
       };
     }
 
@@ -816,6 +872,7 @@ export class WorkerManager extends EventEmitter {
         pending_permissions: [],
         next_seq: 0,
         main_messages: scopedMessages,
+        ...(availableConversations ? { available_conversations: availableConversations } : {}),
       };
     }
     this.activeWorkerByConversation.set(scope, chosenId);
@@ -839,6 +896,7 @@ export class WorkerManager extends EventEmitter {
       pending_permissions: pendingPermissions,
       next_seq: worker.nextSeq - 1,
       main_messages: scopedMessages,
+      ...(availableConversations ? { available_conversations: availableConversations } : {}),
     };
   }
 
