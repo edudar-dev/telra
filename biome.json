@@ -28,6 +28,9 @@
         "useImportType": "error",
         "useNodejsImportProtocol": "error"
       },
+      "suspicious": {
+        "noVar": "error"
+      },
       "nursery": {
         "noFloatingPromises": "error",
         "noMisusedPromises": "error"
