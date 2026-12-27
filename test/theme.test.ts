@@ -1443,9 +1443,7 @@ describe("sidebar unscoped conversation discovery & host lock-in", () => {
     assert.equal(prevented, true);
     const openLinkReq = harness.postedMessages.find(
       (m): m is { method: string; params: { url: string } } =>
-        typeof m === "object" &&
-        m !== null &&
-        (m as { method?: string }).method === "ui/open-link",
+        typeof m === "object" && m !== null && (m as { method?: string }).method === "ui/open-link",
     );
     assert.equal(openLinkReq?.params.url, "file:///Users/edudar/Code/tether/test/workers.test.ts");
   });
