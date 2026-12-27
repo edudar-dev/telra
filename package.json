@@ -16,6 +16,7 @@
     "format": "biome format --write",
     "format:check": "biome format",
     "validate": "agy plugin validate --strict .",
+    "demo:seed": "node scripts/seed-demo.ts",
     "start:daemon": "node src/daemon.ts",
     "start:mcp": "node src/mcp-server.ts"
   },
