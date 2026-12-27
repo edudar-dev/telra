@@ -104,6 +104,13 @@
     --shadow-lg-fallback: 0 10px 28px rgba(0, 0, 0, 0.16);
   }
 
+  :root[data-contrast="strong"] {
+    --border-primary: var(--color-border-primary, color-mix(in oklab, var(--text-primary) 34%, transparent));
+    --border-secondary: var(--color-border-secondary, color-mix(in oklab, var(--text-primary) 22%, transparent));
+    --text-secondary: var(--color-text-secondary, color-mix(in oklab, var(--text-primary) 82%, var(--bg-primary)));
+    --text-tertiary: var(--color-text-tertiary, color-mix(in oklab, var(--text-primary) 70%, var(--bg-primary)));
+  }
+
   @media (prefers-contrast: more) {
     :root {
       --border-primary: var(--color-border-primary, color-mix(in oklab, var(--text-primary) 34%, transparent));
@@ -1421,22 +1428,22 @@
   const ANTIGRAVITY_PRESET_SEEDS = {
     dark: {
       "catppuccin": { background: "#1e1e2e", foreground: "#cdd6f4", primary: "#cba6f7", primaryForeground: "#11111b", codeForeground: "#f5c2e7", card: "#24273a", border: "rgba(205, 214, 244, 0.14)", link: "#89b4fa", success: "#a6e3a1", warning: "#f9e2af", error: "#f38ba8" },
-      "everforest": { background: "#2d353b", foreground: "#d3c6aa", primary: "#a7c080", primaryForeground: "#232a2e", codeForeground: "#83c092", card: "#343f44", border: "rgba(211, 198, 170, 0.16)", link: "#7fbbb3", success: "#a7c080", warning: "#dbbc7f", error: "#e67e80" },
-      "gruvbox material": { background: "#282828", foreground: "#d4be98", primary: "#d8a657", primaryForeground: "#1d2021", codeForeground: "#a9b665", card: "#32302f", border: "rgba(212, 190, 152, 0.16)", link: "#7daea3", success: "#a9b665", warning: "#d8a657", error: "#ea6962" },
-      "dracula": { background: "#282a36", foreground: "#f8f8f2", primary: "#bd93f9", primaryForeground: "#1e1f29", codeForeground: "#ff79c6", card: "#303341", border: "rgba(248, 248, 242, 0.15)", link: "#8be9fd", success: "#50fa7b", warning: "#f1fa8c", error: "#ff5555" },
-      "monokai": { background: "#272822", foreground: "#f8f8f2", primary: "#a6e22e", primaryForeground: "#1e1f1c", codeForeground: "#f92672", card: "#30312a", border: "rgba(248, 248, 242, 0.15)", link: "#66d9ef", success: "#a6e22e", warning: "#e6db74", error: "#f92672" },
-      "nord": { background: "#2e3440", foreground: "#eceff4", primary: "#88c0d0", primaryForeground: "#242933", codeForeground: "#8fbcbb", card: "#3b4252", border: "rgba(236, 239, 244, 0.15)", link: "#81a1c1", success: "#a3be8c", warning: "#ebcb8b", error: "#bf616a" },
-      "one dark pro": { background: "#282c34", foreground: "#abb2bf", primary: "#61afef", primaryForeground: "#1e222a", codeForeground: "#c678dd", card: "#2f343e", border: "rgba(171, 178, 191, 0.16)", link: "#61afef", success: "#98c379", warning: "#e5c07b", error: "#e06c75" },
-      "solarized dark": { background: "#002b36", foreground: "#93a1a1", primary: "#268bd2", primaryForeground: "#fdf6e3", codeForeground: "#2aa198", card: "#073642", border: "rgba(147, 161, 161, 0.2)", link: "#268bd2", success: "#859900", warning: "#b58900", error: "#dc322f" },
+      "everforest": { background: "#2d353b", foreground: "#d3c6aa", primary: "#a7c080", primaryForeground: "#232a2e", codeForeground: "#83c092", card: "#343f44", border: "rgba(211, 198, 170, 0.16)", link: "#7fbbb3", success: "#a7c080", warning: "#dbbc7f", error: "#ee8c8e" },
+      "gruvbox material": { background: "#282828", foreground: "#d4be98", primary: "#d8a657", primaryForeground: "#1d2021", codeForeground: "#a9b665", card: "#32302f", border: "rgba(212, 190, 152, 0.16)", link: "#89b482", success: "#a9b665", warning: "#d8a657", error: "#f07c74" },
+      "dracula": { background: "#282a36", foreground: "#f8f8f2", primary: "#bd93f9", primaryForeground: "#1e1f29", codeForeground: "#ff92d0", card: "#303341", border: "rgba(248, 248, 242, 0.15)", link: "#8be9fd", success: "#50fa7b", warning: "#f1fa8c", error: "#ff7b7b" },
+      "monokai": { background: "#272822", foreground: "#f8f8f2", primary: "#a6e22e", primaryForeground: "#1e1f1c", codeForeground: "#ff85b3", card: "#30312a", border: "rgba(248, 248, 242, 0.15)", link: "#66d9ef", success: "#a6e22e", warning: "#e6db74", error: "#ff669d" },
+      "nord": { background: "#2e3440", foreground: "#eceff4", primary: "#88c0d0", primaryForeground: "#242933", codeForeground: "#9fd0cf", card: "#3b4252", border: "rgba(236, 239, 244, 0.15)", link: "#88c0d0", success: "#a3be8c", warning: "#ebcb8b", error: "#f0a1a8" },
+      "one dark pro": { background: "#282c34", foreground: "#abb2bf", primary: "#61afef", primaryForeground: "#1e222a", codeForeground: "#d193e6", card: "#2f343e", border: "rgba(171, 178, 191, 0.16)", link: "#61afef", success: "#98c379", warning: "#e5c07b", error: "#eb838c" },
+      "solarized dark": { background: "#002b36", foreground: "#93a1a1", primary: "#1a6ba6", primaryForeground: "#fdf6e3", codeForeground: "#35bdb3", card: "#073642", border: "rgba(147, 161, 161, 0.2)", link: "#58ace8", success: "#a5bf15", warning: "#d9a404", error: "#f27977" },
       "tokyo night": { background: "#1a1b26", foreground: "#c0caf5", primary: "#7aa2f7", primaryForeground: "#15161e", codeForeground: "#bb9af7", card: "#24283b", border: "rgba(192, 202, 245, 0.15)", link: "#7dcfff", success: "#9ece6a", warning: "#e0af68", error: "#f7768e" },
       "vesper": { background: "#101010", foreground: "#e4e4e4", primary: "#ffc799", primaryForeground: "#101010", codeForeground: "#99ffe4", card: "#181818", border: "rgba(228, 228, 228, 0.13)", link: "#ffc799", success: "#99ffe4", warning: "#ffc799", error: "#ff8080" },
     },
     light: {
-      "catppuccin": { background: "#eff1f5", foreground: "#4c4f69", primary: "#8839ef", primaryForeground: "#ffffff", codeForeground: "#ea76cb", card: "#e6e9ef", border: "rgba(76, 79, 105, 0.16)", link: "#1e66f5", success: "#40a02b", warning: "#df8e1d", error: "#d20f39" },
-      "everforest": { background: "#fdf6e3", foreground: "#5c6a72", primary: "#8da101", primaryForeground: "#ffffff", codeForeground: "#35a77c", card: "#f4f0d9", border: "rgba(92, 106, 114, 0.18)", link: "#3a94c5", success: "#8da101", warning: "#dfa000", error: "#f85552" },
-      "gruvbox material": { background: "#fbf1c7", foreground: "#654735", primary: "#b47109", primaryForeground: "#fbf1c7", codeForeground: "#6c782e", card: "#f2e5bc", border: "rgba(101, 71, 53, 0.18)", link: "#45707a", success: "#6c782e", warning: "#b47109", error: "#c14a4a" },
-      "one light": { background: "#fafafa", foreground: "#383a42", primary: "#4078f2", primaryForeground: "#ffffff", codeForeground: "#a626a4", card: "#f0f0f1", border: "rgba(56, 58, 66, 0.14)", link: "#4078f2", success: "#50a14f", warning: "#c18401", error: "#e45649" },
-      "solarized light": { background: "#fdf6e3", foreground: "#586e75", primary: "#268bd2", primaryForeground: "#fdf6e3", codeForeground: "#2aa198", card: "#eee8d5", border: "rgba(88, 110, 117, 0.2)", link: "#268bd2", success: "#859900", warning: "#b58900", error: "#dc322f" },
+      "catppuccin": { background: "#eff1f5", foreground: "#4c4f69", primary: "#8839ef", primaryForeground: "#ffffff", codeForeground: "#9d2f7f", card: "#e6e9ef", border: "rgba(76, 79, 105, 0.16)", link: "#1a56d6", success: "#256d1b", warning: "#8d5500", error: "#c20e35" },
+      "everforest": { background: "#fdf6e3", foreground: "#505d64", primary: "#526600", primaryForeground: "#ffffff", codeForeground: "#1c6d4e", card: "#f4f0d9", border: "rgba(80, 93, 100, 0.18)", link: "#22658d", success: "#4c6100", warning: "#825c00", error: "#bd2a27" },
+      "gruvbox material": { background: "#fbf1c7", foreground: "#5c4030", primary: "#8a5607", primaryForeground: "#fbf1c7", codeForeground: "#4f591f", card: "#f2e5bc", border: "rgba(92, 64, 48, 0.18)", link: "#325860", success: "#4f591f", warning: "#855206", error: "#a83333" },
+      "one light": { background: "#fafafa", foreground: "#383a42", primary: "#285fd6", primaryForeground: "#ffffff", codeForeground: "#932091", card: "#f0f0f1", border: "rgba(56, 58, 66, 0.14)", link: "#285fd6", success: "#2c732b", warning: "#875c00", error: "#c73427" },
+      "solarized light": { background: "#fdf6e3", foreground: "#4e6268", primary: "#1a6ba6", primaryForeground: "#fdf6e3", codeForeground: "#176a64", card: "#eee8d5", border: "rgba(78, 98, 104, 0.2)", link: "#1a6ba6", success: "#516600", warning: "#7d5e00", error: "#bd2523" },
     },
   };
 
@@ -1446,7 +1453,17 @@
     return trimmed ? trimmed : "";
   }
 
-  function resolveThemeSeeds(ctx, mode) {
+  function isStrongContrastEnabled(ctx) {
+    const ext = ctx && typeof ctx["com.google.antigravity/theme"] === "object"
+      ? ctx["com.google.antigravity/theme"]
+      : null;
+    return Boolean(
+      (ext && (ext.strongContrast || ext.contrast === "strong" || ext.contrast === "high"))
+      || (ctx && (ctx.strongContrast || ctx.contrast === "strong" || ctx.contrast === "high"))
+    );
+  }
+
+  function resolveThemeSeeds(ctx, mode, strongContrast) {
     const ext = ctx && typeof ctx["com.google.antigravity/theme"] === "object"
       ? ctx["com.google.antigravity/theme"]
       : null;
@@ -1455,23 +1472,17 @@
     const modePresets = ANTIGRAVITY_PRESET_SEEDS[mode] || {};
     const presetSeeds = presetKey && modePresets[presetKey] ? modePresets[presetKey] : null;
     const customSeeds = (ext && typeof ext.seeds === "object" && ext.seeds)
-      || (ctx.styles && typeof ctx.styles.seeds === "object" && ctx.styles.seeds)
+      || (ctx.styles && typeof ctx.styles === "object" && typeof ctx.styles.seeds === "object" && ctx.styles.seeds)
       || (typeof ctx.seeds === "object" && ctx.seeds)
       || null;
-    const strongContrast = Boolean(
-      (ext && (ext.strongContrast || ext.contrast === "strong" || ext.contrast === "high"))
-      || ctx.strongContrast
-      || ctx.contrast === "strong"
-      || ctx.contrast === "high"
-    );
     if (!presetSeeds && !customSeeds) return null;
     const merged = { ...(presetSeeds || {}), ...(customSeeds || {}) };
     const derived = {};
     const bg = normalizeColorSeed(merged.background);
     const fg = normalizeColorSeed(merged.foreground);
     const card = normalizeColorSeed(strongContrast ? (merged.cardStrong || merged.card) : merged.card);
-    const border = normalizeColorSeed(strongContrast ? (merged.borderStrong || merged.border) : merged.border);
-    const cardBorder = normalizeColorSeed(strongContrast ? (merged.cardBorderStrong || merged.cardBorder) : merged.cardBorder);
+    const border = normalizeColorSeed(strongContrast ? merged.borderStrong : merged.border);
+    const cardBorder = normalizeColorSeed(strongContrast ? merged.cardBorderStrong : merged.cardBorder);
     const primary = normalizeColorSeed(merged.primary);
     const primaryFg = normalizeColorSeed(merged.primaryForeground);
     const codeFg = normalizeColorSeed(merged.codeForeground);
@@ -1499,28 +1510,72 @@
 
   function applyHostContext(ctx) {
     if (!ctx || typeof ctx !== "object") return;
-    const prevStyles = hostContext && typeof hostContext.styles === "object" ? hostContext.styles : {};
+    const prevTheme =
+      document.documentElement.getAttribute("data-theme")
+      || (hostContext && (hostContext.theme === "light" || hostContext.theme === "dark") ? hostContext.theme : "");
+    const prevStyles =
+      hostContext && hostContext.styles && typeof hostContext.styles === "object"
+        ? hostContext.styles
+        : {};
+    const hasStylesKey = "styles" in ctx;
     const nextStyles = ctx.styles && typeof ctx.styles === "object" ? ctx.styles : null;
+
+    let mergedStyles = prevStyles;
+    if (hasStylesKey) {
+      if (nextStyles) {
+        const prevCss = prevStyles.css && typeof prevStyles.css === "object" ? prevStyles.css : {};
+        mergedStyles = {
+          ...prevStyles,
+          ...nextStyles,
+          ...("css" in nextStyles
+            ? {
+                css:
+                  nextStyles.css && typeof nextStyles.css === "object"
+                    ? { ...prevCss, ...nextStyles.css }
+                    : null,
+              }
+            : {}),
+        };
+      } else {
+        mergedStyles = {};
+      }
+    }
+
     hostContext = {
       ...hostContext,
       ...ctx,
-      ...(nextStyles
-        ? {
-            styles: {
-              ...prevStyles,
-              ...nextStyles,
-              ...(nextStyles.css && typeof nextStyles.css === "object"
-                ? { css: { ...(prevStyles.css || {}), ...nextStyles.css } }
-                : {}),
-            },
-          }
-        : {}),
+      styles: mergedStyles,
     };
+
+    const polarityChanged =
+      (ctx.theme === "light" || ctx.theme === "dark") && prevTheme && ctx.theme !== prevTheme;
+    if (polarityChanged && !(nextStyles && "variables" in nextStyles)) {
+      const prevVars =
+        hostContext.styles && hostContext.styles.variables && typeof hostContext.styles.variables === "object"
+          ? hostContext.styles.variables
+          : null;
+      if (prevVars) {
+        const retained = {};
+        for (const [k, v] of Object.entries(prevVars)) {
+          if (!k.startsWith("--color-") && !k.startsWith("--shadow-")) {
+            retained[k] = v;
+          }
+        }
+        hostContext.styles = { ...hostContext.styles, variables: retained };
+      }
+    }
 
     if (ctx.theme === "light" || ctx.theme === "dark") {
       hostThemeExplicit = true;
       document.documentElement.setAttribute("data-theme", ctx.theme);
       document.documentElement.style.colorScheme = ctx.theme;
+    }
+
+    const strongContrast = isStrongContrastEnabled(hostContext);
+    if (strongContrast) {
+      document.documentElement.setAttribute("data-contrast", "strong");
+    } else {
+      document.documentElement.removeAttribute("data-contrast");
     }
 
     const activeMode =
@@ -1531,7 +1586,7 @@
           : (window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark");
 
     const shouldSyncVars =
-      Boolean(nextStyles && ("variables" in nextStyles || "seeds" in nextStyles))
+      hasStylesKey
       || "theme" in ctx
       || "themePreset" in ctx
       || "preset" in ctx
@@ -1541,7 +1596,7 @@
       || "com.google.antigravity/theme" in ctx;
 
     if (shouldSyncVars) {
-      const seedVars = resolveThemeSeeds(hostContext, activeMode) || {};
+      const seedVars = resolveThemeSeeds(hostContext, activeMode, strongContrast) || {};
       const hostVars =
         hostContext.styles && hostContext.styles.variables && typeof hostContext.styles.variables === "object"
           ? hostContext.styles.variables
@@ -1569,7 +1624,13 @@
       }
     }
 
-    if (nextStyles && nextStyles.css && typeof nextStyles.css === "object" && "fonts" in nextStyles.css) {
+    const shouldClearFonts =
+      (hasStylesKey && !nextStyles)
+      || Boolean(nextStyles && "css" in nextStyles && (!nextStyles.css || typeof nextStyles.css !== "object"));
+    if (shouldClearFonts) {
+      const existing = document.getElementById("host-fonts");
+      if (existing) existing.remove();
+    } else if (nextStyles && nextStyles.css && typeof nextStyles.css === "object" && "fonts" in nextStyles.css) {
       const cssText = nextStyles.css.fonts;
       const existing = document.getElementById("host-fonts");
       if (typeof cssText === "string" && cssText.trim()) {

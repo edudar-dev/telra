@@ -63,6 +63,7 @@ function createSidebarHarness() {
   const elementsById = new Map<string, Record<string, unknown>>();
   const docEl = {
     setAttribute: (k: string, v: string) => attrs.set(k, String(v)),
+    removeAttribute: (k: string) => attrs.delete(k),
     getAttribute: (k: string) => attrs.get(k) ?? null,
     style: {
       colorScheme: "",
@@ -309,5 +310,172 @@ describe("sidebar Antigravity theme & preset matching", () => {
 
     assert.equal(harness.attrs.get("data-theme"), "light");
     assert.equal(harness.styleProps.size, 0, "all preset and previous host variables should be cleared");
+  });
+
+  it("handles styles: null and styles.css: null without crashing and clears variables and host fonts", () => {
+    const harness = createSidebarHarness();
+
+    harness.sendFromHost({
+      jsonrpc: "2.0",
+      method: "ui/notifications/host-context-changed",
+      params: {
+        theme: "dark",
+        styles: {
+          variables: { "--color-background-primary": "#1a1b26" },
+          css: { fonts: "@font-face { font-family: 'A'; src: local('Inter'); }" },
+        },
+      },
+    });
+    assert.equal(harness.styleProps.get("--color-background-primary"), "#1a1b26");
+    assert.equal(harness.headChildren.filter((c) => c.id === "host-fonts").length, 1);
+
+    // Clearing styles with null must clear variables & fonts without breaking subsequent updates
+    harness.sendFromHost({
+      jsonrpc: "2.0",
+      method: "ui/notifications/host-context-changed",
+      params: { styles: null },
+    });
+    assert.equal(harness.styleProps.size, 0);
+    assert.equal(harness.headChildren.filter((c) => c.id === "host-fonts").length, 0);
+
+    // Subsequent styles.css update must not throw TypeError
+    harness.sendFromHost({
+      jsonrpc: "2.0",
+      method: "ui/notifications/host-context-changed",
+      params: {
+        styles: {
+          css: { fonts: "@font-face { font-family: 'B'; src: local('Inter'); }" },
+        },
+      },
+    });
+    assert.equal(harness.headChildren.filter((c) => c.id === "host-fonts").length, 1);
+
+    // Clearing styles.css with null removes #host-fonts
+    harness.sendFromHost({
+      jsonrpc: "2.0",
+      method: "ui/notifications/host-context-changed",
+      params: { styles: { css: null } },
+    });
+    assert.equal(harness.headChildren.filter((c) => c.id === "host-fonts").length, 0);
+  });
+
+  it("drops stale color/shadow host variables on theme polarity switch without styles.variables", () => {
+    const harness = createSidebarHarness();
+
+    harness.sendFromHost({
+      jsonrpc: "2.0",
+      method: "ui/notifications/host-context-changed",
+      params: {
+        theme: "dark",
+        styles: {
+          variables: {
+            "--color-background-primary": "#0e0e0e",
+            "--shadow-md": "0 6px 20px rgba(0, 0, 0, 0.5)",
+            "--font-sans": "'CustomSans', sans-serif",
+          },
+        },
+      },
+    });
+    assert.equal(harness.styleProps.get("--color-background-primary"), "#0e0e0e");
+
+    // Switch polarity to light with Solarized Light preset and no styles.variables
+    harness.sendFromHost({
+      jsonrpc: "2.0",
+      method: "ui/notifications/host-context-changed",
+      params: {
+        theme: "light",
+        "com.google.antigravity/theme": { preset: "Solarized Light" },
+      },
+    });
+    assert.equal(harness.attrs.get("data-theme"), "light");
+    assert.equal(harness.styleProps.get("--color-background-primary"), "#fdf6e3");
+    assert.equal(harness.styleProps.has("--shadow-md"), false, "stale dark shadow must be dropped");
+    assert.equal(harness.styleProps.get("--font-sans"), "'CustomSans', sans-serif", "non-color variable retained");
+  });
+
+  it("toggles data-contrast=strong for Default and built-in presets without emitting low-opacity border seed", () => {
+    const harness = createSidebarHarness();
+
+    harness.sendFromHost({
+      jsonrpc: "2.0",
+      method: "ui/notifications/host-context-changed",
+      params: {
+        theme: "dark",
+        strongContrast: true,
+        "com.google.antigravity/theme": { preset: "Tokyo Night", strongContrast: true },
+      },
+    });
+    assert.equal(harness.attrs.get("data-contrast"), "strong");
+    assert.equal(harness.styleProps.has("--color-border-primary"), false, "low-opacity preset border must not override strong contrast");
+
+    harness.sendFromHost({
+      jsonrpc: "2.0",
+      method: "ui/notifications/host-context-changed",
+      params: {
+        strongContrast: false,
+        "com.google.antigravity/theme": { preset: "Tokyo Night", strongContrast: false },
+      },
+    });
+    assert.equal(harness.attrs.has("data-contrast"), false);
+    assert.ok(harness.styleProps.get("--color-border-primary"), "normal preset border restored");
+  });
+
+  it("ensures every built-in preset palette meets WCAG AA (>= 4.5:1) contrast", () => {
+    const html = fs.readFileSync(SIDEBAR_HTML_PATH, "utf8");
+    const match = html.match(/const ANTIGRAVITY_PRESET_SEEDS = (\{[\s\S]*?\n  \});/);
+    assert.ok(match, "expected ANTIGRAVITY_PRESET_SEEDS in ui/sidebar.html");
+    const presets = vm.runInNewContext(`(${match[1]})`) as Record<
+      string,
+      Record<string, Record<string, string>>
+    >;
+
+    const hexToRgb = (hex: string): [number, number, number] => {
+      const n = Number.parseInt(hex.slice(1), 16);
+      return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+    };
+    const luminance = ([r, g, b]: [number, number, number]) => {
+      const [rl, gl, bl] = [r, g, b].map((v) => {
+        const s = v / 255;
+        return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+      });
+      return 0.2126 * rl + 0.7152 * gl + 0.0722 * bl;
+    };
+    const contrast = (a: [number, number, number], b: [number, number, number]) => {
+      const l1 = luminance(a);
+      const l2 = luminance(b);
+      return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+    };
+    const mixRgb = (
+      a: [number, number, number],
+      b: [number, number, number],
+      weightA: number,
+    ): [number, number, number] => [
+      Math.round(a[0] * weightA + b[0] * (1 - weightA)),
+      Math.round(a[1] * weightA + b[1] * (1 - weightA)),
+      Math.round(a[2] * weightA + b[2] * (1 - weightA)),
+    ];
+
+    const failures: string[] = [];
+    for (const [mode, modePresets] of Object.entries(presets)) {
+      for (const [name, p] of Object.entries(modePresets)) {
+        const bg = hexToRgb(p.background);
+        const card = hexToRgb(p.card);
+        const fg = hexToRgb(p.foreground);
+        const tertiary = mixRgb(bg, fg, 0.88);
+        const check = (label: string, fgHex: string, bgRgb: [number, number, number]) => {
+          const ratio = contrast(hexToRgb(fgHex), bgRgb);
+          if (ratio < 4.5) {
+            failures.push(`${mode}/${name} ${label} (${fgHex}): ${ratio.toFixed(2)}:1 < 4.5:1`);
+          }
+        };
+        for (const key of ["foreground", "link", "success", "warning", "error", "codeForeground"]) {
+          check(`${key} on background`, p[key], bg);
+          check(`${key} on card`, p[key], card);
+        }
+        check("codeForeground on tertiary", p.codeForeground, tertiary);
+        check("primaryForeground on primary", p.primaryForeground, hexToRgb(p.primary));
+      }
+    }
+    assert.deepEqual(failures, [], `WCAG AA contrast failures:\n${failures.join("\n")}`);
   });
 });
