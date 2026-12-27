@@ -182,6 +182,8 @@ describe("sidebar Antigravity theme & preset matching", () => {
     assert.match(html, /@media\s*\(prefers-contrast:\s*more\)/);
     assert.match(html, /@media\s*\(forced-colors:\s*active\)/);
     assert.match(html, /--accent:\s*var\(--color-ring-primary,\s*var\(--color-text-info,/);
+    assert.match(html, /--accent-solid:\s*color\(from var\(--accent\) xyz x y z \/ 1\)/);
+    assert.match(html, /color\(from var\(--accent\) xyz[^)]*\/ 1\)/);
     assert.match(html, /contrast-color\(var\(--accent\)\)/);
     assert.match(html, /\.model-trigger\[aria-expanded="true"\]\s*\{[^}]*var\(--accent-bg\)/s);
     assert.match(html, /\.perm-trigger\[aria-expanded="true"\]\s*\{[^}]*var\(--accent-bg\)/s);
@@ -530,10 +532,19 @@ describe("sidebar Antigravity theme & preset matching", () => {
         const card = hexToRgb(p.card);
         const fg = hexToRgb(p.foreground);
         const tertiary = mixRgb(bg, fg, 0.88);
-        const check = (label: string, fgHex: string, bgRgb: [number, number, number]) => {
+        const primaryRgb = hexToRgb(p.primary);
+        const selectedRow = mixRgb(primaryRgb, card, 0.1);
+        const check = (
+          label: string,
+          fgHex: string,
+          bgRgb: [number, number, number],
+          minRatio = 4.5,
+        ) => {
           const ratio = contrast(hexToRgb(fgHex), bgRgb);
-          if (ratio < 4.5) {
-            failures.push(`${mode}/${name} ${label} (${fgHex}): ${ratio.toFixed(2)}:1 < 4.5:1`);
+          if (ratio < minRatio) {
+            failures.push(
+              `${mode}/${name} ${label} (${fgHex}): ${ratio.toFixed(2)}:1 < ${minRatio}:1`,
+            );
           }
         };
         for (const key of textKeys) {
@@ -541,7 +552,10 @@ describe("sidebar Antigravity theme & preset matching", () => {
           check(`${key} on card`, p[key], card);
         }
         check("codeForeground on tertiary", p.codeForeground, tertiary);
-        check("primaryForeground on primary", p.primaryForeground, hexToRgb(p.primary));
+        check("primaryForeground on primary", p.primaryForeground, primaryRgb);
+        check("foreground on selectedRow", p.foreground, selectedRow);
+        check("primary icon on card", p.primary, card, 3.0);
+        check("primary icon on selectedRow", p.primary, selectedRow, 3.0);
       }
     }
     assert.deepEqual(failures, [], `WCAG AA contrast failures:\n${failures.join("\n")}`);
