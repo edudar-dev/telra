@@ -25,13 +25,30 @@ function createSidebarHarness() {
     const classSet = new Set<string>();
     const listeners = new Map<string, Array<(...args: unknown[]) => void>>();
     const children: Array<Record<string, unknown>> = [];
+    let innerHtmlVal = "";
     const el: Record<string, unknown> = {
       tagName: tag.toUpperCase(),
       id: "",
       textContent: "",
-      innerHTML: "",
+      get innerHTML() {
+        return innerHtmlVal;
+      },
+      set innerHTML(val: string) {
+        innerHtmlVal = String(val);
+        children.length = 0;
+      },
+      get className() {
+        return Array.from(classSet).join(" ");
+      },
+      set className(val: string) {
+        classSet.clear();
+        for (const name of String(val).split(/\s+/).filter(Boolean)) {
+          classSet.add(name);
+        }
+      },
       value: "",
       disabled: false,
+      offsetTop: 0,
       style: {},
       dataset: {},
       children,
@@ -198,11 +215,15 @@ describe("sidebar Antigravity theme & preset matching", () => {
     assert.match(html, /--accent-solid:\s*color\(from var\(--accent\) xyz x y z \/ 1\)/);
     assert.match(html, /color\(from var\(--accent\) xyz[^)]*\/ 1\)/);
     assert.match(html, /contrast-color\(var\(--accent\)\)/);
-    assert.match(html, /\.model-trigger\[aria-expanded="true"\]\s*\{[^}]*var\(--accent-bg\)/s);
+    assert.match(html, /\.model-trigger\[aria-expanded="true"\]\s*\{[^}]*var\(--bg-tertiary\)/s);
     assert.match(html, /\.perm-trigger\[aria-expanded="true"\]\s*\{[^}]*var\(--accent-bg\)/s);
-    assert.match(html, /\.popover-row\.selected\s*\{[^}]*var\(--accent-bg\)/s);
+    assert.doesNotMatch(html, /\.popover-row\.selected\s*\{/);
+    assert.match(
+      html,
+      /\.popover-row:hover,\s*\.popover-row\.hovered\s*\{[^}]*var\(--bg-tertiary\)/s,
+    );
     assert.match(html, /\.perm-opt\.selected\s*\{[^}]*var\(--accent-bg\)/s);
-    assert.match(html, /\.popover-check\s*\{[^}]*var\(--accent\)/s);
+    assert.match(html, /\.popover-check\s*\{[^}]*var\(--text-primary\)/s);
     assert.match(html, /\.perm-opt-check\s*\{[^}]*var\(--accent\)/s);
   });
 
@@ -916,5 +937,247 @@ describe("sidebar unscoped conversation discovery & host lock-in", () => {
       }
     }
     assert.equal(seenIds.size, 5 * 8);
+  });
+
+  it("opens effort flyout on model row hover, aligns it to the hovered row, and commits selections cleanly", async () => {
+    const harness = createSidebarHarness();
+    const initReq = harness.postedMessages.find(
+      (m): m is { id: number; method: string } =>
+        typeof m === "object" &&
+        m !== null &&
+        (m as { method?: string }).method === "ui/initialize",
+    );
+    assert.ok(initReq);
+
+    harness.sendFromHost({
+      jsonrpc: "2.0",
+      id: initReq.id,
+      result: { hostCapabilities: { serverTools: {} }, hostContext: { theme: "dark" } },
+    });
+    await new Promise((r) => setImmediate(r));
+
+    harness.sendFromHost({
+      jsonrpc: "2.0",
+      method: "ui/notifications/tool-result",
+      params: {
+        structuredContent: {
+          conversation_id: "conv-picker",
+          workers: [
+            {
+              worker_id: "w-1",
+              name: "worker-1",
+              status: "idle",
+              model: "gemini-carbon",
+              thought_level: "high",
+              mode: "auto",
+              last_seq: 1,
+            },
+          ],
+          active_worker_id: "w-1",
+          events: [],
+          pending_permissions: [],
+          next_seq: 1,
+        },
+      },
+    });
+
+    type MockRow = {
+      innerHTML: string;
+      className: string;
+      offsetTop: number;
+      style: Record<string, string>;
+      children: MockRow[];
+      classList: { contains: (name: string) => boolean };
+      onmouseenter?: () => void;
+      onmouseleave?: () => void;
+      onclick?: (e: { stopPropagation: () => void }) => void;
+    };
+
+    const modelPickerBtn = harness.elementsById.get("modelPickerBtn") as {
+      listeners: Map<string, Array<(e: { stopPropagation: () => void }) => void>>;
+    };
+    const modelPopover = harness.elementsById.get("modelPopover") as MockRow;
+
+    // Open popover
+    for (const fn of modelPickerBtn.listeners.get("click") ?? []) {
+      fn({ stopPropagation: () => {} });
+    }
+    assert.equal(modelPopover.classList.contains("open"), true);
+
+    const modelRows = modelPopover.children.filter((c) => c.innerHTML.includes("sparkle-icon"));
+    const flyout = modelPopover.children.find((c) => c.classList.contains("effort-flyout"));
+    assert.equal(modelRows.length, 4);
+    assert.ok(flyout, "expected effort-flyout container");
+
+    // Flyout is closed until a model row is hovered
+    assert.equal(flyout.classList.contains("open"), false);
+
+    // Active model (Gemini Carbon, index 1) shows checkmark; inactive rows show chevron
+    const neonRow = modelRows[0];
+    const carbonRow = modelRows[1];
+    const hydrogenRow = modelRows[3];
+    assert.ok(neonRow && carbonRow && hydrogenRow);
+    assert.equal(carbonRow.classList.contains("active"), true);
+    assert.match(carbonRow.innerHTML, /popover-check/);
+    assert.doesNotMatch(carbonRow.innerHTML, /class="chevron"/);
+    assert.equal(neonRow.classList.contains("active"), false);
+    assert.match(neonRow.innerHTML, /class="chevron"/);
+
+    // Hovering active model opens flyout aligned to row with High checked
+    carbonRow.offsetTop = 64;
+    carbonRow.onmouseenter?.();
+    assert.equal(carbonRow.classList.contains("hovered"), true);
+    assert.equal(flyout.classList.contains("open"), true);
+    assert.equal(flyout.style.top, "60px");
+    assert.equal(flyout.children.length, 3, "Gemini Carbon has 3 effort levels");
+    assert.equal(flyout.children[2]?.classList.contains("active"), true);
+    assert.match(flyout.children[2]?.innerHTML ?? "", /popover-check/);
+
+    // Hovering Gemini Hydrogen switches flyout in place to 4 efforts with Medium checked
+    hydrogenRow.offsetTop = 124;
+    hydrogenRow.onmouseenter?.();
+    assert.equal(carbonRow.classList.contains("hovered"), false);
+    assert.equal(hydrogenRow.classList.contains("hovered"), true);
+    assert.equal(flyout.style.top, "120px");
+    assert.equal(flyout.children.length, 4, "Gemini Hydrogen has 4 effort levels");
+    assert.equal(flyout.children[1]?.classList.contains("active"), true);
+    assert.match(flyout.children[1]?.innerHTML ?? "", /Medium/);
+
+    // Leaving popover closes flyout and clears hovered highlight
+    modelPopover.onmouseleave?.();
+    assert.equal(flyout.classList.contains("open"), false);
+    assert.equal(hydrogenRow.classList.contains("hovered"), false);
+
+    // Clicking an effort row commits model + effort and closes popover
+    hydrogenRow.onmouseenter?.();
+    flyout.children[3]?.onclick?.({ stopPropagation: () => {} });
+    assert.equal(modelPopover.classList.contains("open"), false);
+    const configCalls = harness.postedMessages.filter(
+      (
+        m,
+      ): m is {
+        method: string;
+        params: { name: string; arguments: Record<string, unknown> };
+      } =>
+        typeof m === "object" &&
+        m !== null &&
+        (m as { method?: string }).method === "tools/call" &&
+        (m as { params?: { name?: string } }).params?.name === "set_worker_config",
+    );
+    assert.deepEqual(
+      { ...configCalls.at(-1)?.params.arguments },
+      {
+        conversation_id: "conv-picker",
+        worker_id: "w-1",
+        model: "gemini-hydrogen",
+        thought_level: "xhigh",
+      },
+    );
+
+    // Re-open and click a model row directly -> commits model with its default effort
+    for (const fn of modelPickerBtn.listeners.get("click") ?? []) {
+      fn({ stopPropagation: () => {} });
+    }
+    const reopenedRows = modelPopover.children.filter((c) => c.innerHTML.includes("sparkle-icon"));
+    reopenedRows[0]?.onclick?.({ stopPropagation: () => {} });
+    assert.equal(modelPopover.classList.contains("open"), false);
+    const latestConfigCall = harness.postedMessages
+      .filter(
+        (
+          m,
+        ): m is {
+          method: string;
+          params: { name: string; arguments: Record<string, unknown> };
+        } =>
+          typeof m === "object" &&
+          m !== null &&
+          (m as { method?: string }).method === "tools/call" &&
+          (m as { params?: { name?: string } }).params?.name === "set_worker_config",
+      )
+      .at(-1);
+    assert.deepEqual(
+      { ...latestConfigCall?.params.arguments },
+      {
+        conversation_id: "conv-picker",
+        worker_id: "w-1",
+        model: "gemini-neon",
+        thought_level: "medium",
+      },
+    );
+  });
+
+  it("disables Steer and Interrupt & Send buttons when the input box is empty and re-enables them on input", async () => {
+    const harness = createSidebarHarness();
+    const initReq = harness.postedMessages.find(
+      (m): m is { id: number; method: string } =>
+        typeof m === "object" &&
+        m !== null &&
+        (m as { method?: string }).method === "ui/initialize",
+    );
+    assert.ok(initReq);
+
+    harness.sendFromHost({
+      jsonrpc: "2.0",
+      id: initReq.id,
+      result: { hostCapabilities: { serverTools: {} }, hostContext: { theme: "dark" } },
+    });
+    await new Promise((r) => setImmediate(r));
+
+    harness.sendFromHost({
+      jsonrpc: "2.0",
+      method: "ui/notifications/tool-result",
+      params: {
+        structuredContent: {
+          conversation_id: "conv-composer",
+          workers: [
+            {
+              worker_id: "w-1",
+              name: "worker-1",
+              status: "running",
+              model: "gemini-neon",
+              thought_level: "medium",
+              mode: "auto",
+              last_seq: 1,
+            },
+          ],
+          active_worker_id: "w-1",
+          events: [],
+          pending_permissions: [],
+          next_seq: 1,
+        },
+      },
+    });
+
+    const promptInput = harness.elementsById.get("promptInput") as {
+      value: string;
+      listeners: Map<string, Array<() => void>>;
+    };
+    const steerBtn = harness.elementsById.get("steerBtn") as { disabled: boolean };
+    const interruptBtn = harness.elementsById.get("interruptBtn") as {
+      disabled: boolean;
+      listeners: Map<string, Array<() => void>>;
+    };
+
+    // Empty input disables both buttons even with an active running worker
+    assert.equal(steerBtn.disabled, true);
+    assert.equal(interruptBtn.disabled, true);
+
+    // Whitespace-only input keeps both buttons disabled
+    promptInput.value = "   \n\t  ";
+    for (const fn of promptInput.listeners.get("input") ?? []) fn();
+    assert.equal(steerBtn.disabled, true);
+    assert.equal(interruptBtn.disabled, true);
+
+    // Non-empty input enables both buttons
+    promptInput.value = "Switch to plan B";
+    for (const fn of promptInput.listeners.get("input") ?? []) fn();
+    assert.equal(steerBtn.disabled, false);
+    assert.equal(interruptBtn.disabled, false);
+
+    // Clicking Interrupt & Send clears input and immediately disables both buttons again
+    for (const fn of interruptBtn.listeners.get("click") ?? []) fn();
+    assert.equal(promptInput.value, "");
+    assert.equal(steerBtn.disabled, true);
+    assert.equal(interruptBtn.disabled, true);
   });
 });
