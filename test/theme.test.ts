@@ -23,6 +23,8 @@ function createSidebarHarness() {
 
   const makeEl = (tag = "div") => {
     const classSet = new Set<string>();
+    const listeners = new Map<string, Array<(...args: unknown[]) => void>>();
+    const children: Array<Record<string, unknown>> = [];
     const el: Record<string, unknown> = {
       tagName: tag.toUpperCase(),
       id: "",
@@ -32,6 +34,8 @@ function createSidebarHarness() {
       disabled: false,
       style: {},
       dataset: {},
+      children,
+      listeners,
       classList: {
         add: (...names: string[]) => {
           for (const n of names) classSet.add(n);
@@ -48,11 +52,18 @@ function createSidebarHarness() {
         },
         contains: (name: string) => classSet.has(name),
       },
-      addEventListener: () => {},
+      addEventListener: (type: string, fn: (...args: unknown[]) => void) => {
+        const list = listeners.get(type) ?? [];
+        list.push(fn);
+        listeners.set(type, list);
+      },
       setAttribute: () => {},
       removeAttribute: () => {},
       getAttribute: () => null,
-      appendChild: () => {},
+      appendChild: (child: Record<string, unknown>) => {
+        children.push(child);
+        return child;
+      },
       querySelector: () => null,
       querySelectorAll: () => [],
       closest: () => null,
@@ -161,6 +172,7 @@ function createSidebarHarness() {
     attrs,
     styleProps,
     headChildren,
+    elementsById,
     postedMessages,
     docEl,
     sendFromHost,
@@ -537,5 +549,257 @@ describe("sidebar Antigravity theme & preset matching", () => {
       }
     }
     assert.deepEqual(failures, [], `WCAG AA contrast failures:\n${failures.join("\n")}`);
+  });
+});
+
+describe("sidebar unscoped conversation discovery & host lock-in", () => {
+  it("auto-attaches sole conversation, hides switchConvBtn on same-ID host upgrade, and blocks detach", async () => {
+    const harness = createSidebarHarness();
+    const initReq = harness.postedMessages.find(
+      (m): m is { id: number; method: string } =>
+        typeof m === "object" &&
+        m !== null &&
+        (m as { method?: string }).method === "ui/initialize",
+    );
+    assert.ok(initReq, "expected ui/initialize request");
+
+    harness.sendFromHost({
+      jsonrpc: "2.0",
+      id: initReq.id,
+      result: { hostCapabilities: { serverTools: {} }, hostContext: { theme: "dark" } },
+    });
+    await new Promise((r) => setImmediate(r));
+
+    const firstPoll = harness.postedMessages.find(
+      (
+        m,
+      ): m is {
+        id: number;
+        method: string;
+        params: { name: string; arguments: Record<string, unknown> };
+      } =>
+        typeof m === "object" &&
+        m !== null &&
+        (m as { method?: string }).method === "tools/call" &&
+        (m as { params?: { name?: string } }).params?.name === "poll_events",
+    );
+    assert.ok(firstPoll, "expected initial unscoped poll_events call");
+    assert.equal(firstPoll.params.arguments.conversation_id, undefined);
+
+    // Respond with a single available conversation -> triggers auto-attach
+    harness.sendFromHost({
+      jsonrpc: "2.0",
+      id: firstPoll.id,
+      result: {
+        structuredContent: {
+          conversation_id: null,
+          workers: [],
+          active_worker_id: null,
+          events: [],
+          pending_permissions: [],
+          next_seq: 0,
+          main_messages: [],
+          available_conversations: [
+            {
+              conversation_id: "conv-sole",
+              worker_count: 1,
+              active_count: 1,
+              pending_permissions: 0,
+              worker_names: ["auditor"],
+              last_activity_at: new Date().toISOString(),
+            },
+          ],
+        },
+      },
+    });
+    await new Promise((r) => setImmediate(r));
+
+    const switchBtn = harness.elementsById.get("switchConvBtn") as {
+      style: Record<string, string>;
+      listeners: Map<string, Array<() => void>>;
+    };
+    assert.equal(switchBtn.style.display, "inline-flex");
+
+    const scopedPoll = harness.postedMessages
+      .filter(
+        (
+          m,
+        ): m is {
+          id: number;
+          method: string;
+          params: { name: string; arguments: Record<string, unknown> };
+        } =>
+          typeof m === "object" &&
+          m !== null &&
+          (m as { method?: string }).method === "tools/call" &&
+          (m as { params?: { name?: string } }).params?.name === "poll_events",
+      )
+      .at(-1);
+    assert.equal(scopedPoll?.params.arguments.conversation_id, "conv-sole");
+
+    // Host upgrades the same conversation_id via tool-input -> must hide switchConvBtn immediately
+    harness.sendFromHost({
+      jsonrpc: "2.0",
+      method: "ui/notifications/tool-input",
+      params: { arguments: { conversation_id: "conv-sole" } },
+    });
+    assert.equal(switchBtn.style.display, "none");
+
+    // Clicking switchConvBtn while host-scoped must be a no-op
+    const pollCountBefore = harness.postedMessages.length;
+    for (const fn of switchBtn.listeners.get("click") ?? []) fn();
+    assert.equal(harness.postedMessages.length, pollCountBefore);
+    assert.equal(switchBtn.style.display, "none");
+  });
+
+  it("renders picker for multiple conversations and respects manual detach without re-auto-attaching", async () => {
+    const harness = createSidebarHarness();
+    const initReq = harness.postedMessages.find(
+      (m): m is { id: number; method: string } =>
+        typeof m === "object" &&
+        m !== null &&
+        (m as { method?: string }).method === "ui/initialize",
+    );
+    assert.ok(initReq);
+
+    harness.sendFromHost({
+      jsonrpc: "2.0",
+      id: initReq.id,
+      result: { hostCapabilities: { serverTools: {} }, hostContext: { theme: "dark" } },
+    });
+    await new Promise((r) => setImmediate(r));
+
+    const getLastPoll = () =>
+      harness.postedMessages
+        .filter(
+          (
+            m,
+          ): m is {
+            id: number;
+            method: string;
+            params: { name: string; arguments: Record<string, unknown> };
+          } =>
+            typeof m === "object" &&
+            m !== null &&
+            (m as { method?: string }).method === "tools/call" &&
+            (m as { params?: { name?: string } }).params?.name === "poll_events",
+        )
+        .at(-1);
+
+    const p1 = getLastPoll();
+    assert.ok(p1);
+    const nowIso = new Date().toISOString();
+    harness.sendFromHost({
+      jsonrpc: "2.0",
+      id: p1.id,
+      result: {
+        structuredContent: {
+          conversation_id: null,
+          workers: [],
+          active_worker_id: null,
+          events: [],
+          pending_permissions: [],
+          next_seq: 0,
+          main_messages: [],
+          available_conversations: [
+            {
+              conversation_id: "conv-a",
+              worker_count: 1,
+              active_count: 1,
+              pending_permissions: 0,
+              worker_names: ["alpha"],
+              last_activity_at: nowIso,
+            },
+            {
+              conversation_id: "conv-b",
+              worker_count: 2,
+              active_count: 0,
+              pending_permissions: 1,
+              worker_names: ["beta-1", "beta-2"],
+              last_activity_at: nowIso,
+            },
+          ],
+        },
+      },
+    });
+    await new Promise((r) => setImmediate(r));
+
+    const stream = harness.elementsById.get("stream") as {
+      children: Array<{
+        className?: string;
+        children: Array<{ children: Array<{ onclick?: () => void }> }>;
+      }>;
+    };
+    const picker = stream.children.at(-1);
+    assert.equal(picker?.className, "empty-picker");
+    const convList = picker?.children[0];
+    assert.equal(convList?.children.length, 2);
+
+    // Click second conversation -> manually attaches and shows switchConvBtn
+    convList?.children[1]?.onclick?.();
+    await new Promise((r) => setImmediate(r));
+
+    const switchBtn = harness.elementsById.get("switchConvBtn") as {
+      style: Record<string, string>;
+      listeners: Map<string, Array<() => void>>;
+    };
+    assert.equal(switchBtn.style.display, "inline-flex");
+    const p2 = getLastPoll();
+    assert.equal(p2?.params.arguments.conversation_id, "conv-b");
+
+    // Resolve p2 then manually detach -> userDetached prevents re-auto-attaching even with 1 conv
+    harness.sendFromHost({
+      jsonrpc: "2.0",
+      id: p2?.id,
+      result: {
+        structuredContent: {
+          conversation_id: "conv-b",
+          workers: [],
+          active_worker_id: null,
+          events: [],
+          pending_permissions: [],
+          next_seq: 0,
+          main_messages: [],
+        },
+      },
+    });
+    await new Promise((r) => setImmediate(r));
+
+    for (const fn of switchBtn.listeners.get("click") ?? []) fn();
+    await new Promise((r) => setImmediate(r));
+    assert.equal(switchBtn.style.display, "none");
+
+    const p3 = getLastPoll();
+    assert.equal(p3?.params.arguments.conversation_id, undefined);
+    harness.sendFromHost({
+      jsonrpc: "2.0",
+      id: p3?.id,
+      result: {
+        structuredContent: {
+          conversation_id: null,
+          workers: [],
+          active_worker_id: null,
+          events: [],
+          pending_permissions: [],
+          next_seq: 0,
+          main_messages: [],
+          available_conversations: [
+            {
+              conversation_id: "conv-a",
+              worker_count: 1,
+              active_count: 1,
+              pending_permissions: 0,
+              worker_names: ["alpha"],
+              last_activity_at: nowIso,
+            },
+          ],
+        },
+      },
+    });
+    await new Promise((r) => setImmediate(r));
+
+    // Must remain detached (showing picker) instead of re-auto-attaching
+    assert.equal(switchBtn.style.display, "none");
+    assert.equal(getLastPoll()?.id, p3?.id);
   });
 });

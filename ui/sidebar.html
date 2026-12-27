@@ -1853,6 +1853,11 @@
       const compact = node.getAttribute("data-live-compact") === "1";
       node.textContent = `${prefix}${formatDuration(now - startMs, compact)}`;
     }
+    const relNodes = els.stream.querySelectorAll("[data-rel-ts]");
+    for (const node of relNodes) {
+      const iso = node.getAttribute("data-rel-ts");
+      if (iso) node.textContent = formatRelativeTime(iso);
+    }
   }
 
   const els = {
@@ -2000,6 +2005,7 @@
   }
 
   function detachConversation() {
+    if (state.scopeSource === "host") return;
     state.conversationId = null;
     state.scopeSource = null;
     state.userDetached = true;
@@ -2365,7 +2371,7 @@
           state.availableConversations
             .map(
               (c) =>
-                `${c.conversation_id}:${c.worker_count}:${c.active_count}:${c.pending_permissions}:${(c.worker_names || []).join(",")}:${c.last_activity_at}`,
+                `${c.conversation_id}:${c.worker_count}:${c.active_count}:${c.pending_permissions}:${(c.worker_names || []).join(",")}:${c.last_activity_at}:${formatRelativeTime(c.last_activity_at)}`,
             )
             .join("|");
         if (state.lastStreamKey === pickerKey) return;
@@ -2407,7 +2413,7 @@
               <span class="conv-item-top">
                 <span class="dot ${dotClass}"></span>
                 <span class="conv-item-names">${escapeHtml(names)}</span>
-                ${relTime ? `<span class="conv-item-time">${escapeHtml(relTime)}</span>` : ""}
+                ${relTime ? `<span class="conv-item-time" data-rel-ts="${escapeHtml(conv.last_activity_at)}">${escapeHtml(relTime)}</span>` : ""}
               </span>
               <span class="conv-item-meta">
                 <span class="conv-item-id">${escapeHtml(formatShortConvId(conv.conversation_id))}</span>
@@ -2968,9 +2974,13 @@
   // ---- Register Handlers Before Connect ----
   handlers.ontoolinput = (params) => {
     const convId = extractConversationId(params && params.arguments) || extractConversationId(params);
-    if (convId && setConversationScope(convId, "host")) {
+    if (!convId) return;
+    const prevSource = state.scopeSource;
+    if (setConversationScope(convId, "host")) {
       render();
       if (connected) void pollOnce(true);
+    } else if (prevSource !== state.scopeSource) {
+      render();
     }
   };
   handlers.ontoolresult = (result) => {
