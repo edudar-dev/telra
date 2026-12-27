@@ -11,7 +11,8 @@ const SIDEBAR_HTML_PATH = path.resolve(__dirname, "..", "ui", "sidebar.html");
 function createSidebarHarness() {
   const html = fs.readFileSync(SIDEBAR_HTML_PATH, "utf8");
   const scriptMatch = html.match(/<script>([\s\S]*?)<\/script>/);
-  assert.ok(scriptMatch, "expected inline <script> in ui/sidebar.html");
+  const scriptSource = scriptMatch?.[1];
+  assert.ok(scriptSource, "expected inline <script> in ui/sidebar.html");
 
   const attrs = new Map<string, string>();
   const styleProps = new Map<string, string>();
@@ -32,8 +33,12 @@ function createSidebarHarness() {
       style: {},
       dataset: {},
       classList: {
-        add: (...names: string[]) => names.forEach((n) => classSet.add(n)),
-        remove: (...names: string[]) => names.forEach((n) => classSet.delete(n)),
+        add: (...names: string[]) => {
+          for (const n of names) classSet.add(n);
+        },
+        remove: (...names: string[]) => {
+          for (const n of names) classSet.delete(n);
+        },
         toggle: (name: string, force?: boolean) => {
           if (force === undefined) {
             if (classSet.has(name)) classSet.delete(name);
@@ -138,7 +143,7 @@ function createSidebarHarness() {
     URL,
   });
 
-  vm.runInContext(scriptMatch[1], context);
+  vm.runInContext(scriptSource, context);
 
   const sendFromHost = (data: unknown) => {
     for (const listener of messageListeners) {
@@ -182,7 +187,9 @@ describe("sidebar Antigravity theme & preset matching", () => {
     const harness = createSidebarHarness();
     const initReq = harness.postedMessages.find(
       (m): m is { id: number; method: string } =>
-        typeof m === "object" && m !== null && (m as { method?: string }).method === "ui/initialize",
+        typeof m === "object" &&
+        m !== null &&
+        (m as { method?: string }).method === "ui/initialize",
     );
     assert.ok(initReq, "expected ui/initialize request on boot");
 
@@ -239,8 +246,16 @@ describe("sidebar Antigravity theme & preset matching", () => {
     assert.equal(harness.docEl.style.colorScheme, "light");
     assert.equal(harness.styleProps.get("--color-background-primary"), "#fdf6e3");
     assert.equal(harness.styleProps.get("--color-background-secondary"), "#eee8d5");
-    assert.equal(harness.styleProps.has("--color-text-info"), false, "stale variable must be removed");
-    assert.equal(harness.styleProps.has("--color-border-primary"), false, "stale variable must be removed");
+    assert.equal(
+      harness.styleProps.has("--color-text-info"),
+      false,
+      "stale variable must be removed",
+    );
+    assert.equal(
+      harness.styleProps.has("--color-border-primary"),
+      false,
+      "stale variable must be removed",
+    );
     assert.equal(harness.headChildren.filter((c) => c.id === "host-fonts").length, 1);
     assert.match(String(fontEl1.textContent), /SolarizedSans/);
 
@@ -286,9 +301,21 @@ describe("sidebar Antigravity theme & preset matching", () => {
       },
     });
 
-    assert.equal(harness.styleProps.get("--color-background-primary"), "#16161e", "explicit host variable must win");
-    assert.equal(harness.styleProps.get("--color-background-secondary"), "#24283b", "preset card seed applied");
-    assert.equal(harness.styleProps.get("--color-background-inverse"), "#ff9e64", "custom primary seed applied");
+    assert.equal(
+      harness.styleProps.get("--color-background-primary"),
+      "#16161e",
+      "explicit host variable must win",
+    );
+    assert.equal(
+      harness.styleProps.get("--color-background-secondary"),
+      "#24283b",
+      "preset card seed applied",
+    );
+    assert.equal(
+      harness.styleProps.get("--color-background-inverse"),
+      "#ff9e64",
+      "custom primary seed applied",
+    );
     assert.equal(harness.styleProps.get("--color-ring-primary"), "#ff9e64");
     assert.equal(harness.styleProps.get("--color-border-primary"), "rgba(255, 158, 100, 0.45)");
     assert.equal(harness.styleProps.get("--color-text-code"), "#bb9af7");
@@ -309,7 +336,11 @@ describe("sidebar Antigravity theme & preset matching", () => {
     });
 
     assert.equal(harness.attrs.get("data-theme"), "light");
-    assert.equal(harness.styleProps.size, 0, "all preset and previous host variables should be cleared");
+    assert.equal(
+      harness.styleProps.size,
+      0,
+      "all preset and previous host variables should be cleared",
+    );
   });
 
   it("handles styles: null and styles.css: null without crashing and clears variables and host fonts", () => {
@@ -390,7 +421,11 @@ describe("sidebar Antigravity theme & preset matching", () => {
     assert.equal(harness.attrs.get("data-theme"), "light");
     assert.equal(harness.styleProps.get("--color-background-primary"), "#fdf6e3");
     assert.equal(harness.styleProps.has("--shadow-md"), false, "stale dark shadow must be dropped");
-    assert.equal(harness.styleProps.get("--font-sans"), "'CustomSans', sans-serif", "non-color variable retained");
+    assert.equal(
+      harness.styleProps.get("--font-sans"),
+      "'CustomSans', sans-serif",
+      "non-color variable retained",
+    );
   });
 
   it("toggles data-contrast=strong for Default and built-in presets without emitting low-opacity border seed", () => {
@@ -406,7 +441,11 @@ describe("sidebar Antigravity theme & preset matching", () => {
       },
     });
     assert.equal(harness.attrs.get("data-contrast"), "strong");
-    assert.equal(harness.styleProps.has("--color-border-primary"), false, "low-opacity preset border must not override strong contrast");
+    assert.equal(
+      harness.styleProps.has("--color-border-primary"),
+      false,
+      "low-opacity preset border must not override strong contrast",
+    );
 
     harness.sendFromHost({
       jsonrpc: "2.0",
@@ -422,24 +461,37 @@ describe("sidebar Antigravity theme & preset matching", () => {
 
   it("ensures every built-in preset palette meets WCAG AA (>= 4.5:1) contrast", () => {
     const html = fs.readFileSync(SIDEBAR_HTML_PATH, "utf8");
-    const match = html.match(/const ANTIGRAVITY_PRESET_SEEDS = (\{[\s\S]*?\n  \});/);
-    assert.ok(match, "expected ANTIGRAVITY_PRESET_SEEDS in ui/sidebar.html");
-    const presets = vm.runInNewContext(`(${match[1]})`) as Record<
+    const match = html.match(/const ANTIGRAVITY_PRESET_SEEDS = (\{[\s\S]*?\n {2}\});/);
+    const presetExpr = match?.[1];
+    assert.ok(presetExpr, "expected ANTIGRAVITY_PRESET_SEEDS in ui/sidebar.html");
+    type PresetPalette = {
+      background: string;
+      foreground: string;
+      primary: string;
+      primaryForeground: string;
+      codeForeground: string;
+      card: string;
+      border: string;
+      link: string;
+      success: string;
+      warning: string;
+      error: string;
+    };
+    const presets = vm.runInNewContext(`(${presetExpr})`) as Record<
       string,
-      Record<string, Record<string, string>>
+      Record<string, PresetPalette>
     >;
 
     const hexToRgb = (hex: string): [number, number, number] => {
       const n = Number.parseInt(hex.slice(1), 16);
       return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
     };
-    const luminance = ([r, g, b]: [number, number, number]) => {
-      const [rl, gl, bl] = [r, g, b].map((v) => {
-        const s = v / 255;
-        return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
-      });
-      return 0.2126 * rl + 0.7152 * gl + 0.0722 * bl;
+    const linearize = (v: number): number => {
+      const s = v / 255;
+      return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
     };
+    const luminance = ([r, g, b]: [number, number, number]): number =>
+      0.2126 * linearize(r) + 0.7152 * linearize(g) + 0.0722 * linearize(b);
     const contrast = (a: [number, number, number], b: [number, number, number]) => {
       const l1 = luminance(a);
       const l2 = luminance(b);
@@ -456,6 +508,14 @@ describe("sidebar Antigravity theme & preset matching", () => {
     ];
 
     const failures: string[] = [];
+    const textKeys = [
+      "foreground",
+      "link",
+      "success",
+      "warning",
+      "error",
+      "codeForeground",
+    ] as const;
     for (const [mode, modePresets] of Object.entries(presets)) {
       for (const [name, p] of Object.entries(modePresets)) {
         const bg = hexToRgb(p.background);
@@ -468,7 +528,7 @@ describe("sidebar Antigravity theme & preset matching", () => {
             failures.push(`${mode}/${name} ${label} (${fgHex}): ${ratio.toFixed(2)}:1 < 4.5:1`);
           }
         };
-        for (const key of ["foreground", "link", "success", "warning", "error", "codeForeground"]) {
+        for (const key of textKeys) {
           check(`${key} on background`, p[key], bg);
           check(`${key} on card`, p[key], card);
         }
