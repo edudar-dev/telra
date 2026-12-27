@@ -13,20 +13,21 @@ import {
   writeRuntimeInfo,
 } from "../src/runtime.ts";
 import { WorkerError } from "../src/types.ts";
-import { WorkerManager } from "../src/worker-manager.ts";
+import { extractMentionTokens, WorkerManager } from "../src/worker-manager.ts";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const MOCK_ACP = path.join(__dirname, "mock-acp-server.ts");
 const WORKER_CTL = path.resolve(__dirname, "..", "bin", "worker-ctl");
 const MCP_BIN = path.resolve(__dirname, "..", "bin", "tether-mcp");
 
-function createManager() {
+function createManager(overrides: Partial<ConstructorParameters<typeof WorkerManager>[0]> = {}) {
   return new WorkerManager({
     acpCommand: process.execPath,
     acpArgs: [MOCK_ACP],
     sandbox: false,
     enableLoopbackMcp: true,
     cancelSettleTimeoutMs: 2_000,
+    ...overrides,
   });
 }
 
@@ -712,6 +713,270 @@ describe("MCP server metadata & visibility split", () => {
     } finally {
       fs.rmSync(runtimeDir, { recursive: true, force: true });
     }
+  });
+});
+
+describe("tether_bus name resolution and @mention auto-handoff", () => {
+  it("extracts mention tokens while ignoring code blocks, inline code, emails, and scoped packages", () => {
+    const text = [
+      "Hey @reviewer please check (@tester) and >@main.",
+      "Duplicate @Reviewer should be deduped.",
+      "Email foo@bar.com and package @scope/pkg must be ignored.",
+      "Inline `@inline_ignored` must be ignored.",
+      "```ts",
+      "// @fenced_ignored",
+      "const x = '@also_ignored';",
+      "```",
+    ].join("\n");
+
+    assert.deepEqual(extractMentionTokens(text), ["reviewer", "tester", "main"]);
+  });
+
+  it("resolves post_message recipients by id, exact name, case-insensitive name, and @name with ambiguous/closed guards", async () => {
+    const manager = createManager();
+    try {
+      const impl = await manager.spawnWorker({
+        conversation_id: "conv-bus",
+        name: "implementer",
+        prompt: "ready",
+      });
+      const rev = await manager.spawnWorker({
+        conversation_id: "conv-bus",
+        name: "Reviewer",
+        prompt: "ready",
+      });
+      const helperA = await manager.spawnWorker({
+        conversation_id: "conv-bus",
+        name: "helper",
+        prompt: "ready",
+      });
+      const helperB = await manager.spawnWorker({
+        conversation_id: "conv-bus",
+        name: "helper",
+        prompt: "ready",
+      });
+      const closedWorker = await manager.spawnWorker({
+        conversation_id: "conv-bus",
+        name: "archived",
+        prompt: "ready",
+      });
+      await Promise.all([
+        waitForStatus(manager, impl.worker_id, "idle"),
+        waitForStatus(manager, rev.worker_id, "idle"),
+        waitForStatus(manager, helperA.worker_id, "idle"),
+        waitForStatus(manager, helperB.worker_id, "idle"),
+        waitForStatus(manager, closedWorker.worker_id, "idle"),
+      ]);
+
+      await manager.closeWorker(closedWorker.worker_id, "conv-bus");
+
+      // Exact name
+      const byExact = await manager.handlePostMessage(impl.worker_id, "Reviewer", "msg-exact");
+      assert.equal(byExact.ok, true);
+      assert.equal(byExact.delivered, "immediate");
+      assert.equal(byExact.resolved_worker_id, rev.worker_id);
+      assert.equal(byExact.resolved_name, "Reviewer");
+      await waitForStatus(manager, rev.worker_id, "idle");
+
+      // Case-insensitive + leading @
+      const byAtCi = await manager.handlePostMessage(impl.worker_id, "@reviewer", "msg-at-ci");
+      assert.equal(byAtCi.ok, true);
+      assert.equal(byAtCi.delivered, "immediate");
+      assert.equal(byAtCi.resolved_worker_id, rev.worker_id);
+      await waitForStatus(manager, rev.worker_id, "idle");
+
+      // Queued while busy
+      await manager.followUpWorker(rev.worker_id, "[SLOW_TASK]", false, "conv-bus");
+      await delay(50);
+      const queued = await manager.handlePostMessage(impl.worker_id, "reviewer", "msg-queued");
+      assert.equal(queued.ok, true);
+      assert.equal(queued.delivered, "queued");
+      assert.equal(queued.resolved_worker_id, rev.worker_id);
+
+      // Ambiguous duplicate names
+      const ambig = await manager.handlePostMessage(impl.worker_id, "helper", "which-one");
+      assert.equal(ambig.ok, false);
+      assert.equal(ambig.delivered, "ambiguous_recipient");
+      assert.equal(ambig.candidates?.length, 2);
+      assert.deepEqual(
+        ambig.candidates?.map((c) => c.worker_id).sort(),
+        [helperA.worker_id, helperB.worker_id].sort(),
+      );
+
+      // Closed target by name and by id
+      const closedByName = await manager.handlePostMessage(impl.worker_id, "archived", "hi");
+      assert.equal(closedByName.ok, false);
+      assert.equal(closedByName.delivered, "recipient_closed");
+
+      const closedById = await manager.handlePostMessage(
+        impl.worker_id,
+        closedWorker.worker_id,
+        "hi",
+      );
+      assert.equal(closedById.ok, false);
+      assert.equal(closedById.delivered, "recipient_closed");
+
+      // Main inbox
+      const toMain = await manager.handlePostMessage(impl.worker_id, "@main", "status");
+      assert.equal(toMain.ok, true);
+      assert.equal(toMain.delivered, "main_inbox");
+      assert.equal(toMain.resolved_worker_id, "main");
+      assert.equal(toMain.resolved_name, "main");
+
+      // Prompt delivered to reviewer includes friendly sender name and worker id
+      const revResult = manager.getWorkerResult(rev.worker_id, undefined, "conv-bus");
+      assert.match(revResult.final_message, new RegExp(`implementer \\(${impl.worker_id}\\)`));
+    } finally {
+      await manager.shutdown();
+    }
+  });
+
+  it("auto-hands off @mentions bidirectionally, deduplicates same-turn post_message, ignores cancelled turns, and enforces hop limit", async () => {
+    const manager = createManager({ maxAutoMentionHops: 2 });
+    try {
+      const impl = await manager.spawnWorker({
+        conversation_id: "conv-handoff",
+        name: "implementer",
+        prompt: "ready",
+      });
+      const rev = await manager.spawnWorker({
+        conversation_id: "conv-handoff",
+        name: "reviewer",
+        prompt: "ready",
+      });
+      await Promise.all([
+        waitForStatus(manager, impl.worker_id, "idle"),
+        waitForStatus(manager, rev.worker_id, "idle"),
+      ]);
+
+      // 1) Same-turn explicit post_message dedup: reviewer must only receive ONE delivered peer_message
+      const revDeliveredBefore = manager
+        .pollEvents(rev.worker_id, 0, "conv-handoff")
+        .events.filter((e) => e.type === "peer_message" && e.status === "delivered").length;
+
+      await manager.followUpWorker(
+        impl.worker_id,
+        "[POST_PEER:reviewer:explicit-only] [REPLY:@reviewer duplicate-mention]",
+        false,
+        "conv-handoff",
+      );
+      await waitForStatus(manager, impl.worker_id, "idle");
+      await delay(100);
+      await waitForStatus(manager, rev.worker_id, "idle");
+
+      const revDeliveredAfter = manager
+        .pollEvents(rev.worker_id, 0, "conv-handoff")
+        .events.filter((e) => e.type === "peer_message" && e.status === "delivered").length;
+      assert.equal(revDeliveredAfter - revDeliveredBefore, 1);
+
+      // 2) Bidirectional ping-pong stops at maxAutoMentionHops (2) and emits a warning
+      await manager.followUpWorker(
+        impl.worker_id,
+        "[REPLY:@reviewer PING_PONG]",
+        false,
+        "conv-handoff",
+      );
+      await delay(250);
+      await Promise.all([
+        waitForStatus(manager, impl.worker_id, "idle"),
+        waitForStatus(manager, rev.worker_id, "idle"),
+      ]);
+
+      const implEvents = manager.pollEvents(impl.worker_id, 0, "conv-handoff").events;
+      assert.ok(
+        implEvents.some(
+          (e) => e.type === "warning" && (e.text ?? "").includes("Auto-mention hop limit (2)"),
+        ),
+        "expected hop limit warning event on implementer",
+      );
+
+      // 3) User follow-up resets hop counter and delivers again
+      const revBeforeReset = manager
+        .pollEvents(rev.worker_id, 0, "conv-handoff")
+        .events.filter((e) => e.type === "peer_message" && e.status === "delivered").length;
+
+      await manager.followUpWorker(
+        impl.worker_id,
+        "[REPLY:@reviewer post-reset-handoff]",
+        false,
+        "conv-handoff",
+      );
+      await waitForStatus(manager, impl.worker_id, "idle");
+      await delay(100);
+      await waitForStatus(manager, rev.worker_id, "idle");
+
+      const revAfterReset = manager
+        .pollEvents(rev.worker_id, 0, "conv-handoff")
+        .events.filter((e) => e.type === "peer_message" && e.status === "delivered").length;
+      assert.equal(revAfterReset - revBeforeReset, 1);
+
+      // 4) Cancelled turn does not auto-handoff
+      const revBeforeCancel = revAfterReset;
+      await manager.followUpWorker(impl.worker_id, "[SLOW_TASK]", false, "conv-handoff");
+      await delay(50);
+      await manager.interruptWorker(impl.worker_id, undefined, "conv-handoff");
+      await delay(80);
+      const revAfterCancel = manager
+        .pollEvents(rev.worker_id, 0, "conv-handoff")
+        .events.filter((e) => e.type === "peer_message" && e.status === "delivered").length;
+      assert.equal(revAfterCancel, revBeforeCancel);
+    } finally {
+      await manager.shutdown();
+    }
+  });
+});
+
+describe("sidebar @mention routing", () => {
+  it("contains parseLeadingMention, formatWorkerLabel, follow_up_worker routing, and sendToMain integration", () => {
+    const html = fs.readFileSync(path.resolve(__dirname, "..", "ui", "sidebar.html"), "utf8");
+    assert.match(html, /function parseLeadingMention\(/);
+    assert.match(html, /function formatWorkerLabel\(/);
+    assert.match(html, /callServerTool\("follow_up_worker"/);
+    assert.match(html, /await sendToMain\(mention\.body\)/);
+    assert.match(html, /Send → @main/);
+    assert.match(html, /Ambiguous @/);
+    assert.match(html, /w\.status !== "closed"/);
+
+    // Extract parseLeadingMention and evaluate it against representative worker states
+    const fnMatch = html.match(/function parseLeadingMention\(text\) \{[\s\S]*?\n {2}\}/);
+    assert.ok(fnMatch, "expected parseLeadingMention function in ui/sidebar.html");
+    const parse = new Function("state", `${fnMatch[0]}\nreturn parseLeadingMention;`)({
+      workers: [
+        { worker_id: "w-1", name: "implementer", status: "idle" },
+        { worker_id: "w-2", name: "Reviewer", status: "running" },
+        { worker_id: "w-3", name: "dup", status: "idle" },
+        { worker_id: "w-4", name: "dup", status: "idle" },
+        { worker_id: "w-5", name: "closed-one", status: "closed" },
+      ],
+    }) as (text: string) => {
+      kind: string;
+      target?: string;
+      label?: string;
+      body: string;
+      worker?: { worker_id: string };
+    } | null;
+
+    assert.deepEqual(parse("@main status update"), {
+      kind: "main",
+      target: "main",
+      label: "main",
+      body: "status update",
+    });
+    const toRev = parse("@reviewer please check");
+    assert.equal(toRev?.kind, "worker");
+    assert.equal(toRev?.worker?.worker_id, "w-2");
+    assert.equal(toRev?.body, "please check");
+
+    const toId = parse("@w-4 target by id");
+    assert.equal(toId?.kind, "worker");
+    assert.equal(toId?.worker?.worker_id, "w-4");
+    assert.equal(toId?.body, "target by id");
+
+    const ambig = parse("@dup hi");
+    assert.equal(ambig?.kind, "ambiguous");
+
+    assert.equal(parse("@closed-one hi"), null);
+    assert.equal(parse("regular prompt mentioning @reviewer"), null);
   });
 });
 

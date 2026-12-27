@@ -2300,17 +2300,87 @@
     els.mentionPopover.classList.remove("open");
   }
 
+  function formatWorkerLabel(id) {
+    if (!id) return "?";
+    if (String(id).toLowerCase() === "main") return "@main";
+    const found = state.workers.find((w) => w.worker_id === id);
+    if (found && found.name) return `@${found.name}`;
+    return String(id);
+  }
+
+  function parseLeadingMention(text) {
+    const trimmed = String(text || "").trimStart();
+    const match = trimmed.match(/^@([^\s@]+)(?:\s+([\s\S]*))?$/);
+    if (!match) return null;
+    const rawTarget = match[1];
+    const body = (match[2] || "").trim();
+    if (rawTarget.toLowerCase() === "main") {
+      return { kind: "main", target: "main", label: "main", body };
+    }
+    const active = state.workers.filter((w) => w.status !== "closed");
+    const byId = active.find((w) => w.worker_id === rawTarget);
+    if (byId) {
+      return {
+        kind: "worker",
+        worker: byId,
+        target: byId.worker_id,
+        label: byId.name || byId.worker_id,
+        body,
+      };
+    }
+    const exact = active.filter((w) => w.name === rawTarget);
+    if (exact.length === 1) {
+      return {
+        kind: "worker",
+        worker: exact[0],
+        target: exact[0].worker_id,
+        label: exact[0].name || exact[0].worker_id,
+        body,
+      };
+    }
+    if (exact.length > 1) {
+      return { kind: "ambiguous", target: rawTarget, candidates: exact, body };
+    }
+    const lower = rawTarget.toLowerCase();
+    const ci = active.filter((w) => (w.name || "").toLowerCase() === lower);
+    if (ci.length === 1) {
+      return {
+        kind: "worker",
+        worker: ci[0],
+        target: ci[0].worker_id,
+        label: ci[0].name || ci[0].worker_id,
+        body,
+      };
+    }
+    if (ci.length > 1) {
+      return { kind: "ambiguous", target: rawTarget, candidates: ci, body };
+    }
+    return null;
+  }
+
   function getMentionCandidates(query) {
     const q = (query || "").toLowerCase();
+    const nonClosed = state.workers.filter((w) => w.status !== "closed");
+    const nameCounts = new Map();
+    for (const w of nonClosed) {
+      const key = (w.name || w.worker_id).toLowerCase();
+      nameCounts.set(key, (nameCounts.get(key) || 0) + 1);
+    }
     const candidates = [
-      { name: "main", id: "orchestrator", status: "idle" },
-      ...state.workers
+      { name: "main", id: "orchestrator", status: "idle", insertToken: "main" },
+      ...nonClosed
         .filter((w) => w.worker_id !== state.activeWorkerId)
-        .map((w) => ({
-          name: w.name || w.worker_id,
-          id: w.worker_id,
-          status: w.status || "idle",
-        })),
+        .map((w) => {
+          const name = w.name || w.worker_id;
+          const isDup = (nameCounts.get(name.toLowerCase()) || 0) > 1;
+          const hasSpace = /\s/.test(name);
+          return {
+            name,
+            id: w.worker_id,
+            status: w.status || "idle",
+            insertToken: isDup || hasSpace ? w.worker_id : name,
+          };
+        }),
     ];
     if (!q) return candidates;
     return candidates.filter(
@@ -2324,12 +2394,13 @@
     const start = state.mentionStart;
     const cursor = el.selectionStart ?? value.length;
     if (start < 0) return;
-    const replacement = `@${candidate.name} `;
+    const replacement = `@${candidate.insertToken || candidate.name} `;
     el.value = value.slice(0, start) + replacement + value.slice(cursor);
     const nextPos = start + replacement.length;
     el.focus();
     el.setSelectionRange(nextPos, nextPos);
     closeMention();
+    renderComposer(getActiveWorker());
   }
 
   function renderMentionPopover() {
@@ -2686,7 +2757,7 @@
         flushWorkGroup(false);
         const div = document.createElement("div");
         div.className = "msg-card peer";
-        div.innerHTML = `<div class="msg-role">${escapeHtml(ev.sender || "?")} → ${escapeHtml(ev.recipient || "?")} (${escapeHtml(ev.status || "")})</div><div>${escapeHtml(ev.text || "")}</div>`;
+        div.innerHTML = `<div class="msg-role">${escapeHtml(formatWorkerLabel(ev.sender))} → ${escapeHtml(formatWorkerLabel(ev.recipient))} (${escapeHtml(ev.status || "")})</div><div>${escapeHtml(ev.text || "")}</div>`;
         frag.appendChild(div);
       } else if (ev.type === "error") {
         flushWorkGroup(false);
@@ -2738,19 +2809,43 @@
   function renderComposer(worker) {
     const hasPending = state.pendingPermissions.length > 0;
     const disabled = !worker || worker.status === "closed";
-    els.steerBtn.disabled = disabled;
-    els.interruptBtn.disabled = disabled;
-    if (hasPending) {
-      els.steerBtn.textContent = "Deny & Steer";
-      els.steerBtn.className = "btn btn-warn btn-sm";
-      els.promptInput.placeholder = "Permission open — Enter denies & steers…";
-    } else {
-      els.steerBtn.textContent = "Steer";
+    const mention = parseLeadingMention(els.promptInput.value || "");
+    const canMessage = Boolean(hostCapabilities.message);
+
+    if (mention && mention.kind === "main") {
+      els.steerBtn.textContent = "Send → @main";
       els.steerBtn.className = "btn btn-primary btn-sm";
-      els.promptInput.placeholder = "Steer active worker mid-turn (Enter) or Interrupt & Send (⌘⇧Enter)…";
+      els.steerBtn.disabled = !canMessage;
+      els.interruptBtn.disabled = true;
+      els.promptInput.placeholder = "Send message to main chat…";
+    } else if (mention && mention.kind === "ambiguous") {
+      els.steerBtn.textContent = "Ambiguous @";
+      els.steerBtn.className = "btn btn-warn btn-sm";
+      els.steerBtn.disabled = false;
+      els.interruptBtn.disabled = true;
+      els.promptInput.placeholder = "Multiple workers share this name — pick a worker ID…";
+    } else if (mention && mention.kind === "worker" && worker && mention.worker.worker_id !== worker.worker_id) {
+      const target = mention.worker;
+      const isBusy = target.status === "running" || target.status === "steering";
+      els.steerBtn.textContent = `${isBusy ? "Steer" : "Send"} → @${mention.label}`;
+      els.steerBtn.className = "btn btn-primary btn-sm";
+      els.steerBtn.disabled = false;
+      els.interruptBtn.disabled = false;
+      els.promptInput.placeholder = `Message @${mention.label} (Enter) or interrupt & send (⌘⇧Enter)…`;
+    } else {
+      els.steerBtn.disabled = disabled;
+      els.interruptBtn.disabled = disabled;
+      if (hasPending) {
+        els.steerBtn.textContent = "Deny & Steer";
+        els.steerBtn.className = "btn btn-warn btn-sm";
+        els.promptInput.placeholder = "Permission open — Enter denies & steers…";
+      } else {
+        els.steerBtn.textContent = "Steer";
+        els.steerBtn.className = "btn btn-primary btn-sm";
+        els.promptInput.placeholder = "Steer active worker mid-turn (Enter) or Interrupt & Send (⌘⇧Enter)…";
+      }
     }
 
-    const canMessage = Boolean(hostCapabilities.message);
     const canContext = Boolean(hostCapabilities.updateModelContext);
     els.sendMainBtn.style.display = canMessage ? "" : "none";
     els.syncContextBtn.style.display = canContext ? "" : "none";
@@ -2788,10 +2883,83 @@
 
   async function doSteer() {
     const worker = getActiveWorker();
-    const prompt = els.promptInput.value.trim();
-    if (!worker || !prompt) return;
+    const rawPrompt = els.promptInput.value.trim();
+    if (!rawPrompt) return;
+    const mention = parseLeadingMention(rawPrompt);
+
+    if (mention && mention.kind === "ambiguous") {
+      const ids = mention.candidates.map((c) => c.worker_id).join(", ");
+      showToast(`Ambiguous @${mention.target} (${ids})`);
+      return;
+    }
+
+    if (mention && mention.kind === "main") {
+      if (!mention.body) {
+        showToast("Add a message after @main");
+        return;
+      }
+      els.promptInput.value = "";
+      renderComposer(worker);
+      try {
+        await sendToMain(mention.body);
+        showToast("Sent to @main");
+      } catch (err) {
+        els.promptInput.value = rawPrompt;
+        renderComposer(worker);
+        showToast(`Send failed: ${err.message}`);
+      }
+      return;
+    }
+
+    if (mention && mention.kind === "worker" && worker && mention.worker.worker_id !== worker.worker_id) {
+      if (!mention.body) {
+        showToast(`Add a message after @${mention.label}`);
+        return;
+      }
+      const target = mention.worker;
+      const isBusy = target.status === "running" || target.status === "steering";
+      els.promptInput.value = "";
+      renderComposer(worker);
+      try {
+        const res = await callServerTool("follow_up_worker", {
+          worker_id: target.worker_id,
+          prompt: mention.body,
+          interrupt: false,
+        });
+        if (res && res.isError) {
+          els.promptInput.value = rawPrompt;
+          renderComposer(worker);
+          const errText = res.content?.[0]?.text || "";
+          if (errText.includes("PERMISSION_PENDING")) {
+            showToast(`@${mention.label} has a pending permission`);
+          } else {
+            showToast(errText || `Failed to message @${mention.label}`);
+          }
+        } else {
+          showToast(isBusy ? `Steered @${mention.label}` : `Sent to @${mention.label}`);
+        }
+        void pollOnce(true);
+      } catch (err) {
+        els.promptInput.value = rawPrompt;
+        renderComposer(worker);
+        showToast(`Error: ${err.message}`);
+      }
+      return;
+    }
+
+    if (!worker) return;
+    let prompt = rawPrompt;
+    if (mention && mention.kind === "worker" && mention.worker.worker_id === worker.worker_id) {
+      if (!mention.body) {
+        showToast(`Add a message after @${mention.label}`);
+        return;
+      }
+      prompt = mention.body;
+    }
+
     const denyPending = state.pendingPermissions.length > 0;
     els.promptInput.value = "";
+    renderComposer(worker);
     try {
       const res = await callServerTool("steer_worker", {
         worker_id: worker.worker_id,
@@ -2799,23 +2967,77 @@
         deny_pending_and_steer: denyPending,
       });
       if (res && res.isError) {
-        els.promptInput.value = prompt;
+        els.promptInput.value = rawPrompt;
+        renderComposer(worker);
         showToast(res.content?.[0]?.text || "Steer rejected");
       } else {
         showToast(denyPending ? "Denied & steered" : "Steer queued");
       }
       void pollOnce(true);
     } catch (err) {
-      els.promptInput.value = prompt;
+      els.promptInput.value = rawPrompt;
+      renderComposer(worker);
       showToast(`Error: ${err.message}`);
     }
   }
 
   async function doInterrupt() {
     const worker = getActiveWorker();
-    const prompt = els.promptInput.value.trim();
+    const rawPrompt = els.promptInput.value.trim();
+    const mention = parseLeadingMention(rawPrompt);
+
+    if (mention && mention.kind === "ambiguous") {
+      const ids = mention.candidates.map((c) => c.worker_id).join(", ");
+      showToast(`Ambiguous @${mention.target} (${ids})`);
+      return;
+    }
+
+    if (mention && mention.kind === "main") {
+      await doSteer();
+      return;
+    }
+
+    if (mention && mention.kind === "worker" && worker && mention.worker.worker_id !== worker.worker_id) {
+      if (!mention.body) {
+        showToast(`Add a message after @${mention.label}`);
+        return;
+      }
+      const target = mention.worker;
+      els.promptInput.value = "";
+      renderComposer(worker);
+      try {
+        const res = await callServerTool("interrupt_worker", {
+          worker_id: target.worker_id,
+          prompt: mention.body,
+        });
+        if (res && res.isError) {
+          els.promptInput.value = rawPrompt;
+          renderComposer(worker);
+          showToast(res.content?.[0]?.text || `Interrupt failed for @${mention.label}`);
+        } else {
+          showToast(`Interrupted & sent to @${mention.label}`);
+        }
+        void pollOnce(true);
+      } catch (err) {
+        els.promptInput.value = rawPrompt;
+        renderComposer(worker);
+        showToast(`Error: ${err.message}`);
+      }
+      return;
+    }
+
     if (!worker) return;
+    let prompt = rawPrompt;
+    if (mention && mention.kind === "worker" && mention.worker.worker_id === worker.worker_id) {
+      if (!mention.body) {
+        showToast(`Add a message after @${mention.label}`);
+        return;
+      }
+      prompt = mention.body;
+    }
+
     els.promptInput.value = "";
+    renderComposer(worker);
     try {
       await callServerTool("interrupt_worker", {
         worker_id: worker.worker_id,
@@ -2824,7 +3046,10 @@
       showToast(prompt ? "Interrupted & sent" : "Interrupted");
       void pollOnce(true);
     } catch (err) {
-      if (prompt) els.promptInput.value = prompt;
+      if (rawPrompt) {
+        els.promptInput.value = rawPrompt;
+        renderComposer(worker);
+      }
       showToast(`Error: ${err.message}`);
     }
   }
@@ -2986,7 +3211,10 @@
   els.syncContextBtn.addEventListener("click", () => void handleSyncContext());
   els.sendMainBtn.addEventListener("click", () => void handleSendMain());
 
-  els.promptInput.addEventListener("input", () => updateMentionFromInput());
+  els.promptInput.addEventListener("input", () => {
+    updateMentionFromInput();
+    renderComposer(getActiveWorker());
+  });
   els.promptInput.addEventListener("click", () => updateMentionFromInput());
   els.promptInput.addEventListener("keydown", (e) => {
     if (state.mentionOpen && state.mentionItems.length > 0) {

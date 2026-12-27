@@ -11,6 +11,7 @@ import {
   type PendingPermissionSummary,
   type PermissionOption,
   type PollEventsResult,
+  type PostMessageResult,
   type SpawnWorkerInput,
   type WorkerConfigInput,
   type WorkerEvent,
@@ -28,6 +29,39 @@ interface PendingPermissionInternal {
   resolve: (result: {
     outcome: { outcome: "selected"; optionId: string } | { outcome: "cancelled" };
   }) => void;
+}
+
+export function extractMentionTokens(text: string): string[] {
+  if (!text) return [];
+  const stripped = text.replace(/```[\s\S]*?```/g, " ").replace(/`[^`\n]*`/g, " ");
+  const seen = new Set<string>();
+  const tokens: string[] = [];
+  const regex = /(?:^|[\s([>])@([A-Za-z0-9][A-Za-z0-9_-]*)(?![A-Za-z0-9_/-])/g;
+  for (const match of stripped.matchAll(regex)) {
+    const token = match[1];
+    if (!token) continue;
+    const key = token.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    tokens.push(token);
+  }
+  return tokens;
+}
+
+type ResolvedPeerRecipient =
+  | { kind: "main" }
+  | { kind: "worker"; worker: WorkerRecord }
+  | {
+      kind: "error";
+      code: "recipient_not_found" | "ambiguous_recipient" | "recipient_closed";
+      candidates?: Array<{ worker_id: string; name: string }>;
+    };
+
+interface QueuedPeerMessage {
+  sender: string;
+  body: string;
+  ts: string;
+  autoMentionHopCount?: number;
 }
 
 interface WorkerRecord {
@@ -49,7 +83,9 @@ interface WorkerRecord {
   modifiedFiles: Set<string>;
   assistantChunks: string[];
   currentTurnText: string;
-  peerQueue: Array<{ sender: string; body: string; ts: string }>;
+  messagedRecipientsThisTurn: Set<string>;
+  autoMentionHopCount: number;
+  peerQueue: QueuedPeerMessage[];
   warnings: string[];
   error?: string;
   createdAt: string;
@@ -64,6 +100,8 @@ export interface WorkerManagerOptions {
   sandbox?: boolean;
   processPerSession?: boolean;
   enableLoopbackMcp?: boolean;
+  enableAutoMentionHandoff?: boolean;
+  maxAutoMentionHops?: number;
   cancelSettleTimeoutMs?: number;
 }
 
@@ -405,7 +443,137 @@ export class WorkerManager extends EventEmitter {
     return warnings;
   }
 
-  private dispatchPrompt(worker: WorkerRecord, text: string, promptId: string): void {
+  private formatPeerSender(senderWorkerId: string): string {
+    const sender = this.workers.get(senderWorkerId);
+    if (!sender?.name || sender.name === sender.workerId) {
+      return senderWorkerId;
+    }
+    return `${sender.name} (${sender.workerId})`;
+  }
+
+  private resolvePeerRecipient(
+    rawRecipient: string,
+    conversationId: string,
+  ): ResolvedPeerRecipient {
+    const cleaned = rawRecipient.trim().replace(/^@/, "").trim();
+    if (!cleaned) {
+      return { kind: "error", code: "recipient_not_found" };
+    }
+    if (cleaned.toLowerCase() === "main") {
+      return { kind: "main" };
+    }
+
+    const byId = this.workers.get(cleaned);
+    if (byId && byId.conversationId === conversationId) {
+      if (byId.status === "closed") {
+        return { kind: "error", code: "recipient_closed" };
+      }
+      return { kind: "worker", worker: byId };
+    }
+
+    const scoped = Array.from(this.workers.values()).filter(
+      (w) => w.conversationId === conversationId,
+    );
+    const active = scoped.filter((w) => w.status !== "closed");
+
+    const exactMatches = active.filter((w) => w.name === cleaned);
+    if (exactMatches.length === 1 && exactMatches[0]) {
+      return { kind: "worker", worker: exactMatches[0] };
+    }
+    if (exactMatches.length > 1) {
+      return {
+        kind: "error",
+        code: "ambiguous_recipient",
+        candidates: exactMatches.map((w) => ({ worker_id: w.workerId, name: w.name })),
+      };
+    }
+
+    const lower = cleaned.toLowerCase();
+    const ciMatches = active.filter((w) => w.name.toLowerCase() === lower);
+    if (ciMatches.length === 1 && ciMatches[0]) {
+      return { kind: "worker", worker: ciMatches[0] };
+    }
+    if (ciMatches.length > 1) {
+      return {
+        kind: "error",
+        code: "ambiguous_recipient",
+        candidates: ciMatches.map((w) => ({ worker_id: w.workerId, name: w.name })),
+      };
+    }
+
+    const closedMatch = scoped.some((w) => w.status === "closed" && w.name.toLowerCase() === lower);
+    if (closedMatch) {
+      return { kind: "error", code: "recipient_closed" };
+    }
+
+    return { kind: "error", code: "recipient_not_found" };
+  }
+
+  private dispatchAutoMentionsIfAny(
+    worker: WorkerRecord,
+    turnText: string,
+    messagedThisTurn: Set<string>,
+  ): void {
+    if (this.options.enableAutoMentionHandoff === false) return;
+    if (worker.status === "closed") return;
+    const tokens = extractMentionTokens(turnText);
+    if (tokens.length === 0) return;
+
+    const maxHops = this.options.maxAutoMentionHops ?? 6;
+    const body = turnText.trim();
+    if (!body) return;
+
+    for (const token of tokens) {
+      const resolved = this.resolvePeerRecipient(token, worker.conversationId);
+      if (resolved.kind === "error") {
+        if (resolved.code === "ambiguous_recipient") {
+          const candidates = (resolved.candidates ?? []).map((c) => c.worker_id).join(", ");
+          const warn = `Auto-mention "@${token}" is ambiguous (${candidates}); skipped handoff.`;
+          worker.warnings.push(warn);
+          this.appendEvent(worker, { type: "warning", text: warn });
+        }
+        continue;
+      }
+
+      if (resolved.kind === "worker" && resolved.worker.workerId === worker.workerId) {
+        continue;
+      }
+
+      const canonicalId = resolved.kind === "main" ? "main" : resolved.worker.workerId;
+      if (messagedThisTurn.has(canonicalId)) {
+        continue;
+      }
+
+      if (worker.autoMentionHopCount >= maxHops) {
+        const targetLabel = resolved.kind === "main" ? "main" : resolved.worker.name;
+        const warn = `Auto-mention hop limit (${maxHops}) reached; skipped handoff to @${targetLabel}.`;
+        worker.warnings.push(warn);
+        this.appendEvent(worker, { type: "warning", text: warn });
+        break;
+      }
+
+      messagedThisTurn.add(canonicalId);
+      void this.handlePostMessage(worker.workerId, canonicalId, body, {
+        isAutoMention: true,
+        autoMentionHopCount: worker.autoMentionHopCount + 1,
+      });
+    }
+  }
+
+  private dispatchPrompt(
+    worker: WorkerRecord,
+    text: string,
+    promptId: string,
+    options?: { isPeerDelivery?: boolean; autoMentionHopCount?: number },
+  ): void {
+    if (options?.isPeerDelivery) {
+      if (typeof options.autoMentionHopCount === "number") {
+        worker.autoMentionHopCount = options.autoMentionHopCount;
+      }
+    } else {
+      worker.autoMentionHopCount = 0;
+    }
+
     worker.inFlightPrompts += 1;
     worker.error = undefined;
     this.recomputeStatus(worker);
@@ -416,11 +584,17 @@ export class WorkerManager extends EventEmitter {
         const stopReason = typeof res?.stopReason === "string" ? res.stopReason : "end_turn";
         worker.inFlightPrompts = Math.max(0, worker.inFlightPrompts - 1);
         if (worker.inFlightPrompts === 0) {
-          if (worker.currentTurnText.trim().length > 0) {
-            worker.assistantChunks.push(worker.currentTurnText);
+          const completedTurnText = worker.currentTurnText;
+          const messagedThisTurn = new Set(worker.messagedRecipientsThisTurn);
+          worker.messagedRecipientsThisTurn.clear();
+          if (completedTurnText.trim().length > 0) {
+            worker.assistantChunks.push(completedTurnText);
             worker.currentTurnText = "";
           }
           this.resolveAllWaiters(worker);
+          if (stopReason !== "cancelled" && worker.status !== "closed") {
+            this.dispatchAutoMentionsIfAny(worker, completedTurnText, messagedThisTurn);
+          }
           this.drainPeerQueueIfIdle(worker);
         }
         this.recomputeStatus(worker);
@@ -435,6 +609,7 @@ export class WorkerManager extends EventEmitter {
           text: message,
         });
         if (worker.inFlightPrompts === 0) {
+          worker.messagedRecipientsThisTurn.clear();
           worker.error = message;
           this.resolveAllWaiters(worker);
         }
@@ -454,7 +629,7 @@ export class WorkerManager extends EventEmitter {
     const next = worker.peerQueue.shift();
     if (!next) return;
     const promptId = `peer-${crypto.randomUUID().slice(0, 8)}`;
-    const text = `[Message from ${next.sender}]\n${next.body}`;
+    const text = `[Message from ${this.formatPeerSender(next.sender)}]\n${next.body}`;
     this.appendEvent(worker, {
       type: "peer_message",
       sender: next.sender,
@@ -462,7 +637,10 @@ export class WorkerManager extends EventEmitter {
       text: next.body,
       status: "delivered",
     });
-    this.dispatchPrompt(worker, text, promptId);
+    this.dispatchPrompt(worker, text, promptId, {
+      isPeerDelivery: true,
+      autoMentionHopCount: next.autoMentionHopCount,
+    });
   }
 
   async spawnWorker(input: SpawnWorkerInput): Promise<{
@@ -514,6 +692,8 @@ export class WorkerManager extends EventEmitter {
       modifiedFiles: new Set(),
       assistantChunks: [],
       currentTurnText: "",
+      messagedRecipientsThisTurn: new Set(),
+      autoMentionHopCount: 0,
       peerQueue: [],
       warnings: [],
       createdAt: now,
@@ -949,23 +1129,37 @@ export class WorkerManager extends EventEmitter {
     senderWorkerId: string,
     recipient: string,
     body: string,
-  ): Promise<{ ok: boolean; delivered: string; message_id: string }> {
+    options?: { isAutoMention?: boolean; autoMentionHopCount?: number },
+  ): Promise<PostMessageResult> {
     const messageId = `msg-${crypto.randomUUID().slice(0, 8)}`;
     const ts = new Date().toISOString();
 
     const sender = this.workers.get(senderWorkerId);
     const senderConv = sender?.conversationId ?? "";
-    if (sender) {
-      this.appendEvent(sender, {
-        type: "peer_message",
-        sender: senderWorkerId,
-        recipient,
-        text: body,
-        status: "sent",
-      });
+    const resolved = this.resolvePeerRecipient(recipient, senderConv);
+
+    if (resolved.kind === "error") {
+      return {
+        ok: false,
+        delivered: resolved.code,
+        message_id: messageId,
+        ...(resolved.candidates ? { candidates: resolved.candidates } : {}),
+      };
     }
 
-    if (recipient === "main") {
+    if (resolved.kind === "main") {
+      if (sender) {
+        if (!options?.isAutoMention) {
+          sender.messagedRecipientsThisTurn.add("main");
+        }
+        this.appendEvent(sender, {
+          type: "peer_message",
+          sender: senderWorkerId,
+          recipient: "main",
+          text: body,
+          status: "sent",
+        });
+      }
       const msg: MainInboxMessage = {
         id: messageId,
         conversation_id: senderConv,
@@ -975,12 +1169,27 @@ export class WorkerManager extends EventEmitter {
       };
       this.mainInbox.push(msg);
       this.emit("main_message", msg);
-      return { ok: true, delivered: "main_inbox", message_id: messageId };
+      return {
+        ok: true,
+        delivered: "main_inbox",
+        message_id: messageId,
+        resolved_worker_id: "main",
+        resolved_name: "main",
+      };
     }
 
-    const target = this.workers.get(recipient);
-    if (!target || target.conversationId !== senderConv) {
-      return { ok: false, delivered: "recipient_not_found", message_id: messageId };
+    const target = resolved.worker;
+    if (sender) {
+      if (!options?.isAutoMention) {
+        sender.messagedRecipientsThisTurn.add(target.workerId);
+      }
+      this.appendEvent(sender, {
+        type: "peer_message",
+        sender: senderWorkerId,
+        recipient: target.workerId,
+        text: body,
+        status: "sent",
+      });
     }
 
     if (
@@ -992,23 +1201,48 @@ export class WorkerManager extends EventEmitter {
       this.appendEvent(target, {
         type: "peer_message",
         sender: senderWorkerId,
-        recipient,
+        recipient: target.workerId,
         text: body,
         status: "delivered",
       });
-      this.dispatchPrompt(target, `[Message from ${senderWorkerId}]\n${body}`, promptId);
-      return { ok: true, delivered: "immediate", message_id: messageId };
+      this.dispatchPrompt(
+        target,
+        `[Message from ${this.formatPeerSender(senderWorkerId)}]\n${body}`,
+        promptId,
+        {
+          isPeerDelivery: true,
+          autoMentionHopCount: options?.autoMentionHopCount,
+        },
+      );
+      return {
+        ok: true,
+        delivered: "immediate",
+        message_id: messageId,
+        resolved_worker_id: target.workerId,
+        resolved_name: target.name,
+      };
     }
 
-    target.peerQueue.push({ sender: senderWorkerId, body, ts });
+    target.peerQueue.push({
+      sender: senderWorkerId,
+      body,
+      ts,
+      autoMentionHopCount: options?.autoMentionHopCount,
+    });
     this.appendEvent(target, {
       type: "peer_message",
       sender: senderWorkerId,
-      recipient,
+      recipient: target.workerId,
       text: body,
       status: "queued",
     });
-    return { ok: true, delivered: "queued", message_id: messageId };
+    return {
+      ok: true,
+      delivered: "queued",
+      message_id: messageId,
+      resolved_worker_id: target.workerId,
+      resolved_name: target.name,
+    };
   }
 
   getMainMessages(clear = false, conversationId?: string): MainInboxMessage[] {
