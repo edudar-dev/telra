@@ -10,7 +10,7 @@
     "worker-ctl": "./bin/worker-ctl"
   },
   "scripts": {
-    "test": "node --test test/workers.test.ts",
+    "test": "node --test test/workers.test.ts test/theme.test.ts",
     "typecheck": "tsc --noEmit",
     "lint": "biome lint --error-on-warnings",
     "format": "biome format --write",

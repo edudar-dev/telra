@@ -3,75 +3,149 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="color-scheme" content="light dark" />
 <title>Tether</title>
 <style>
   :root {
-    color-scheme: dark;
-    --bg-primary: var(--color-background-primary, #0e0e0e);
-    --bg-secondary: var(--color-background-secondary, #1b1b1b);
-    --bg-tertiary: var(--color-background-tertiary, #282828);
-    --bg-inverse: var(--color-background-inverse, #f0f0f0);
-    --bg-disabled: var(--color-background-disabled, rgba(255, 255, 255, 0.05));
-    --text-primary: var(--color-text-primary, #ededed);
-    --text-secondary: var(--color-text-secondary, #9a9a9a);
-    --text-tertiary: var(--color-text-tertiary, #737373);
-    --text-inverse: var(--color-text-inverse, #0e0e0e);
-    --text-disabled: var(--color-text-disabled, #525252);
-    --border-primary: var(--color-border-primary, rgba(255, 255, 255, 0.12));
-    --border-secondary: var(--color-border-secondary, rgba(255, 255, 255, 0.07));
-    --ring-primary: var(--color-ring-primary, rgba(255, 255, 255, 0.22));
-    --accent: var(--color-text-info, #60a5fa);
-    --accent-bg: var(--color-background-info, rgba(96, 165, 250, 0.12));
-    --accent-border: var(--color-border-info, rgba(96, 165, 250, 0.26));
-    --success: var(--color-text-success, #4ade80);
-    --success-bg: var(--color-background-success, rgba(74, 222, 128, 0.12));
-    --success-border: var(--color-border-success, rgba(74, 222, 128, 0.28));
-    --warning: var(--color-text-warning, #fbbf24);
-    --warning-bg: var(--color-background-warning, rgba(251, 191, 36, 0.1));
-    --warning-border: var(--color-border-warning, rgba(251, 191, 36, 0.28));
-    --danger: var(--color-text-danger, #f87171);
-    --danger-bg: var(--color-background-danger, rgba(248, 113, 113, 0.1));
-    --danger-border: var(--color-border-danger, rgba(248, 113, 113, 0.28));
+    color-scheme: light dark;
+    --bg-primary-fallback: #0e0e0e;
+    --text-primary-fallback: #ededed;
+    --primary-fallback: #f0f0f0;
+    --primary-fg-fallback: #0e0e0e;
+    --accent-fallback: #60a5fa;
+    --success-fallback: #4ade80;
+    --warning-fallback: #fbbf24;
+    --warning-fg-fallback: #181004;
+    --danger-fallback: #f87171;
+    --shadow-md-fallback: 0 6px 20px rgba(0, 0, 0, 0.32);
+    --shadow-lg-fallback: 0 12px 32px rgba(0, 0, 0, 0.45);
+
+    --bg-primary: var(--color-background-primary, var(--bg-primary-fallback));
+    --text-primary: var(--color-text-primary, var(--text-primary-fallback));
+    --bg-secondary: var(--color-background-secondary, color-mix(in oklab, var(--bg-primary) 94%, var(--text-primary)));
+    --bg-tertiary: var(--color-background-tertiary, color-mix(in oklab, var(--bg-primary) 88%, var(--text-primary)));
+    --bg-inverse: var(--color-background-inverse, var(--primary-fallback));
+    --bg-disabled: var(--color-background-disabled, color-mix(in oklab, var(--text-primary) 5%, transparent));
+    --text-secondary: var(--color-text-secondary, color-mix(in oklab, var(--text-primary) 68%, var(--bg-primary)));
+    --text-tertiary: var(--color-text-tertiary, color-mix(in oklab, var(--text-primary) 52%, var(--bg-primary)));
+    --text-inverse: var(--color-text-inverse, var(--primary-fg-fallback));
+    --text-disabled: var(--color-text-disabled, color-mix(in oklab, var(--text-primary) 36%, var(--bg-primary)));
+    --border-primary: var(--color-border-primary, color-mix(in oklab, var(--text-primary) 16%, transparent));
+    --border-secondary: var(--color-border-secondary, color-mix(in oklab, var(--text-primary) 9%, transparent));
+    --ring-primary: var(--color-ring-primary, color-mix(in oklab, var(--text-primary) 26%, transparent));
+    --accent: var(--color-text-info, var(--color-ring-primary, var(--accent-fallback)));
+    --accent-bg: var(--color-background-info, color-mix(in oklab, var(--accent) 13%, transparent));
+    --accent-border: var(--color-border-info, color-mix(in oklab, var(--accent) 28%, transparent));
+    --success: var(--color-text-success, var(--success-fallback));
+    --success-bg: var(--color-background-success, color-mix(in oklab, var(--success) 13%, transparent));
+    --success-border: var(--color-border-success, color-mix(in oklab, var(--success) 28%, transparent));
+    --warning: var(--color-text-warning, var(--warning-fallback));
+    --warning-bg: var(--color-background-warning, color-mix(in oklab, var(--warning) 12%, transparent));
+    --warning-border: var(--color-border-warning, color-mix(in oklab, var(--warning) 30%, transparent));
+    --danger: var(--color-text-danger, var(--danger-fallback));
+    --danger-bg: var(--color-background-danger, color-mix(in oklab, var(--danger) 12%, transparent));
+    --danger-border: var(--color-border-danger, color-mix(in oklab, var(--danger) 28%, transparent));
+    --code-fg: var(--color-text-code, var(--text-primary));
+    --selection-bg: color-mix(in oklab, var(--ring-primary) 28%, transparent);
+    --scrollbar-thumb: var(--border-primary);
+    --surface-shadow-md: var(--shadow-md, var(--shadow-md-fallback));
+    --surface-shadow-lg: var(--shadow-lg, var(--shadow-lg-fallback));
     --font: var(--font-sans, "Inter", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif);
     --mono: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace);
-    --radius-sm: 6px;
-    --radius-md: 8px;
-    --radius-lg: 14px;
+    --radius-sm: var(--border-radius-sm, 6px);
+    --radius-md: var(--border-radius-md, 8px);
+    --radius-lg: var(--border-radius-lg, 14px);
+    accent-color: var(--accent);
   }
 
-  [data-theme="light"] {
+  @media (prefers-color-scheme: light) {
+    :root:not([data-theme="dark"]) {
+      --bg-primary-fallback: #ffffff;
+      --text-primary-fallback: #18181b;
+      --primary-fallback: #18181b;
+      --primary-fg-fallback: #fafafa;
+      --accent-fallback: #2563eb;
+      --success-fallback: #16a34a;
+      --warning-fallback: #b45309;
+      --warning-fg-fallback: #ffffff;
+      --danger-fallback: #dc2626;
+      --shadow-md-fallback: 0 6px 18px rgba(0, 0, 0, 0.12);
+      --shadow-lg-fallback: 0 10px 28px rgba(0, 0, 0, 0.16);
+    }
+  }
+
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --bg-primary-fallback: #0e0e0e;
+    --text-primary-fallback: #ededed;
+    --primary-fallback: #f0f0f0;
+    --primary-fg-fallback: #0e0e0e;
+    --accent-fallback: #60a5fa;
+    --success-fallback: #4ade80;
+    --warning-fallback: #fbbf24;
+    --warning-fg-fallback: #181004;
+    --danger-fallback: #f87171;
+    --shadow-md-fallback: 0 6px 20px rgba(0, 0, 0, 0.32);
+    --shadow-lg-fallback: 0 12px 32px rgba(0, 0, 0, 0.45);
+  }
+
+  :root[data-theme="light"] {
     color-scheme: light;
-    --bg-primary: var(--color-background-primary, #ffffff);
-    --bg-secondary: var(--color-background-secondary, #f7f7f8);
-    --bg-tertiary: var(--color-background-tertiary, #ededf0);
-    --bg-inverse: var(--color-background-inverse, #18181b);
-    --bg-disabled: var(--color-background-disabled, rgba(0, 0, 0, 0.03));
-    --text-primary: var(--color-text-primary, #18181b);
-    --text-secondary: var(--color-text-secondary, #52525b);
-    --text-tertiary: var(--color-text-tertiary, #71717a);
-    --text-inverse: var(--color-text-inverse, #fafafa);
-    --text-disabled: var(--color-text-disabled, #a1a1aa);
-    --border-primary: var(--color-border-primary, rgba(0, 0, 0, 0.12));
-    --border-secondary: var(--color-border-secondary, rgba(0, 0, 0, 0.06));
-    --ring-primary: var(--color-ring-primary, rgba(0, 0, 0, 0.18));
-    --accent: var(--color-text-info, #2563eb);
-    --accent-bg: var(--color-background-info, rgba(37, 99, 235, 0.08));
-    --accent-border: var(--color-border-info, rgba(37, 99, 235, 0.24));
-    --success: var(--color-text-success, #16a34a);
-    --success-bg: var(--color-background-success, rgba(22, 163, 74, 0.08));
-    --success-border: var(--color-border-success, rgba(22, 163, 74, 0.25));
-    --warning: var(--color-text-warning, #b45309);
-    --warning-bg: var(--color-background-warning, rgba(217, 119, 6, 0.08));
-    --warning-border: var(--color-border-warning, rgba(217, 119, 6, 0.28));
-    --danger: var(--color-text-danger, #dc2626);
-    --danger-bg: var(--color-background-danger, rgba(220, 38, 38, 0.08));
-    --danger-border: var(--color-border-danger, rgba(220, 38, 38, 0.26));
+    --bg-primary-fallback: #ffffff;
+    --text-primary-fallback: #18181b;
+    --primary-fallback: #18181b;
+    --primary-fg-fallback: #fafafa;
+    --accent-fallback: #2563eb;
+    --success-fallback: #16a34a;
+    --warning-fallback: #b45309;
+    --warning-fg-fallback: #ffffff;
+    --danger-fallback: #dc2626;
+    --shadow-md-fallback: 0 6px 18px rgba(0, 0, 0, 0.12);
+    --shadow-lg-fallback: 0 10px 28px rgba(0, 0, 0, 0.16);
+  }
+
+  :root[data-contrast="strong"] {
+    --border-primary: var(--color-border-primary, color-mix(in oklab, var(--text-primary) 34%, transparent));
+    --border-secondary: var(--color-border-secondary, color-mix(in oklab, var(--text-primary) 22%, transparent));
+    --text-secondary: var(--color-text-secondary, color-mix(in oklab, var(--text-primary) 82%, var(--bg-primary)));
+    --text-tertiary: var(--color-text-tertiary, color-mix(in oklab, var(--text-primary) 70%, var(--bg-primary)));
+  }
+
+  @media (prefers-contrast: more) {
+    :root {
+      --border-primary: var(--color-border-primary, color-mix(in oklab, var(--text-primary) 34%, transparent));
+      --border-secondary: var(--color-border-secondary, color-mix(in oklab, var(--text-primary) 22%, transparent));
+      --text-secondary: var(--color-text-secondary, color-mix(in oklab, var(--text-primary) 82%, var(--bg-primary)));
+      --text-tertiary: var(--color-text-tertiary, color-mix(in oklab, var(--text-primary) 70%, var(--bg-primary)));
+    }
   }
 
   * {
     box-sizing: border-box;
     scrollbar-width: thin;
-    scrollbar-color: var(--border-primary) transparent;
+    scrollbar-color: var(--scrollbar-thumb) transparent;
+  }
+
+  @supports not (scrollbar-color: auto) {
+    * {
+      scrollbar-width: auto;
+    }
+    ::-webkit-scrollbar {
+      width: 8px;
+      height: 8px;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: var(--scrollbar-thumb);
+      border-radius: 999px;
+    }
+    ::-webkit-scrollbar-track {
+      background: transparent;
+    }
+  }
+
+  ::selection {
+    background: var(--selection-bg);
+    color: var(--text-primary);
   }
 
   html, body {
@@ -289,7 +363,7 @@
     background: var(--bg-secondary);
     border: 1px solid var(--border-primary);
     border-radius: 14px;
-    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+    box-shadow: var(--surface-shadow-lg);
     padding: 6px;
     z-index: 60;
     display: none;
@@ -385,7 +459,7 @@
     background: var(--bg-secondary);
     border: 1px solid var(--border-primary);
     border-radius: 14px;
-    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+    box-shadow: var(--surface-shadow-lg);
     padding: 6px;
     z-index: 60;
     display: none;
@@ -405,7 +479,7 @@
     background: var(--bg-secondary);
     border: 1px solid var(--border-primary);
     border-radius: 14px;
-    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+    box-shadow: var(--surface-shadow-lg);
     padding: 6px;
     z-index: 65;
     display: none;
@@ -439,7 +513,7 @@
     background: var(--bg-secondary);
     border: 1px solid var(--border-primary);
     border-radius: 12px;
-    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.42);
+    box-shadow: var(--surface-shadow-lg);
     padding: 5px;
     z-index: 70;
     display: none;
@@ -622,7 +696,7 @@
   .empty code {
     font-family: var(--mono);
     font-size: 11px;
-    color: var(--text-secondary);
+    color: var(--code-fg);
     background: var(--bg-secondary);
     border: 1px solid var(--border-secondary);
     padding: 1px 5px;
@@ -798,11 +872,12 @@
   .md code {
     font-family: var(--mono);
     font-size: 11.5px;
+    color: var(--code-fg);
     background: var(--bg-tertiary);
     padding: 1px 5px;
     border-radius: 4px;
   }
-  .md pre code { background: none; padding: 0; font-size: inherit; }
+  .md pre code { background: none; padding: 0; font-size: inherit; color: inherit; }
   .md ul { margin: 4px 0 8px; padding-left: 18px; }
   .md li { margin: 2px 0; }
 
@@ -961,7 +1036,7 @@
     height: 26px;
     cursor: pointer;
     white-space: nowrap;
-    transition: background 120ms ease, border-color 120ms ease, opacity 120ms ease;
+    transition: border-color 120ms ease, opacity 120ms ease;
   }
   .btn:hover:not(:disabled) {
     background: var(--bg-tertiary);
@@ -1000,8 +1075,20 @@
   .btn-warn {
     background: var(--warning);
     border-color: var(--warning);
-    color: #181004;
+    color: var(--warning-fg-fallback);
     font-weight: 600;
+  }
+  @supports (color: color(from red xyz x y z)) and (opacity: sign(1)) {
+    .btn-warn {
+      --wcag-y-threshold: 0.17913;
+      --y: max(0, sign(var(--wcag-y-threshold) - y));
+      color: color(from var(--warning) xyz calc(var(--y) * 0.9505) var(--y) calc(var(--y) * 1.089));
+    }
+  }
+  @supports (color: contrast-color(red)) {
+    .btn-warn {
+      color: contrast-color(var(--warning));
+    }
   }
   .btn-warn:hover:not(:disabled) {
     background: var(--warning);
@@ -1127,7 +1214,7 @@
     padding: 5px 11px;
     font-size: 11.5px;
     font-weight: 500;
-    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.28);
+    box-shadow: var(--surface-shadow-md);
     z-index: 50;
     opacity: 0;
     pointer-events: none;
@@ -1136,6 +1223,21 @@
   .toast.show {
     opacity: 1;
     transform: translateX(-50%) translateY(0);
+  }
+
+  @media (forced-colors: active) {
+    .pill.active,
+    .composer,
+    .perm-popover,
+    .model-popover,
+    .effort-flyout,
+    .mention-popover,
+    .toast {
+      border: 1px solid CanvasText;
+    }
+    button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, summary:focus-visible {
+      outline: 2px solid Highlight;
+    }
   }
 </style>
 </head>
@@ -1320,27 +1422,240 @@
     }
   });
 
+  const appliedHostStyleKeys = new Set();
+  let hostThemeExplicit = false;
+
+  const ANTIGRAVITY_PRESET_SEEDS = {
+    dark: {
+      "catppuccin": { background: "#1e1e2e", foreground: "#cdd6f4", primary: "#cba6f7", primaryForeground: "#11111b", codeForeground: "#f5c2e7", card: "#24273a", border: "rgba(205, 214, 244, 0.14)", link: "#89b4fa", success: "#a6e3a1", warning: "#f9e2af", error: "#f38ba8" },
+      "everforest": { background: "#2d353b", foreground: "#d3c6aa", primary: "#a7c080", primaryForeground: "#232a2e", codeForeground: "#83c092", card: "#343f44", border: "rgba(211, 198, 170, 0.16)", link: "#7fbbb3", success: "#a7c080", warning: "#dbbc7f", error: "#ee8c8e" },
+      "gruvbox material": { background: "#282828", foreground: "#d4be98", primary: "#d8a657", primaryForeground: "#1d2021", codeForeground: "#a9b665", card: "#32302f", border: "rgba(212, 190, 152, 0.16)", link: "#89b482", success: "#a9b665", warning: "#d8a657", error: "#f07c74" },
+      "dracula": { background: "#282a36", foreground: "#f8f8f2", primary: "#bd93f9", primaryForeground: "#1e1f29", codeForeground: "#ff92d0", card: "#303341", border: "rgba(248, 248, 242, 0.15)", link: "#8be9fd", success: "#50fa7b", warning: "#f1fa8c", error: "#ff7b7b" },
+      "monokai": { background: "#272822", foreground: "#f8f8f2", primary: "#a6e22e", primaryForeground: "#1e1f1c", codeForeground: "#ff85b3", card: "#30312a", border: "rgba(248, 248, 242, 0.15)", link: "#66d9ef", success: "#a6e22e", warning: "#e6db74", error: "#ff669d" },
+      "nord": { background: "#2e3440", foreground: "#eceff4", primary: "#88c0d0", primaryForeground: "#242933", codeForeground: "#9fd0cf", card: "#3b4252", border: "rgba(236, 239, 244, 0.15)", link: "#88c0d0", success: "#a3be8c", warning: "#ebcb8b", error: "#f0a1a8" },
+      "one dark pro": { background: "#282c34", foreground: "#abb2bf", primary: "#61afef", primaryForeground: "#1e222a", codeForeground: "#d193e6", card: "#2f343e", border: "rgba(171, 178, 191, 0.16)", link: "#61afef", success: "#98c379", warning: "#e5c07b", error: "#eb838c" },
+      "solarized dark": { background: "#002b36", foreground: "#93a1a1", primary: "#1a6ba6", primaryForeground: "#fdf6e3", codeForeground: "#35bdb3", card: "#073642", border: "rgba(147, 161, 161, 0.2)", link: "#58ace8", success: "#a5bf15", warning: "#d9a404", error: "#f27977" },
+      "tokyo night": { background: "#1a1b26", foreground: "#c0caf5", primary: "#7aa2f7", primaryForeground: "#15161e", codeForeground: "#bb9af7", card: "#24283b", border: "rgba(192, 202, 245, 0.15)", link: "#7dcfff", success: "#9ece6a", warning: "#e0af68", error: "#f7768e" },
+      "vesper": { background: "#101010", foreground: "#e4e4e4", primary: "#ffc799", primaryForeground: "#101010", codeForeground: "#99ffe4", card: "#181818", border: "rgba(228, 228, 228, 0.13)", link: "#ffc799", success: "#99ffe4", warning: "#ffc799", error: "#ff8080" },
+    },
+    light: {
+      "catppuccin": { background: "#eff1f5", foreground: "#4c4f69", primary: "#8839ef", primaryForeground: "#ffffff", codeForeground: "#9d2f7f", card: "#e6e9ef", border: "rgba(76, 79, 105, 0.16)", link: "#1a56d6", success: "#256d1b", warning: "#8d5500", error: "#c20e35" },
+      "everforest": { background: "#fdf6e3", foreground: "#505d64", primary: "#526600", primaryForeground: "#ffffff", codeForeground: "#1c6d4e", card: "#f4f0d9", border: "rgba(80, 93, 100, 0.18)", link: "#22658d", success: "#4c6100", warning: "#825c00", error: "#bd2a27" },
+      "gruvbox material": { background: "#fbf1c7", foreground: "#5c4030", primary: "#8a5607", primaryForeground: "#fbf1c7", codeForeground: "#4f591f", card: "#f2e5bc", border: "rgba(92, 64, 48, 0.18)", link: "#325860", success: "#4f591f", warning: "#855206", error: "#a83333" },
+      "one light": { background: "#fafafa", foreground: "#383a42", primary: "#285fd6", primaryForeground: "#ffffff", codeForeground: "#932091", card: "#f0f0f1", border: "rgba(56, 58, 66, 0.14)", link: "#285fd6", success: "#2c732b", warning: "#875c00", error: "#c73427" },
+      "solarized light": { background: "#fdf6e3", foreground: "#4e6268", primary: "#1a6ba6", primaryForeground: "#fdf6e3", codeForeground: "#176a64", card: "#eee8d5", border: "rgba(78, 98, 104, 0.2)", link: "#1a6ba6", success: "#516600", warning: "#7d5e00", error: "#bd2523" },
+    },
+  };
+
+  function normalizeColorSeed(val) {
+    if (typeof val !== "string") return "";
+    const trimmed = val.trim();
+    return trimmed ? trimmed : "";
+  }
+
+  function isStrongContrastEnabled(ctx) {
+    const ext = ctx && typeof ctx["com.google.antigravity/theme"] === "object"
+      ? ctx["com.google.antigravity/theme"]
+      : null;
+    return Boolean(
+      (ext && (ext.strongContrast || ext.contrast === "strong" || ext.contrast === "high"))
+      || (ctx && (ctx.strongContrast || ctx.contrast === "strong" || ctx.contrast === "high"))
+    );
+  }
+
+  function resolveThemeSeeds(ctx, mode, strongContrast) {
+    const ext = ctx && typeof ctx["com.google.antigravity/theme"] === "object"
+      ? ctx["com.google.antigravity/theme"]
+      : null;
+    const rawPreset = (ext && (ext.preset || ext.label || ext.id)) || ctx.themePreset || ctx.preset;
+    const presetKey = typeof rawPreset === "string" ? rawPreset.trim().toLowerCase() : "";
+    const modePresets = ANTIGRAVITY_PRESET_SEEDS[mode] || {};
+    const presetSeeds = presetKey && modePresets[presetKey] ? modePresets[presetKey] : null;
+    const customSeeds = (ext && typeof ext.seeds === "object" && ext.seeds)
+      || (ctx.styles && typeof ctx.styles === "object" && typeof ctx.styles.seeds === "object" && ctx.styles.seeds)
+      || (typeof ctx.seeds === "object" && ctx.seeds)
+      || null;
+    if (!presetSeeds && !customSeeds) return null;
+    const merged = { ...(presetSeeds || {}), ...(customSeeds || {}) };
+    const derived = {};
+    const bg = normalizeColorSeed(merged.background);
+    const fg = normalizeColorSeed(merged.foreground);
+    const card = normalizeColorSeed(strongContrast ? (merged.cardStrong || merged.card) : merged.card);
+    const border = normalizeColorSeed(strongContrast ? merged.borderStrong : merged.border);
+    const cardBorder = normalizeColorSeed(strongContrast ? merged.cardBorderStrong : merged.cardBorder);
+    const primary = normalizeColorSeed(merged.primary);
+    const primaryFg = normalizeColorSeed(merged.primaryForeground);
+    const codeFg = normalizeColorSeed(merged.codeForeground);
+    const link = normalizeColorSeed(merged.link);
+    const success = normalizeColorSeed(merged.success);
+    const warning = normalizeColorSeed(merged.warning);
+    const error = normalizeColorSeed(merged.error);
+    if (bg) derived["--color-background-primary"] = bg;
+    if (card) derived["--color-background-secondary"] = card;
+    if (fg) derived["--color-text-primary"] = fg;
+    if (primary) {
+      derived["--color-background-inverse"] = primary;
+      derived["--color-ring-primary"] = primary;
+    }
+    if (primaryFg) derived["--color-text-inverse"] = primaryFg;
+    if (codeFg) derived["--color-text-code"] = codeFg;
+    if (border) derived["--color-border-primary"] = border;
+    if (cardBorder) derived["--color-border-secondary"] = cardBorder;
+    if (link || primary) derived["--color-text-info"] = link || primary;
+    if (success) derived["--color-text-success"] = success;
+    if (warning) derived["--color-text-warning"] = warning;
+    if (error) derived["--color-text-danger"] = error;
+    return derived;
+  }
+
   function applyHostContext(ctx) {
     if (!ctx || typeof ctx !== "object") return;
+    const prevTheme =
+      document.documentElement.getAttribute("data-theme")
+      || (hostContext && (hostContext.theme === "light" || hostContext.theme === "dark") ? hostContext.theme : "");
+    const prevStyles =
+      hostContext && hostContext.styles && typeof hostContext.styles === "object"
+        ? hostContext.styles
+        : {};
+    const hasStylesKey = "styles" in ctx;
+    const nextStyles = ctx.styles && typeof ctx.styles === "object" ? ctx.styles : null;
+
+    let mergedStyles = prevStyles;
+    if (hasStylesKey) {
+      if (nextStyles) {
+        const prevCss = prevStyles.css && typeof prevStyles.css === "object" ? prevStyles.css : {};
+        mergedStyles = {
+          ...prevStyles,
+          ...nextStyles,
+          ...("css" in nextStyles
+            ? {
+                css:
+                  nextStyles.css && typeof nextStyles.css === "object"
+                    ? { ...prevCss, ...nextStyles.css }
+                    : null,
+              }
+            : {}),
+        };
+      } else {
+        mergedStyles = {};
+      }
+    }
+
+    hostContext = {
+      ...hostContext,
+      ...ctx,
+      styles: mergedStyles,
+    };
+
+    const polarityChanged =
+      (ctx.theme === "light" || ctx.theme === "dark") && prevTheme && ctx.theme !== prevTheme;
+    if (polarityChanged && !(nextStyles && "variables" in nextStyles)) {
+      const prevVars =
+        hostContext.styles && hostContext.styles.variables && typeof hostContext.styles.variables === "object"
+          ? hostContext.styles.variables
+          : null;
+      if (prevVars) {
+        const retained = {};
+        for (const [k, v] of Object.entries(prevVars)) {
+          if (!k.startsWith("--color-") && !k.startsWith("--shadow-")) {
+            retained[k] = v;
+          }
+        }
+        hostContext.styles = { ...hostContext.styles, variables: retained };
+      }
+    }
+
     if (ctx.theme === "light" || ctx.theme === "dark") {
+      hostThemeExplicit = true;
       document.documentElement.setAttribute("data-theme", ctx.theme);
       document.documentElement.style.colorScheme = ctx.theme;
     }
-    const vars = ctx.styles && ctx.styles.variables;
-    if (vars && typeof vars === "object") {
-      for (const [k, v] of Object.entries(vars)) {
-        if (typeof v === "string") {
-          document.documentElement.style.setProperty(k, v);
+
+    const strongContrast = isStrongContrastEnabled(hostContext);
+    if (strongContrast) {
+      document.documentElement.setAttribute("data-contrast", "strong");
+    } else {
+      document.documentElement.removeAttribute("data-contrast");
+    }
+
+    const activeMode =
+      document.documentElement.getAttribute("data-theme") === "light"
+        ? "light"
+        : document.documentElement.getAttribute("data-theme") === "dark"
+          ? "dark"
+          : (window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark");
+
+    const shouldSyncVars =
+      hasStylesKey
+      || "theme" in ctx
+      || "themePreset" in ctx
+      || "preset" in ctx
+      || "contrast" in ctx
+      || "strongContrast" in ctx
+      || "seeds" in ctx
+      || "com.google.antigravity/theme" in ctx;
+
+    if (shouldSyncVars) {
+      const seedVars = resolveThemeSeeds(hostContext, activeMode, strongContrast) || {};
+      const hostVars =
+        hostContext.styles && hostContext.styles.variables && typeof hostContext.styles.variables === "object"
+          ? hostContext.styles.variables
+          : {};
+      const desiredVars = new Map();
+      for (const [k, v] of Object.entries(seedVars)) {
+        if (k.startsWith("--") && typeof v === "string" && v.trim()) {
+          desiredVars.set(k, v.trim());
         }
       }
+      for (const [k, v] of Object.entries(hostVars)) {
+        if (k.startsWith("--") && typeof v === "string" && v.trim()) {
+          desiredVars.set(k, v.trim());
+        }
+      }
+      for (const key of Array.from(appliedHostStyleKeys)) {
+        if (!desiredVars.has(key)) {
+          document.documentElement.style.removeProperty(key);
+          appliedHostStyleKeys.delete(key);
+        }
+      }
+      for (const [k, v] of desiredVars.entries()) {
+        document.documentElement.style.setProperty(k, v);
+        appliedHostStyleKeys.add(k);
+      }
     }
-    const cssText = ctx.styles && ctx.styles.css && ctx.styles.css.fonts;
-    if (typeof cssText === "string" && cssText.trim() && !document.getElementById("host-fonts")) {
-      const style = document.createElement("style");
-      style.id = "host-fonts";
-      style.textContent = cssText;
-      document.head.appendChild(style);
+
+    const shouldClearFonts =
+      (hasStylesKey && !nextStyles)
+      || Boolean(nextStyles && "css" in nextStyles && (!nextStyles.css || typeof nextStyles.css !== "object"));
+    if (shouldClearFonts) {
+      const existing = document.getElementById("host-fonts");
+      if (existing) existing.remove();
+    } else if (nextStyles && nextStyles.css && typeof nextStyles.css === "object" && "fonts" in nextStyles.css) {
+      const cssText = nextStyles.css.fonts;
+      const existing = document.getElementById("host-fonts");
+      if (typeof cssText === "string" && cssText.trim()) {
+        const style = existing || document.createElement("style");
+        style.id = "host-fonts";
+        style.textContent = cssText;
+        if (!existing) document.head.appendChild(style);
+      } else if (existing) {
+        existing.remove();
+      }
     }
+  }
+
+  if (typeof window.matchMedia === "function") {
+    const colorSchemeQuery = window.matchMedia("(prefers-color-scheme: dark)");
+    const syncSystemScheme = (matchesDark) => {
+      if (hostThemeExplicit) return;
+      const mode = matchesDark ? "dark" : "light";
+      document.documentElement.setAttribute("data-theme", mode);
+      document.documentElement.style.colorScheme = mode;
+    };
+    syncSystemScheme(colorSchemeQuery.matches);
+    colorSchemeQuery.addEventListener("change", (event) => {
+      syncSystemScheme(event.matches);
+    });
   }
 
   async function callServerTool(name, args) {
@@ -2434,8 +2749,8 @@
       });
       connected = true;
       hostCapabilities = (init && init.hostCapabilities) || {};
-      hostContext = (init && init.hostContext) || {};
-      applyHostContext(hostContext);
+      hostContext = {};
+      applyHostContext((init && init.hostContext) || {});
       const initConvId = extractConversationId(hostContext);
       if (initConvId) {
         setConversationScope(initConvId);
