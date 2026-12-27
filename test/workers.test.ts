@@ -252,9 +252,13 @@ describe("tether state machine", () => {
       assert.equal(pollUnscoped.active_worker_id, null);
       assert.deepEqual(pollUnscoped.workers, []);
 
-      // Cross-conversation access guards
+      // Cross-conversation access guards (both mismatched ID and empty unscoped "")
       assert.throws(
         () => manager.getWorkerResult(wA1.worker_id, undefined, "conv-b"),
+        (err: unknown) => err instanceof WorkerError && err.code === "WORKER_NOT_FOUND",
+      );
+      assert.throws(
+        () => manager.getWorkerResult(wA1.worker_id, undefined, ""),
         (err: unknown) => err instanceof WorkerError && err.code === "WORKER_NOT_FOUND",
       );
       await assert.rejects(
@@ -262,7 +266,15 @@ describe("tether state machine", () => {
         (err: unknown) => err instanceof WorkerError && err.code === "WORKER_NOT_FOUND",
       );
       await assert.rejects(
+        () => manager.followUpWorker(wA1.worker_id, "hijack-unscoped", false, ""),
+        (err: unknown) => err instanceof WorkerError && err.code === "WORKER_NOT_FOUND",
+      );
+      await assert.rejects(
         () => manager.closeWorker(wA1.worker_id, "conv-b"),
+        (err: unknown) => err instanceof WorkerError && err.code === "WORKER_NOT_FOUND",
+      );
+      await assert.rejects(
+        () => manager.closeWorker(wA1.worker_id, ""),
         (err: unknown) => err instanceof WorkerError && err.code === "WORKER_NOT_FOUND",
       );
 

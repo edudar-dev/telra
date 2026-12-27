@@ -141,14 +141,16 @@ export class WorkerManager extends EventEmitter {
     if (!worker) {
       throw new WorkerError("WORKER_NOT_FOUND", `Worker not found: ${workerId}`, undefined, 404);
     }
-    const scope = normalizeConversationId(conversationId);
-    if (scope && worker.conversationId !== scope) {
-      throw new WorkerError(
-        "WORKER_NOT_FOUND",
-        `Worker ${workerId} does not belong to conversation ${scope}`,
-        undefined,
-        404,
-      );
+    if (conversationId !== undefined) {
+      const scope = normalizeConversationId(conversationId);
+      if (worker.conversationId !== scope) {
+        throw new WorkerError(
+          "WORKER_NOT_FOUND",
+          `Worker ${workerId} does not belong to conversation ${scope || "(unscoped)"}`,
+          undefined,
+          404,
+        );
+      }
     }
     return worker;
   }

@@ -1379,6 +1379,7 @@
     cursorByWorker: new Map(),
     pendingPermissions: [],
     pollInFlight: false,
+    pendingRepoll: false,
     pollTimer: null,
     lastConfigWorkerId: null,
     lastStreamKey: "",
@@ -1513,9 +1514,9 @@
     return "";
   }
 
-  function setConversationScope(nextConvId) {
-    const normalized = typeof nextConvId === "string" ? nextConvId.trim() : "";
-    if (!normalized || normalized === state.conversationId) return false;
+  function resetConversationScope(nextConvId) {
+    const normalized = typeof nextConvId === "string" && nextConvId.trim() ? nextConvId.trim() : null;
+    if (normalized === state.conversationId) return false;
     state.conversationId = normalized;
     state.workers = [];
     state.activeWorkerId = null;
@@ -1524,10 +1525,19 @@
     state.pendingPermissions = [];
     state.lastConfigWorkerId = null;
     state.lastStreamKey = "";
+    if (els.promptInput) {
+      els.promptInput.value = "";
+    }
     closePicker();
     closePermPicker();
     closeMention();
     return true;
+  }
+
+  function setConversationScope(nextConvId) {
+    const normalized = typeof nextConvId === "string" ? nextConvId.trim() : "";
+    if (!normalized) return false;
+    return resetConversationScope(normalized);
   }
 
   function mergePollResult(data, expectedConvId) {
@@ -2272,8 +2282,10 @@
   }
 
   async function pollOnce(force) {
-    if (state.pollInFlight && !force) return;
-    if (state.pollInFlight) return;
+    if (state.pollInFlight) {
+      if (force) state.pendingRepoll = true;
+      return;
+    }
     state.pollInFlight = true;
     const reqConvId = state.conversationId;
     try {
@@ -2291,7 +2303,12 @@
       // Quiet retry on next interval.
     } finally {
       state.pollInFlight = false;
-      scheduleNextPoll();
+      if (state.pendingRepoll) {
+        state.pendingRepoll = false;
+        void pollOnce(false);
+      } else {
+        scheduleNextPoll();
+      }
     }
   }
 
@@ -2385,9 +2402,14 @@
   };
   handlers.ontoolresult = (result) => {
     if (result && result.structuredContent) {
-      const convId = extractConversationId(result.structuredContent);
-      const switched = convId ? setConversationScope(convId) : false;
-      mergePollResult(result.structuredContent);
+      const sc = result.structuredContent;
+      const convId = extractConversationId(sc);
+      const switched = convId
+        ? setConversationScope(convId)
+        : Object.prototype.hasOwnProperty.call(sc, "conversation_id")
+          ? resetConversationScope(null)
+          : false;
+      mergePollResult(sc);
       if (switched && connected) void pollOnce(true);
     }
   };

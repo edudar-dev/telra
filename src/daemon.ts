@@ -242,7 +242,9 @@ export async function startDaemon(options: DaemonServerOptions = {}): Promise<Ru
         }
         const tailRaw = url.searchParams.get("tail_lines");
         const tailLines = tailRaw ? Number(tailRaw) : undefined;
-        const conversationId = url.searchParams.get("conversation_id") ?? undefined;
+        const conversationId = url.searchParams.has("conversation_id")
+          ? (url.searchParams.get("conversation_id") ?? "")
+          : undefined;
         sendJson(res, 200, manager.getWorkerResult(workerId, tailLines, conversationId));
         return;
       }

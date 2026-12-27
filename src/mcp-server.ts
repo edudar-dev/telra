@@ -270,10 +270,10 @@ function resolveConversationId(
   args: Record<string, unknown>,
   meta?: Record<string, unknown>,
 ): string {
-  const fromArgs = normalizeConversationId(args.conversation_id ?? args.conversationId);
-  if (fromArgs) return fromArgs;
   const fromMeta = extractConversationIdFromMeta(meta);
   if (fromMeta) return fromMeta;
+  const fromArgs = normalizeConversationId(args.conversation_id ?? args.conversationId);
+  if (fromArgs) return fromArgs;
   return normalizeConversationId(process.env.ANTIGRAVITY_CONVERSATION_ID);
 }
 
@@ -284,7 +284,7 @@ async function handleToolCall(
 ) {
   const info = await ensureDaemonRunning();
   const conversationId = resolveConversationId(args, meta);
-  const scopedArgs = conversationId ? { ...args, conversation_id: conversationId } : args;
+  const scopedArgs = { ...args, conversation_id: conversationId };
 
   switch (name) {
     case "open_workers_pane": {
@@ -382,9 +382,7 @@ async function handleToolCall(
         typeof args.tail_lines === "number" && args.tail_lines > 0
           ? `&tail_lines=${Math.floor(args.tail_lines)}`
           : "";
-      const convParam = conversationId
-        ? `&conversation_id=${encodeURIComponent(conversationId)}`
-        : "";
+      const convParam = `&conversation_id=${encodeURIComponent(conversationId)}`;
       const res = await daemonHttpRequest<WorkerResultPayload>(
         info,
         "GET",
