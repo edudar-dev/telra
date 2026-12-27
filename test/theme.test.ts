@@ -1180,4 +1180,273 @@ describe("sidebar unscoped conversation discovery & host lock-in", () => {
     assert.equal(steerBtn.disabled, true);
     assert.equal(interruptBtn.disabled, true);
   });
+
+  it("styles peer messages by lifecycle status and shows agent names with IDs only on duplicates", async () => {
+    const html = fs.readFileSync(SIDEBAR_HTML_PATH, "utf8");
+    assert.doesNotMatch(html, /\.msg-card\.peer\s*\{[^}]*var\(--accent-bg\)/s);
+    assert.match(html, /\.msg-card\.peer\.peer-queued\s*\{[^}]*var\(--warning-bg\)/s);
+    assert.match(html, /\.msg-card\.peer\.peer-delivered\s*\{[^}]*var\(--success-bg\)/s);
+
+    const harness = createSidebarHarness();
+    const initReq = harness.postedMessages.find(
+      (m): m is { id: number; method: string } =>
+        typeof m === "object" &&
+        m !== null &&
+        (m as { method?: string }).method === "ui/initialize",
+    );
+    assert.ok(initReq);
+
+    harness.sendFromHost({
+      jsonrpc: "2.0",
+      id: initReq.id,
+      result: { hostCapabilities: { serverTools: {} }, hostContext: { theme: "dark" } },
+    });
+    await new Promise((r) => setImmediate(r));
+
+    const sendWorkersAndEvents = (
+      workers: Array<Record<string, unknown>>,
+      events: Array<Record<string, unknown>>,
+      nextSeq: number,
+    ) => {
+      harness.sendFromHost({
+        jsonrpc: "2.0",
+        method: "ui/notifications/tool-result",
+        params: {
+          structuredContent: {
+            conversation_id: "conv-peer",
+            workers,
+            active_worker_id: "w-1",
+            events,
+            pending_permissions: [],
+            next_seq: nextSeq,
+          },
+        },
+      });
+    };
+
+    // Unique names: show agent names without IDs
+    sendWorkersAndEvents(
+      [
+        {
+          worker_id: "w-1",
+          name: "test-writer",
+          status: "idle",
+          model: "gemini-neon",
+          thought_level: "medium",
+          mode: "auto",
+          last_seq: 3,
+        },
+        {
+          worker_id: "w-2",
+          name: "perf-profiler",
+          status: "running",
+          model: "gemini-carbon",
+          thought_level: "medium",
+          mode: "auto",
+          last_seq: 1,
+        },
+      ],
+      [
+        {
+          seq: 1,
+          type: "peer_message",
+          sender: "w-1",
+          recipient: "w-2",
+          status: "sent",
+          text: "first",
+        },
+        {
+          seq: 2,
+          type: "peer_message",
+          sender: "w-2",
+          recipient: "w-1",
+          status: "queued",
+          text: "second",
+        },
+        {
+          seq: 3,
+          type: "peer_message",
+          sender: "w-2",
+          recipient: "w-1",
+          status: "delivered",
+          text: "third",
+        },
+      ],
+      3,
+    );
+
+    const stream = harness.elementsById.get("stream") as {
+      children: Array<{ children: Array<{ className: string; innerHTML: string }> }>;
+    };
+    const cards1 = stream.children[0]?.children ?? [];
+    assert.equal(cards1.length, 3);
+    assert.equal(cards1[0]?.className, "msg-card peer peer-sent");
+    assert.match(cards1[0]?.innerHTML ?? "", /test-writer → perf-profiler/);
+    assert.doesNotMatch(cards1[0]?.innerHTML ?? "", /w-1|w-2/);
+    assert.equal(cards1[1]?.className, "msg-card peer peer-queued");
+    assert.match(cards1[1]?.innerHTML ?? "", /perf-profiler → test-writer/);
+    assert.equal(cards1[2]?.className, "msg-card peer peer-delivered");
+
+    // Duplicate name added for "test-writer": append IDs only for duplicated names
+    sendWorkersAndEvents(
+      [
+        {
+          worker_id: "w-1",
+          name: "test-writer",
+          status: "idle",
+          model: "gemini-neon",
+          thought_level: "medium",
+          mode: "auto",
+          last_seq: 3,
+        },
+        {
+          worker_id: "w-2",
+          name: "perf-profiler",
+          status: "running",
+          model: "gemini-carbon",
+          thought_level: "medium",
+          mode: "auto",
+          last_seq: 1,
+        },
+        {
+          worker_id: "w-3",
+          name: "test-writer",
+          status: "idle",
+          model: "gemini-neon",
+          thought_level: "medium",
+          mode: "auto",
+          last_seq: 1,
+        },
+      ],
+      [],
+      3,
+    );
+
+    const cards2 = stream.children[0]?.children ?? [];
+    assert.match(cards2[0]?.innerHTML ?? "", /test-writer \(w-1\) → perf-profiler/);
+    assert.doesNotMatch(cards2[0]?.innerHTML ?? "", /perf-profiler \(w-2\)/);
+  });
+
+  it("renders inline file references and file:// links as native-style chips while leaving plain code untouched", async () => {
+    const html = fs.readFileSync(SIDEBAR_HTML_PATH, "utf8");
+    assert.match(html, /\.file-ref\s*\{[^}]*color:\s*var\(--file-ref-fg\)/s);
+    assert.match(html, /\.file-ref\s*\{[^}]*font-family:\s*var\(--font\)/s);
+    assert.match(html, /\.file-ref\s*\{[^}]*background:\s*transparent/s);
+    assert.match(html, /\.file-ref\s*\{[^}]*border:\s*none/s);
+    assert.match(html, /\.file-ref:hover,[\s\S]*?background:\s*var\(--bg-tertiary\)/);
+
+    const harness = createSidebarHarness();
+    const initReq = harness.postedMessages.find(
+      (m): m is { id: number; method: string } =>
+        typeof m === "object" &&
+        m !== null &&
+        (m as { method?: string }).method === "ui/initialize",
+    );
+    assert.ok(initReq);
+
+    harness.sendFromHost({
+      jsonrpc: "2.0",
+      id: initReq.id,
+      result: { hostCapabilities: { serverTools: {} }, hostContext: { theme: "dark" } },
+    });
+    await new Promise((r) => setImmediate(r));
+
+    const md = [
+      "Added 3 regression tests in `test/workers.test.ts` and updated [sidebar.html](file:///Users/edudar/Code/tether/ui/sidebar.html) (`ui/sidebar.html:42`).",
+      "",
+      "- All **14 tests** pass in `1.38s` and `foo.bar()` stays code",
+      "",
+      "```ts",
+      "const p = `test/workers.test.ts`;",
+      "```",
+    ].join("\n");
+
+    harness.sendFromHost({
+      jsonrpc: "2.0",
+      method: "ui/notifications/tool-result",
+      params: {
+        structuredContent: {
+          conversation_id: "conv-fileref",
+          workers: [
+            {
+              worker_id: "w-1",
+              name: "test-writer",
+              status: "idle",
+              model: "gemini-neon",
+              thought_level: "medium",
+              mode: "auto",
+              cwd: "/Users/edudar/Code/tether",
+              last_seq: 1,
+            },
+          ],
+          active_worker_id: "w-1",
+          events: [{ seq: 1, type: "assistant_chunk", text: md }],
+          pending_permissions: [],
+          next_seq: 1,
+        },
+      },
+    });
+
+    const stream = harness.elementsById.get("stream") as {
+      children: Array<{ children: Array<{ className: string; innerHTML: string }> }>;
+      listeners: Map<string, Array<(...args: unknown[]) => void>>;
+    };
+    const msg = stream.children[0]?.children[0];
+    assert.equal(msg?.className, "msg-assistant md");
+    const rendered = msg?.innerHTML ?? "";
+
+    // Inline code file path resolves against worker.cwd and renders as an <a> link with TS icon
+    assert.match(
+      rendered,
+      /<a class="file-ref" href="file:\/\/\/Users\/edudar\/Code\/tether\/test\/workers\.test\.ts" title="\/Users\/edudar\/Code\/tether\/test\/workers\.test\.ts"[^>]*>.*?TS.*?<span class="file-ref-name">workers\.test\.ts<\/span><\/a>/,
+    );
+    // file:// markdown link renders as an <a> link with orange HTML icon
+    assert.match(
+      rendered,
+      /<a class="file-ref" href="file:\/\/\/Users\/edudar\/Code\/tether\/ui\/sidebar\.html" title="\/Users\/edudar\/Code\/tether\/ui\/sidebar\.html"[^>]*>.*?#e44d26.*?<span class="file-ref-name">sidebar\.html<\/span><\/a>/,
+    );
+    // Line suffix is preserved in both href (#L42) and visible chip label
+    assert.match(
+      rendered,
+      /<a class="file-ref" href="file:\/\/\/Users\/edudar\/Code\/tether\/ui\/sidebar\.html#L42" title="\/Users\/edudar\/Code\/tether\/ui\/sidebar\.html:42"[^>]*>.*?<span class="file-ref-name">sidebar\.html<\/span><span class="file-ref-line">:42<\/span><\/a>/,
+    );
+    // Non-file inline code remains plain <code>
+    assert.match(rendered, /<code>1\.38s<\/code>/);
+    assert.match(rendered, /<code>foo\.bar\(\)<\/code>/);
+    // Fenced code block contents are not turned into file-ref chips
+    assert.match(rendered, /<pre><code>const p = `test\/workers\.test\.ts`;\n<\/code><\/pre>/);
+
+    // Clicking a file-ref link sends ui/open-link to the host
+    const clickHandlers = stream.listeners.get("click") ?? [];
+    assert.ok(clickHandlers.length > 0);
+    let prevented = false;
+    const fakeAnchor = {
+      getAttribute(name: string) {
+        if (name === "data-file-href" || name === "href") {
+          return "file:///Users/edudar/Code/tether/test/workers.test.ts";
+        }
+        return null;
+      },
+    };
+    for (const fn of clickHandlers) {
+      fn({
+        target: {
+          closest(selector: string) {
+            return selector === "a.file-ref" ? fakeAnchor : null;
+          },
+        },
+        preventDefault() {
+          prevented = true;
+        },
+      });
+    }
+    assert.equal(prevented, true);
+    const openLinkReq = harness.postedMessages.find(
+      (m): m is { method: string; params: { url: string } } =>
+        typeof m === "object" &&
+        m !== null &&
+        (m as { method?: string }).method === "ui/open-link",
+    );
+    assert.equal(openLinkReq?.params.url, "file:///Users/edudar/Code/tether/test/workers.test.ts");
+  });
 });
