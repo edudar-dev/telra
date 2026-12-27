@@ -1,0 +1,21 @@
+{
+  "name": "tether",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Antigravity Desktop App MCP App plugin for decoupled agy acp worker orchestration and mid-turn steering.",
+  "bin": {
+    "tether-mcp": "./bin/tether-mcp",
+    "tether-daemon": "./bin/tether-daemon",
+    "worker-ctl": "./bin/worker-ctl"
+  },
+  "scripts": {
+    "test": "node --test test/workers.test.ts",
+    "validate": "agy plugin validate --strict .",
+    "start:daemon": "node src/daemon.ts",
+    "start:mcp": "node src/mcp-server.ts"
+  },
+  "engines": {
+    "node": ">=22.6.0"
+  }
+}

@@ -1,0 +1,130 @@
+import { daemonHttpRequest, ensureDaemonRunning, readRuntimeInfo } from "./runtime.ts";
+
+function parseArgs(argv: string[]) {
+  const command = argv[0] ?? "help";
+  const ids: string[] = [];
+  let any = false;
+  let all = false;
+  let conversationId = "";
+  let timeoutSec = 60;
+
+  for (let i = 1; i < argv.length; i++) {
+    const arg = argv[i];
+    if (arg === "--any") {
+      any = true;
+    } else if (arg === "--all") {
+      all = true;
+    } else if (arg === "--conversation-id" && argv[i + 1]) {
+      conversationId = argv[i + 1].trim();
+      i++;
+    } else if (arg.startsWith("--conversation-id=")) {
+      conversationId = arg.slice(18).trim();
+    } else if (arg === "--ids" && argv[i + 1]) {
+      ids.push(
+        ...argv[i + 1]
+          .split(",")
+          .map((s) => s.trim())
+          .filter(Boolean),
+      );
+      i++;
+    } else if (arg.startsWith("--ids=")) {
+      ids.push(
+        ...arg
+          .slice(6)
+          .split(",")
+          .map((s) => s.trim())
+          .filter(Boolean),
+      );
+    } else if (arg === "--timeout" && argv[i + 1]) {
+      const n = Number(argv[i + 1]);
+      if (Number.isFinite(n) && n > 0) timeoutSec = n;
+      i++;
+    } else if (arg.startsWith("--timeout=")) {
+      const n = Number(arg.slice(10));
+      if (Number.isFinite(n) && n > 0) timeoutSec = n;
+    }
+  }
+
+  if (!all && !conversationId) {
+    conversationId = process.env.ANTIGRAVITY_CONVERSATION_ID?.trim() ?? "";
+  }
+
+  return { command, any, all, conversationId, ids, timeoutSec };
+}
+
+function usage(): void {
+  process.stderr.write(
+    [
+      "Usage:",
+      "  worker-ctl wait --any [--ids id1,id2] [--conversation-id ID | --all] [--timeout SEC]",
+      "  worker-ctl list [--conversation-id ID | --all]",
+      "  worker-ctl status",
+      "  worker-ctl stop-daemon",
+      "",
+    ].join("\n"),
+  );
+}
+
+async function main(): Promise<void> {
+  const { command, all, conversationId, ids, timeoutSec } = parseArgs(process.argv.slice(2));
+
+  if (command === "help" || command === "--help" || command === "-h") {
+    usage();
+    process.exit(0);
+  }
+
+  if (command === "stop-daemon") {
+    const info = readRuntimeInfo();
+    if (!info) {
+      process.stdout.write(`${JSON.stringify({ ok: true, stopped: false })}\n`);
+      return;
+    }
+    const res = await daemonHttpRequest(info, "POST", "/shutdown", {}, 3_000).catch(() => null);
+    process.stdout.write(`${JSON.stringify({ ok: true, stopped: res?.status === 200 })}\n`);
+    return;
+  }
+
+  const info = await ensureDaemonRunning();
+
+  if (command === "status") {
+    const res = await daemonHttpRequest(info, "GET", "/health");
+    process.stdout.write(`${JSON.stringify(res.data)}\n`);
+    return;
+  }
+
+  if (command === "list") {
+    const query = !all && conversationId ? `?conversation_id=${encodeURIComponent(conversationId)}` : "";
+    const res = await daemonHttpRequest(info, "GET", `/workers${query}`);
+    process.stdout.write(`${JSON.stringify(res.data)}\n`);
+    return;
+  }
+
+  if (command === "wait") {
+    const params = new URLSearchParams();
+    if (ids.length > 0) params.set("ids", ids.join(","));
+    if (!all && conversationId) params.set("conversation_id", conversationId);
+    params.set("timeout", String(timeoutSec));
+    const reqTimeoutMs = Math.max(5_000, (timeoutSec + 5) * 1000);
+    const res = await daemonHttpRequest(
+      info,
+      "GET",
+      `/wait?${params.toString()}`,
+      undefined,
+      reqTimeoutMs,
+    );
+    process.stdout.write(`${JSON.stringify(res.data)}\n`);
+    const reason = (res.data as { reason?: string })?.reason;
+    if (reason === "timeout") {
+      process.exit(124);
+    }
+    return;
+  }
+
+  usage();
+  process.exit(2);
+}
+
+main().catch((err) => {
+  process.stderr.write(`${JSON.stringify({ error: err instanceof Error ? err.message : String(err) })}\n`);
+  process.exit(1);
+});

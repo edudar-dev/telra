@@ -1,0 +1,526 @@
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
+import { describe, it } from "node:test";
+import { fileURLToPath } from "node:url";
+import { startDaemon } from "../src/daemon.ts";
+import { buildHookOutput } from "../src/hook.ts";
+import { ensureDaemonRunning, readRuntimeInfo, writeRuntimeInfo } from "../src/runtime.ts";
+import { WorkerError } from "../src/types.ts";
+import { WorkerManager } from "../src/worker-manager.ts";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const MOCK_ACP = path.join(__dirname, "mock-acp-server.ts");
+const WORKER_CTL = path.resolve(__dirname, "..", "bin", "worker-ctl");
+const MCP_BIN = path.resolve(__dirname, "..", "bin", "tether-mcp");
+
+function createManager() {
+  return new WorkerManager({
+    acpCommand: process.execPath,
+    acpArgs: [MOCK_ACP],
+    sandbox: false,
+    enableLoopbackMcp: true,
+    cancelSettleTimeoutMs: 2_000,
+  });
+}
+
+function waitForStatus(
+  manager: WorkerManager,
+  workerId: string,
+  target: string,
+  timeoutMs = 3_000,
+): Promise<void> {
+  const existing = manager.listWorkers().find((w) => w.worker_id === workerId);
+  if (existing?.status === target) return Promise.resolve();
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      manager.off("worker_status", onStatus);
+      reject(new Error(`Timed out waiting for worker ${workerId} -> ${target}`));
+    }, timeoutMs);
+    const onStatus = (id: string, status: string) => {
+      if (id === workerId && status === target) {
+        clearTimeout(timer);
+        manager.off("worker_status", onStatus);
+        resolve();
+      }
+    };
+    manager.on("worker_status", onStatus);
+  });
+}
+
+function delay(ms: number): Promise<void> {
+  return new Promise((r) => setTimeout(r, ms));
+}
+
+describe("tether state machine", () => {
+  it("applies config strictly in model -> thought_level -> mode order and warns on unsupported effort", async () => {
+    const manager = createManager();
+    try {
+      const spawned = await manager.spawnWorker({
+        name: "cfg-test",
+        prompt: "[REPORT_CONFIG_ORDER]",
+        model: "gemini-2.5-pro",
+        thought_level: "high",
+        mode: "accept-edits",
+      });
+      await waitForStatus(manager, spawned.worker_id, "idle");
+      const result = manager.getWorkerResult(spawned.worker_id);
+      assert.equal(
+        result.final_message,
+        "ORDER:model=gemini-2.5-pro,thought_level=high,mode=accept-edits",
+      );
+      assert.equal(spawned.warnings.length, 0);
+
+      // Unsupported thought_level should warn without crashing
+      const updated = await manager.setWorkerConfig(spawned.worker_id, {
+        mode: "plan",
+        thought_level: "unsupported-effort",
+        model: "claude-sonnet",
+      });
+      assert.equal(updated.warnings.length, 1);
+      assert.match(updated.warnings[0], /Unsupported thought_level/);
+      assert.equal(updated.worker.model, "claude-sonnet");
+      assert.equal(updated.worker.mode, "plan");
+    } finally {
+      await manager.shutdown();
+    }
+  });
+
+  it("keeps inFlightPrompts > 0 when P1 resolves early on concurrent P2 steer and flips user_steer pending -> applied", async () => {
+    const manager = createManager();
+    try {
+      const spawned = await manager.spawnWorker({
+        name: "steer-test",
+        prompt: "[SLOW_STEER_P1]",
+      });
+      await delay(60);
+
+      const steerAck = await manager.steerWorker(spawned.worker_id, "[STEER_P2]");
+      assert.equal(steerAck.in_flight_prompts, 2);
+      assert.equal(steerAck.status, "steering");
+
+      // Immediately after steer ACK, marker must be pending
+      const pollImmediate = manager.pollEvents(spawned.worker_id, 0);
+      const steerEv = pollImmediate.events.find((e) => e.seq === steerAck.seq);
+      assert.ok(steerEv);
+      assert.equal(steerEv.type, "user_steer");
+      assert.equal(steerEv.status, "pending");
+
+      // Wait ~90ms: P1 already resolved early with end_turn, trailing P1 chunk arrived,
+      // worker MUST NOT be idle yet because P2 is still running!
+      await delay(90);
+      const mid = manager.listWorkers().find((w) => w.worker_id === spawned.worker_id)!;
+      assert.equal(mid.in_flight_prompts, 1);
+      assert.equal(mid.status, "running");
+
+      // And trailing chunk should have flipped the steer marker to applied
+      const pollMid = manager.pollEvents(spawned.worker_id, 0);
+      const steerEvMid = pollMid.events.find((e) => e.seq === steerAck.seq);
+      assert.equal(steerEvMid?.status, "applied");
+      assert.ok(
+        pollMid.events.some((e) => e.type === "user_steer_applied" && e.target_seq === steerAck.seq),
+      );
+
+      // Now wait for P2 to finish
+      await waitForStatus(manager, spawned.worker_id, "idle");
+      const finalRes = manager.getWorkerResult(spawned.worker_id);
+      assert.match(finalRes.final_message, /P2-applied-done/);
+    } finally {
+      await manager.shutdown();
+    }
+  });
+
+  it("guards against -32603 with PERMISSION_PENDING and supports denyPendingAndSteer", async () => {
+    const manager = createManager();
+    try {
+      const spawned = await manager.spawnWorker({
+        name: "perm-test",
+        prompt: "[ASK_PERMISSION]",
+      });
+      await waitForStatus(manager, spawned.worker_id, "needs_permission");
+
+      // Plain steer must reject with PERMISSION_PENDING
+      await assert.rejects(
+        () => manager.steerWorker(spawned.worker_id, "redirect"),
+        (err: unknown) => {
+          assert.ok(err instanceof WorkerError);
+          assert.equal(err.code, "PERMISSION_PENDING");
+          return true;
+        },
+      );
+
+      // denyPendingAndSteer resolves open permission as denied and dispatches P2 without -32603
+      const ack = await manager.steerWorker(spawned.worker_id, "redirect-now", {
+        denyPendingAndSteer: true,
+      });
+      assert.equal(ack.denied_permission_ids.length, 1);
+
+      await waitForStatus(manager, spawned.worker_id, "idle");
+      const res = manager.getWorkerResult(spawned.worker_id);
+      assert.equal(res.error, undefined);
+      assert.match(res.final_message, /echo:redirect-now/);
+    } finally {
+      await manager.shutdown();
+    }
+  });
+
+  it("interrupt_worker sends session/cancel, awaits settlement, then dispatches replacement prompt", async () => {
+    const manager = createManager();
+    try {
+      const spawned = await manager.spawnWorker({
+        name: "int-test",
+        prompt: "[SLOW_TASK]",
+      });
+      await delay(80);
+
+      const intAck = await manager.interruptWorker(spawned.worker_id, "replacement-task");
+      assert.equal(intAck.cancelled, true);
+
+      await waitForStatus(manager, spawned.worker_id, "idle");
+      const res = manager.getWorkerResult(spawned.worker_id);
+      assert.match(res.final_message, /\[cancelled\]/);
+      assert.match(res.final_message, /echo:replacement-task/);
+    } finally {
+      await manager.shutdown();
+    }
+  });
+
+  it("isolates workers, active selection, events, results, and messaging per conversation", async () => {
+    const manager = createManager();
+    try {
+      const wA1 = await manager.spawnWorker({
+        conversation_id: "conv-a",
+        name: "alpha-1",
+        prompt: "task-a1",
+      });
+      const wA2 = await manager.spawnWorker({
+        conversation_id: "conv-a",
+        name: "alpha-2",
+        prompt: "task-a2",
+      });
+      const wB1 = await manager.spawnWorker({
+        conversation_id: "conv-b",
+        name: "beta-1",
+        prompt: "task-b1",
+      });
+
+      await Promise.all([
+        waitForStatus(manager, wA1.worker_id, "idle"),
+        waitForStatus(manager, wA2.worker_id, "idle"),
+        waitForStatus(manager, wB1.worker_id, "idle"),
+      ]);
+
+      // Strict per-conversation listing
+      const listA = manager.listWorkers("conv-a");
+      const listB = manager.listWorkers("conv-b");
+      const listC = manager.listWorkers("conv-c");
+      const listUnscopedStrict = manager.listWorkers("", { strict: true });
+
+      assert.deepEqual(
+        listA.map((w) => w.worker_id).sort(),
+        [wA1.worker_id, wA2.worker_id].sort(),
+      );
+      assert.deepEqual(
+        listB.map((w) => w.worker_id),
+        [wB1.worker_id],
+      );
+      assert.deepEqual(listC, []);
+      assert.deepEqual(listUnscopedStrict, []);
+
+      // Independent active worker tracking + no cross-conversation leak via pollEvents
+      const pollA = manager.pollEvents(wA1.worker_id, 0, "conv-a");
+      assert.equal(pollA.conversation_id, "conv-a");
+      assert.equal(pollA.active_worker_id, wA1.worker_id);
+      assert.equal(pollA.workers.length, 2);
+
+      // Polling conv-b while passing a conv-a worker_id must NOT expose conv-a's worker
+      const pollB = manager.pollEvents(wA1.worker_id, 0, "conv-b");
+      assert.equal(pollB.conversation_id, "conv-b");
+      assert.equal(pollB.active_worker_id, wB1.worker_id);
+      assert.equal(pollB.workers.length, 1);
+
+      // Polling conv-c (new conversation with no workers) returns empty
+      const pollC = manager.pollEvents(undefined, 0, "conv-c");
+      assert.equal(pollC.conversation_id, "conv-c");
+      assert.equal(pollC.active_worker_id, null);
+      assert.deepEqual(pollC.workers, []);
+      assert.deepEqual(pollC.events, []);
+
+      // Polling unscoped ("") does not leak conv-a or conv-b workers
+      const pollUnscoped = manager.pollEvents(undefined, 0, "");
+      assert.equal(pollUnscoped.active_worker_id, null);
+      assert.deepEqual(pollUnscoped.workers, []);
+
+      // Cross-conversation access guards
+      assert.throws(
+        () => manager.getWorkerResult(wA1.worker_id, undefined, "conv-b"),
+        (err: unknown) => err instanceof WorkerError && err.code === "WORKER_NOT_FOUND",
+      );
+      await assert.rejects(
+        () => manager.followUpWorker(wA1.worker_id, "hijack", false, "conv-b"),
+        (err: unknown) => err instanceof WorkerError && err.code === "WORKER_NOT_FOUND",
+      );
+      await assert.rejects(
+        () => manager.closeWorker(wA1.worker_id, "conv-b"),
+        (err: unknown) => err instanceof WorkerError && err.code === "WORKER_NOT_FOUND",
+      );
+
+      // Peer messaging across conversations is blocked; main inbox is scoped
+      const crossPeer = await manager.handlePostMessage(wA1.worker_id, wB1.worker_id, "cross");
+      assert.equal(crossPeer.ok, false);
+      assert.equal(crossPeer.delivered, "recipient_not_found");
+
+      const mainMsg = await manager.handlePostMessage(wA1.worker_id, "main", "only-for-a");
+      assert.equal(mainMsg.ok, true);
+      assert.equal(manager.pollEvents(undefined, 0, "conv-a").main_messages.length, 1);
+      assert.equal(manager.pollEvents(undefined, 0, "conv-b").main_messages.length, 0);
+    } finally {
+      await manager.shutdown();
+    }
+  });
+});
+
+describe("PreToolUse conversation_id hook", () => {
+  it("injects conversation_id for tether_workers calls and ignores other servers", () => {
+    const injected = buildHookOutput({
+      conversationId: "conv-123",
+      toolCall: {
+        name: "call_mcp_tool",
+        args: {
+          ServerName: "tether_workers",
+          ToolName: "spawn_worker",
+          Arguments: { name: "auditor", prompt: "audit repo" },
+        },
+      },
+    });
+    assert.deepEqual(injected, {
+      decision: "allow",
+      overwrite: {
+        Arguments: {
+          name: "auditor",
+          prompt: "audit repo",
+          conversation_id: "conv-123",
+        },
+      },
+    });
+
+    // No-op when already matching
+    const alreadySet = buildHookOutput({
+      conversationId: "conv-123",
+      toolCall: {
+        name: "call_mcp_tool",
+        args: {
+          ServerName: "tether_workers",
+          ToolName: "list_workers",
+          Arguments: { conversation_id: "conv-123" },
+        },
+      },
+    });
+    assert.deepEqual(alreadySet, {});
+
+    // Ignores unrelated MCP servers
+    const otherServer = buildHookOutput({
+      conversationId: "conv-123",
+      toolCall: {
+        name: "call_mcp_tool",
+        args: {
+          ServerName: "other_server",
+          ToolName: "spawn_worker",
+          Arguments: {},
+        },
+      },
+    });
+    assert.deepEqual(otherServer, {});
+
+    // Supports direct MCP tool calls
+    const direct = buildHookOutput({
+      conversationId: "conv-456",
+      toolCall: {
+        name: "mcp_tether_workers_open_workers_pane",
+        args: {},
+      },
+    });
+    assert.deepEqual(direct, {
+      decision: "allow",
+      overwrite: {
+        conversation_id: "conv-456",
+      },
+    });
+  });
+});
+
+describe("daemon + worker-ctl wait", () => {
+  it("exits on worker idle and on post_message('main', ...)", async () => {
+    const runtimeDir = fs.mkdtempSync("/tmp/agy-w-");
+    const daemon = await startDaemon({
+      runtimeDir,
+      transport: "unix",
+      acpCommand: process.execPath,
+      acpArgs: [MOCK_ACP],
+      sandbox: false,
+      enableLoopbackMcp: true,
+    });
+
+    try {
+      // 1) Exit on idle
+      const w1 = await daemon.manager.spawnWorker({ name: "w1", prompt: "quick-job" });
+      const waitIdleOut = await runCtl(runtimeDir, ["wait", "--any", "--ids", w1.worker_id, "--timeout", "5"]);
+      assert.equal(waitIdleOut.code, 0, `worker-ctl failed: ${waitIdleOut.stderr}`);
+      const waitIdleJson = JSON.parse(waitIdleOut.stdout);
+      assert.equal(waitIdleJson.reason, "worker_idle");
+      assert.equal(waitIdleJson.worker.worker_id, w1.worker_id);
+
+      // 2) Exit on post_message("main", ...) BEFORE worker reaches idle
+      const w2 = await daemon.manager.spawnWorker({ name: "w2", prompt: "[POST_MAIN]" });
+      const waitMsgOut = await runCtl(runtimeDir, ["wait", "--any", "--ids", w2.worker_id, "--timeout", "5"]);
+      assert.equal(waitMsgOut.code, 0, `worker-ctl failed: ${waitMsgOut.stderr}`);
+      const waitMsgJson = JSON.parse(waitMsgOut.stdout);
+      assert.equal(waitMsgJson.reason, "main_message");
+      assert.equal(waitMsgJson.message.sender, w2.worker_id);
+      assert.equal(waitMsgJson.message.body, "hello from worker");
+
+      // 3) Conversation-scoped worker-ctl list only sees workers from that conversation
+      const wConvA = await daemon.manager.spawnWorker({
+        conversation_id: "conv-ctl-a",
+        name: "ctl-a",
+        prompt: "quick-a",
+      });
+      const wConvB = await daemon.manager.spawnWorker({
+        conversation_id: "conv-ctl-b",
+        name: "ctl-b",
+        prompt: "quick-b",
+      });
+      const listA = await runCtl(runtimeDir, ["list"], {
+        ANTIGRAVITY_CONVERSATION_ID: "conv-ctl-a",
+      });
+      assert.equal(listA.code, 0, `worker-ctl list failed: ${listA.stderr}`);
+      const listAJson = JSON.parse(listA.stdout);
+      assert.deepEqual(
+        listAJson.workers.map((w: { worker_id: string }) => w.worker_id),
+        [wConvA.worker_id],
+      );
+
+      const waitB = await runCtl(
+        runtimeDir,
+        ["wait", "--any", "--timeout", "5"],
+        { ANTIGRAVITY_CONVERSATION_ID: "conv-ctl-b" },
+      );
+      assert.equal(waitB.code, 0, `worker-ctl wait conv-b failed: ${waitB.stderr}`);
+      const waitBJson = JSON.parse(waitB.stdout);
+      assert.equal(waitBJson.worker.worker_id, wConvB.worker_id);
+    } finally {
+      await daemon.close();
+      fs.rmSync(runtimeDir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("MCP server metadata & visibility split", () => {
+  it("exposes aux_pane entrypoints without global and splits app-only tools", async () => {
+    const responses = await runMcpSession([
+      { jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2024-11-05" } },
+      { jsonrpc: "2.0", id: 2, method: "tools/list", params: {} },
+      { jsonrpc: "2.0", id: 3, method: "resources/read", params: { uri: "ui://tether/sidebar.html" } },
+    ]);
+
+    const toolsList = responses.find((r) => r.id === 2)?.result?.tools ?? [];
+    const byName = new Map(toolsList.map((t: { name: string }) => [t.name, t]));
+
+    for (const modelTool of ["spawn_worker", "follow_up_worker", "list_workers", "get_worker_result", "open_workers_pane"]) {
+      assert.ok(byName.has(modelTool), `missing model tool ${modelTool}`);
+      const vis = byName.get(modelTool)._meta?.ui?.visibility;
+      assert.notDeepEqual(vis, ["app"]);
+    }
+
+    for (const appTool of ["poll_events", "steer_worker", "interrupt_worker", "resolve_permission", "set_worker_config", "close_worker"]) {
+      assert.ok(byName.has(appTool), `missing app-only tool ${appTool}`);
+      assert.deepEqual(byName.get(appTool)._meta?.ui?.visibility, ["app"]);
+    }
+
+    for (const paneTool of ["spawn_worker", "open_workers_pane"]) {
+      const meta = byName.get(paneTool)._meta;
+      assert.equal(meta.ui.resourceUri, "ui://tether/sidebar.html");
+      const entrypoints = meta["com.google.antigravity/ui"].entrypoints;
+      assert.equal(entrypoints.length, 1);
+      assert.equal(entrypoints[0].type, "aux_pane");
+      assert.equal(entrypoints[0].title, "Workers");
+      assert.equal(entrypoints[0].tabKey, "resourceUri");
+    }
+
+    const resRead = responses.find((r) => r.id === 3)?.result?.contents?.[0];
+    assert.equal(resRead.mimeType, "text/html;profile=mcp-app");
+    assert.ok(resRead.text.includes("poll_events"));
+  });
+
+  it("refuses to overwrite runtime.json when an existing daemon PID is alive but unreachable", async () => {
+    const runtimeDir = fs.mkdtempSync("/tmp/tether-live-guard-");
+    try {
+      const sentinel = {
+        transport: "unix" as const,
+        socketPath: path.join(runtimeDir, "missing.sock"),
+        token: "sentinel-token",
+        pid: process.pid,
+        startedAt: new Date().toISOString(),
+        processPerSession: false,
+      };
+      writeRuntimeInfo(sentinel, runtimeDir);
+
+      await assert.rejects(
+        () => ensureDaemonRunning({ runtimeDir, startupTimeoutMs: 1_000 }),
+        /Refusing to overwrite live daemon state/,
+      );
+
+      const after = readRuntimeInfo(runtimeDir);
+      assert.deepEqual(after, sentinel);
+    } finally {
+      fs.rmSync(runtimeDir, { recursive: true, force: true });
+    }
+  });
+});
+
+function runCtl(
+  runtimeDir: string,
+  args: string[],
+  extraEnv?: Record<string, string>,
+): Promise<{ code: number | null; stdout: string; stderr: string }> {
+  return new Promise((resolve) => {
+    const env = { ...process.env, TETHER_RUNTIME_DIR: runtimeDir, ...extraEnv };
+    if (!extraEnv || !("ANTIGRAVITY_CONVERSATION_ID" in extraEnv)) {
+      delete env.ANTIGRAVITY_CONVERSATION_ID;
+    }
+    const child = spawn(WORKER_CTL, args, { env });
+    let stdout = "";
+    let stderr = "";
+    child.stdout.on("data", (d) => (stdout += d.toString()));
+    child.stderr.on("data", (d) => (stderr += d.toString()));
+    child.on("close", (code) => resolve({ code, stdout, stderr }));
+  });
+}
+
+function runMcpSession(requests: unknown[]): Promise<Array<{ id?: number; result?: any }>> {
+  return new Promise((resolve, reject) => {
+    const child = spawn(MCP_BIN, [], {
+      env: { ...process.env },
+    });
+    const out: Array<{ id?: number; result?: any }> = [];
+    let buf = "";
+    child.stdout.on("data", (chunk) => {
+      buf += chunk.toString();
+      const lines = buf.split("\n");
+      buf = lines.pop() ?? "";
+      for (const line of lines) {
+        if (!line.trim()) continue;
+        out.push(JSON.parse(line));
+        if (out.length >= requests.length) {
+          child.stdin.end();
+        }
+      }
+    });
+    child.on("error", reject);
+    child.on("close", () => resolve(out));
+    for (const r of requests) {
+      child.stdin.write(`${JSON.stringify(r)}\n`);
+    }
+  });
+}

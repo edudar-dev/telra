@@ -1,0 +1,16 @@
+{
+  "tether-conversation-scope": {
+    "PreToolUse": [
+      {
+        "matcher": "call_mcp_tool|.*tether_workers.*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "./bin/tether-hook",
+            "timeout": 5
+          }
+        ]
+      }
+    ]
+  }
+}

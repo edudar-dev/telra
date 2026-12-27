@@ -1,0 +1,2432 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Tether</title>
+<style>
+  :root {
+    color-scheme: dark;
+    --bg-primary: var(--color-background-primary, #0e0e0e);
+    --bg-secondary: var(--color-background-secondary, #1b1b1b);
+    --bg-tertiary: var(--color-background-tertiary, #282828);
+    --bg-inverse: var(--color-background-inverse, #f0f0f0);
+    --bg-disabled: var(--color-background-disabled, rgba(255, 255, 255, 0.05));
+    --text-primary: var(--color-text-primary, #ededed);
+    --text-secondary: var(--color-text-secondary, #9a9a9a);
+    --text-tertiary: var(--color-text-tertiary, #737373);
+    --text-inverse: var(--color-text-inverse, #0e0e0e);
+    --text-disabled: var(--color-text-disabled, #525252);
+    --border-primary: var(--color-border-primary, rgba(255, 255, 255, 0.12));
+    --border-secondary: var(--color-border-secondary, rgba(255, 255, 255, 0.07));
+    --ring-primary: var(--color-ring-primary, rgba(255, 255, 255, 0.22));
+    --accent: var(--color-text-info, #60a5fa);
+    --accent-bg: var(--color-background-info, rgba(96, 165, 250, 0.12));
+    --accent-border: var(--color-border-info, rgba(96, 165, 250, 0.26));
+    --success: var(--color-text-success, #4ade80);
+    --success-bg: var(--color-background-success, rgba(74, 222, 128, 0.12));
+    --success-border: var(--color-border-success, rgba(74, 222, 128, 0.28));
+    --warning: var(--color-text-warning, #fbbf24);
+    --warning-bg: var(--color-background-warning, rgba(251, 191, 36, 0.1));
+    --warning-border: var(--color-border-warning, rgba(251, 191, 36, 0.28));
+    --danger: var(--color-text-danger, #f87171);
+    --danger-bg: var(--color-background-danger, rgba(248, 113, 113, 0.1));
+    --danger-border: var(--color-border-danger, rgba(248, 113, 113, 0.28));
+    --font: var(--font-sans, "Inter", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif);
+    --mono: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace);
+    --radius-sm: 6px;
+    --radius-md: 8px;
+    --radius-lg: 14px;
+  }
+
+  [data-theme="light"] {
+    color-scheme: light;
+    --bg-primary: var(--color-background-primary, #ffffff);
+    --bg-secondary: var(--color-background-secondary, #f7f7f8);
+    --bg-tertiary: var(--color-background-tertiary, #ededf0);
+    --bg-inverse: var(--color-background-inverse, #18181b);
+    --bg-disabled: var(--color-background-disabled, rgba(0, 0, 0, 0.03));
+    --text-primary: var(--color-text-primary, #18181b);
+    --text-secondary: var(--color-text-secondary, #52525b);
+    --text-tertiary: var(--color-text-tertiary, #71717a);
+    --text-inverse: var(--color-text-inverse, #fafafa);
+    --text-disabled: var(--color-text-disabled, #a1a1aa);
+    --border-primary: var(--color-border-primary, rgba(0, 0, 0, 0.12));
+    --border-secondary: var(--color-border-secondary, rgba(0, 0, 0, 0.06));
+    --ring-primary: var(--color-ring-primary, rgba(0, 0, 0, 0.18));
+    --accent: var(--color-text-info, #2563eb);
+    --accent-bg: var(--color-background-info, rgba(37, 99, 235, 0.08));
+    --accent-border: var(--color-border-info, rgba(37, 99, 235, 0.24));
+    --success: var(--color-text-success, #16a34a);
+    --success-bg: var(--color-background-success, rgba(22, 163, 74, 0.08));
+    --success-border: var(--color-border-success, rgba(22, 163, 74, 0.25));
+    --warning: var(--color-text-warning, #b45309);
+    --warning-bg: var(--color-background-warning, rgba(217, 119, 6, 0.08));
+    --warning-border: var(--color-border-warning, rgba(217, 119, 6, 0.28));
+    --danger: var(--color-text-danger, #dc2626);
+    --danger-bg: var(--color-background-danger, rgba(220, 38, 38, 0.08));
+    --danger-border: var(--color-border-danger, rgba(220, 38, 38, 0.26));
+  }
+
+  * {
+    box-sizing: border-box;
+    scrollbar-width: thin;
+    scrollbar-color: var(--border-primary) transparent;
+  }
+
+  html, body {
+    margin: 0;
+    padding: 0;
+    height: 100%;
+    overflow: hidden;
+    background: var(--bg-primary);
+    color: var(--text-primary);
+    font-family: var(--font);
+    font-size: 13px;
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+
+  button, input, select, textarea {
+    font-family: inherit;
+    color: inherit;
+  }
+
+  button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, summary:focus-visible {
+    outline: 1.5px solid var(--ring-primary);
+    outline-offset: 1px;
+  }
+
+  .app {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    min-height: 0;
+    overflow: hidden;
+    background: var(--bg-primary);
+  }
+
+  /* ---- Header / Worker Switcher ---- */
+  .topbar {
+    border-bottom: 1px solid var(--border-secondary);
+    background: var(--bg-primary);
+    padding: 6px 10px;
+    flex-shrink: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+  }
+
+  .topbar-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+  }
+
+  .switcher {
+    flex: 1 1 auto;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .switcher::-webkit-scrollbar { display: none; }
+
+  .pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 10px;
+    border-radius: var(--radius-sm);
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--text-secondary);
+    cursor: pointer;
+    white-space: nowrap;
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 1.3;
+    transition: background 120ms ease, color 120ms ease, border-color 120ms ease;
+  }
+
+  .pill:hover {
+    background: var(--bg-secondary);
+    color: var(--text-primary);
+  }
+
+  .pill.active {
+    background: var(--bg-tertiary);
+    border-color: var(--border-secondary);
+    color: var(--text-primary);
+  }
+
+  .pill-badge {
+    font-family: var(--mono);
+    font-size: 10px;
+    color: var(--text-tertiary);
+    font-weight: 400;
+  }
+
+  .dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    flex-shrink: 0;
+    background: var(--text-tertiary);
+  }
+  .dot.running { background: var(--accent); animation: pulse 1.6s ease-in-out infinite; }
+  .dot.steering { background: var(--warning); animation: pulse 1.2s ease-in-out infinite; }
+  .dot.needs_permission { background: var(--warning); box-shadow: 0 0 0 3px var(--warning-bg); animation: pulse 1.2s ease-in-out infinite; }
+  .dot.idle { background: var(--success); }
+  .dot.error { background: var(--danger); }
+  .dot.closed { background: var(--text-tertiary); opacity: 0.45; }
+
+  @keyframes pulse {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.4; }
+  }
+
+  /* ---- Antigravity-style Bottom Model/Effort Pill & Popover ---- */
+  .config-bar {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    min-width: 0;
+    flex: 1 1 auto;
+  }
+
+  .model-trigger {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 26px;
+    padding: 0 9px;
+    border-radius: 999px;
+    border: 1px solid transparent;
+    background: var(--bg-tertiary);
+    color: var(--text-primary);
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 1;
+    cursor: pointer;
+    white-space: nowrap;
+    max-width: 100%;
+    overflow: hidden;
+    transition: background 120ms ease, border-color 120ms ease;
+  }
+  .model-trigger:hover {
+    border-color: var(--border-primary);
+  }
+  .model-trigger .model-name {
+    color: var(--text-primary);
+    font-weight: 500;
+  }
+  .model-trigger .model-effort {
+    color: var(--text-tertiary);
+    font-weight: 400;
+  }
+  .model-trigger .chevron-down {
+    width: 11px;
+    height: 11px;
+    opacity: 0.65;
+    flex-shrink: 0;
+    transition: transform 140ms ease;
+  }
+  .model-trigger[aria-expanded="true"] .chevron-down {
+    transform: rotate(180deg);
+  }
+
+  .perm-trigger {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 26px;
+    padding: 0 9px;
+    border-radius: 999px;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--text-secondary);
+    font-size: 11.5px;
+    font-weight: 500;
+    line-height: 1;
+    cursor: pointer;
+    white-space: nowrap;
+    flex-shrink: 0;
+    transition: background 120ms ease, color 120ms ease, border-color 120ms ease;
+  }
+  .perm-trigger:hover {
+    background: var(--bg-tertiary);
+    color: var(--text-primary);
+  }
+  .perm-trigger svg.perm-icon {
+    width: 13px;
+    height: 13px;
+    opacity: 0.85;
+    flex-shrink: 0;
+  }
+  .perm-trigger .chevron-down {
+    width: 10px;
+    height: 10px;
+    opacity: 0.6;
+    flex-shrink: 0;
+    transition: transform 140ms ease;
+  }
+  .perm-trigger[aria-expanded="true"] .chevron-down {
+    transform: rotate(180deg);
+  }
+
+  .perm-popover {
+    position: absolute;
+    bottom: calc(100% + 10px);
+    left: 0;
+    width: 310px;
+    max-width: calc(100vw - 32px);
+    background: var(--bg-secondary);
+    border: 1px solid var(--border-primary);
+    border-radius: 14px;
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+    padding: 6px;
+    z-index: 60;
+    display: none;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .perm-popover.open {
+    display: flex;
+  }
+
+  .perm-opt {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    width: 100%;
+    padding: 9px 10px;
+    border: none;
+    border-radius: 9px;
+    background: transparent;
+    color: var(--text-primary);
+    text-align: left;
+    cursor: pointer;
+    transition: background 110ms ease;
+  }
+  .perm-opt:hover, .perm-opt.selected {
+    background: var(--bg-tertiary);
+  }
+  .perm-opt-left {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    min-width: 0;
+  }
+  .perm-opt-icon {
+    width: 16px;
+    height: 16px;
+    color: var(--text-secondary);
+    margin-top: 2px;
+    flex-shrink: 0;
+  }
+  .perm-opt-text {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+  }
+  .perm-opt-title {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12.5px;
+    font-weight: 500;
+    color: var(--text-primary);
+    line-height: 1.25;
+  }
+  .perm-opt-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    padding: 1px 6px;
+    border-radius: 999px;
+    background: var(--bg-primary);
+    border: 1px solid var(--border-secondary);
+    color: var(--text-secondary);
+    font-size: 10px;
+    font-weight: 500;
+  }
+  .perm-opt-desc {
+    font-size: 11px;
+    line-height: 1.35;
+    color: var(--text-tertiary);
+  }
+  .perm-opt-check {
+    width: 14px;
+    height: 14px;
+    color: var(--text-primary);
+    flex-shrink: 0;
+  }
+
+  .sparkle-icon {
+    width: 14px;
+    height: 14px;
+    flex-shrink: 0;
+  }
+
+  .model-popover {
+    position: absolute;
+    bottom: calc(100% + 10px);
+    left: 0;
+    width: 248px;
+    max-width: calc(100vw - 32px);
+    background: var(--bg-secondary);
+    border: 1px solid var(--border-primary);
+    border-radius: 14px;
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+    padding: 6px;
+    z-index: 60;
+    display: none;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .model-popover.open {
+    display: flex;
+  }
+
+  /* Side-by-side Thinking Effort flyout */
+  .effort-flyout {
+    position: absolute;
+    left: calc(100% + 6px);
+    top: 28px;
+    width: 172px;
+    background: var(--bg-secondary);
+    border: 1px solid var(--border-primary);
+    border-radius: 14px;
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+    padding: 6px;
+    z-index: 65;
+    display: none;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .effort-flyout.open {
+    display: flex;
+  }
+  @media (max-width: 440px) {
+    .effort-flyout {
+      left: 12px;
+      right: 12px;
+      top: auto;
+      bottom: calc(100% + 6px);
+      width: auto;
+    }
+  }
+
+  /* @mention autocomplete dropdown */
+  .composer-wrap {
+    position: relative;
+  }
+  .mention-popover {
+    position: absolute;
+    bottom: calc(100% + 2px);
+    left: 12px;
+    right: 12px;
+    max-height: 200px;
+    overflow-y: auto;
+    background: var(--bg-secondary);
+    border: 1px solid var(--border-primary);
+    border-radius: 12px;
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.42);
+    padding: 5px;
+    z-index: 70;
+    display: none;
+    flex-direction: column;
+    gap: 1px;
+  }
+  .mention-popover.open {
+    display: flex;
+  }
+  .mention-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    width: 100%;
+    padding: 6px 9px;
+    border: none;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--text-primary);
+    font-size: 12px;
+    text-align: left;
+    cursor: pointer;
+    transition: background 100ms ease;
+  }
+  .mention-item:hover, .mention-item.active {
+    background: var(--bg-tertiary);
+  }
+  .mention-item-left {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    min-width: 0;
+  }
+  .mention-item-name {
+    font-weight: 500;
+    color: var(--text-primary);
+  }
+  .mention-item-id {
+    font-family: var(--mono);
+    font-size: 10.5px;
+    color: var(--text-tertiary);
+  }
+
+  .popover-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 6px 10px 6px;
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--text-tertiary);
+  }
+  .popover-back {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    background: transparent;
+    border: none;
+    padding: 0;
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--text-secondary);
+    cursor: pointer;
+  }
+  .popover-back:hover { color: var(--text-primary); }
+
+  .popover-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    width: 100%;
+    padding: 8px 10px;
+    border: none;
+    border-radius: 9px;
+    background: transparent;
+    color: var(--text-primary);
+    font-size: 12.5px;
+    text-align: left;
+    cursor: pointer;
+    transition: background 110ms ease;
+  }
+  .popover-row:hover {
+    background: var(--bg-tertiary);
+  }
+  .popover-row.selected {
+    background: var(--bg-tertiary);
+  }
+  .popover-row-left {
+    display: inline-flex;
+    align-items: center;
+    gap: 9px;
+    min-width: 0;
+  }
+  .popover-row-name {
+    font-weight: 500;
+    color: var(--text-primary);
+    white-space: nowrap;
+  }
+  .popover-row-effort {
+    color: var(--text-tertiary);
+    font-weight: 400;
+    font-size: 12px;
+  }
+  .popover-row-right {
+    display: inline-flex;
+    align-items: center;
+    color: var(--text-tertiary);
+    flex-shrink: 0;
+  }
+  .popover-row-right svg {
+    width: 13px;
+    height: 13px;
+  }
+  .popover-check {
+    color: var(--text-primary);
+  }
+
+  .icon-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 24px;
+    height: 24px;
+    background: transparent;
+    border: 1px solid transparent;
+    color: var(--text-tertiary);
+    border-radius: var(--radius-sm);
+    padding: 0;
+    cursor: pointer;
+    font-size: 14px;
+    line-height: 1;
+    transition: background 120ms ease, color 120ms ease;
+  }
+  .icon-btn:hover {
+    background: var(--danger-bg);
+    color: var(--danger);
+  }
+
+  .warnings {
+    padding: 5px 8px;
+    border-radius: var(--radius-sm);
+    background: var(--warning-bg);
+    color: var(--warning);
+    border: 1px solid var(--warning-border);
+    font-size: 11px;
+    line-height: 1.35;
+  }
+
+  /* ---- Main Stream (scrollable flex child) ---- */
+  .stream {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    overflow-x: hidden;
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
+    padding: 12px 14px 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  /* Prevent flex items from shrinking/compressing when siblings expand */
+  .stream > * {
+    flex-shrink: 0;
+    min-width: 0;
+  }
+
+  .empty {
+    margin: auto;
+    text-align: center;
+    color: var(--text-tertiary);
+    padding: 28px 20px;
+    max-width: 260px;
+    font-size: 12.5px;
+    line-height: 1.55;
+  }
+  .empty code {
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--text-secondary);
+    background: var(--bg-secondary);
+    border: 1px solid var(--border-secondary);
+    padding: 1px 5px;
+    border-radius: 4px;
+  }
+
+  /* Assistant prose flows directly on surface like Antigravity chat */
+  .msg-assistant {
+    color: var(--text-primary);
+    font-size: 13px;
+    line-height: 1.55;
+    padding: 2px 2px;
+    word-break: break-word;
+  }
+
+  /* User prompt sits in a calm neutral tonal bubble */
+  .msg-card {
+    background: var(--bg-secondary);
+    border: 1px solid var(--border-secondary);
+    border-radius: var(--radius-md);
+    padding: 8px 11px;
+    word-break: break-word;
+    font-size: 12.5px;
+    line-height: 1.45;
+  }
+
+  .msg-card.user {
+    background: var(--bg-tertiary);
+    border-color: var(--border-secondary);
+    border-radius: 10px;
+    padding: 8px 12px;
+  }
+
+  .msg-card.error {
+    background: var(--danger-bg);
+    border-color: var(--danger-border);
+    color: var(--danger);
+    font-size: 12px;
+  }
+
+  .msg-card.peer {
+    background: var(--accent-bg);
+    border-color: var(--accent-border);
+    font-size: 12px;
+  }
+
+  .msg-role {
+    font-size: 10.5px;
+    font-weight: 500;
+    color: var(--text-tertiary);
+    margin-bottom: 3px;
+  }
+
+  /* Collapsible Work Duration Group ("Worked for 42s >") */
+  details.work-group {
+    border: none;
+    background: transparent;
+    padding: 0;
+  }
+  details.work-group > summary {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    cursor: pointer;
+    color: var(--text-tertiary);
+    font-size: 12.5px;
+    font-weight: 500;
+    padding: 3px 2px;
+    border-radius: var(--radius-sm);
+    list-style: none;
+    user-select: none;
+    transition: color 120ms ease;
+  }
+  details.work-group > summary::-webkit-details-marker { display: none; }
+  details.work-group > summary:hover {
+    color: var(--text-secondary);
+  }
+  .work-group-body {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    margin: 4px 0 6px 4px;
+    padding-left: 10px;
+    border-left: 1px solid var(--border-secondary);
+  }
+  .work-group-body > * {
+    flex-shrink: 0;
+    min-width: 0;
+  }
+
+  .tool-meta {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+  }
+  .tool-timer {
+    font-family: var(--mono);
+    font-size: 10.5px;
+    color: var(--text-tertiary);
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* Collapsible Thought Block */
+  details.thought {
+    border: none;
+    background: transparent;
+    padding: 0;
+  }
+  details.thought summary {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    cursor: pointer;
+    color: var(--text-tertiary);
+    font-size: 11.5px;
+    font-weight: 500;
+    padding: 2px 4px;
+    border-radius: var(--radius-sm);
+    list-style: none;
+    user-select: none;
+    transition: color 120ms ease, background 120ms ease;
+  }
+  details.thought summary::-webkit-details-marker { display: none; }
+  details.thought summary:hover {
+    color: var(--text-secondary);
+    background: var(--bg-secondary);
+  }
+  .thought-body {
+    margin: 4px 0 2px 10px;
+    padding: 4px 0 4px 10px;
+    border-left: 1.5px solid var(--border-primary);
+    color: var(--text-secondary);
+    font-size: 12px;
+    line-height: 1.45;
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
+
+  .chevron {
+    width: 12px;
+    height: 12px;
+    flex-shrink: 0;
+    opacity: 0.65;
+    transition: transform 140ms ease;
+  }
+  details[open] > summary .chevron {
+    transform: rotate(90deg);
+  }
+
+  /* Markdown */
+  .md p { margin: 0 0 8px; }
+  .md p:last-child { margin-bottom: 0; }
+  .md h1, .md h2, .md h3 {
+    margin: 10px 0 5px;
+    font-size: 13px;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+    color: var(--text-primary);
+  }
+  .md h1:first-child, .md h2:first-child, .md h3:first-child { margin-top: 0; }
+  .md pre {
+    background: var(--bg-secondary);
+    border: 1px solid var(--border-secondary);
+    border-radius: var(--radius-md);
+    padding: 8px 10px;
+    overflow-x: auto;
+    font-family: var(--mono);
+    font-size: 11px;
+    line-height: 1.45;
+    margin: 6px 0;
+  }
+  .md code {
+    font-family: var(--mono);
+    font-size: 11.5px;
+    background: var(--bg-tertiary);
+    padding: 1px 5px;
+    border-radius: 4px;
+  }
+  .md pre code { background: none; padding: 0; font-size: inherit; }
+  .md ul { margin: 4px 0 8px; padding-left: 18px; }
+  .md li { margin: 2px 0; }
+
+  /* Steer Marker */
+  .steer-divider {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 10px;
+    border-radius: var(--radius-md);
+    font-size: 12px;
+    border: 1px solid var(--warning-border);
+    background: var(--warning-bg);
+    color: var(--text-primary);
+  }
+  .steer-divider.applied {
+    border-color: var(--success-border);
+    background: var(--success-bg);
+  }
+
+  .steer-tag {
+    font-size: 10px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    padding: 1px 6px;
+    border-radius: 999px;
+    background: var(--bg-primary);
+    border: 1px solid var(--border-secondary);
+    color: var(--warning);
+    flex-shrink: 0;
+  }
+  .steer-divider.applied .steer-tag { color: var(--success); }
+
+  /* Tool Rows — quiet native step rows like Antigravity */
+  details.tool {
+    border: 1px solid transparent;
+    background: transparent;
+    border-radius: var(--radius-sm);
+    overflow: hidden;
+  }
+  details.tool[open] {
+    border-color: var(--border-secondary);
+    background: var(--bg-secondary);
+  }
+
+  details.tool summary {
+    padding: 4px 6px;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: 12px;
+    color: var(--text-secondary);
+    border-radius: var(--radius-sm);
+    list-style: none;
+    user-select: none;
+    transition: background 120ms ease, color 120ms ease;
+  }
+  details.tool summary::-webkit-details-marker { display: none; }
+  details.tool summary:hover {
+    background: var(--bg-secondary);
+    color: var(--text-primary);
+  }
+
+  .tool-left {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    overflow: hidden;
+  }
+  .tool-title {
+    color: var(--text-primary);
+    font-family: var(--mono);
+    font-size: 11px;
+    font-weight: 500;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .tool-status {
+    font-size: 10.5px;
+    color: var(--text-tertiary);
+    flex-shrink: 0;
+  }
+
+  .tool-body {
+    border-top: 1px solid var(--border-secondary);
+    padding: 7px 10px;
+    background: var(--bg-primary);
+    font-family: var(--mono);
+    font-size: 10.5px;
+    line-height: 1.45;
+    white-space: pre-wrap;
+    overflow: auto;
+    max-height: 220px;
+    color: var(--text-secondary);
+  }
+
+  .diff-del {
+    color: var(--danger);
+    display: block;
+    background: var(--danger-bg);
+    margin: 0 -10px;
+    padding: 0 10px;
+  }
+  .diff-add {
+    color: var(--success);
+    display: block;
+    background: var(--success-bg);
+    margin: 0 -10px;
+    padding: 0 10px;
+  }
+
+  /* Permission Card */
+  .perm-card {
+    border: 1px solid var(--warning-border);
+    background: var(--warning-bg);
+    border-radius: var(--radius-md);
+    padding: 10px 12px;
+  }
+  .perm-title {
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--warning);
+    margin-bottom: 3px;
+  }
+  .perm-detail {
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--text-primary);
+    word-break: break-word;
+  }
+  .perm-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 8px;
+  }
+
+  /* Buttons (Antigravity monochrome-first hierarchy) */
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    border: 1px solid var(--border-primary);
+    background: var(--bg-secondary);
+    color: var(--text-primary);
+    border-radius: var(--radius-sm);
+    padding: 4px 10px;
+    font-size: 11.5px;
+    font-weight: 500;
+    height: 26px;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: background 120ms ease, border-color 120ms ease, opacity 120ms ease;
+  }
+  .btn:hover:not(:disabled) {
+    background: var(--bg-tertiary);
+    border-color: var(--border-primary);
+  }
+  .btn:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+  }
+  .btn-sm {
+    height: 24px;
+    padding: 2px 8px;
+    font-size: 11px;
+  }
+  .btn-ghost {
+    border-color: transparent;
+    background: transparent;
+    color: var(--text-secondary);
+  }
+  .btn-ghost:hover:not(:disabled) {
+    background: var(--bg-secondary);
+    border-color: transparent;
+    color: var(--text-primary);
+  }
+  .btn-primary {
+    background: var(--bg-inverse);
+    border-color: var(--bg-inverse);
+    color: var(--text-inverse);
+    font-weight: 600;
+  }
+  .btn-primary:hover:not(:disabled) {
+    background: var(--bg-inverse);
+    border-color: var(--bg-inverse);
+    opacity: 0.88;
+  }
+  .btn-warn {
+    background: var(--warning);
+    border-color: var(--warning);
+    color: #181004;
+    font-weight: 600;
+  }
+  .btn-warn:hover:not(:disabled) {
+    background: var(--warning);
+    opacity: 0.9;
+  }
+  .btn-danger {
+    background: transparent;
+    border-color: var(--danger-border);
+    color: var(--danger);
+  }
+  .btn-danger:hover:not(:disabled) {
+    background: var(--danger-bg);
+    border-color: var(--danger-border);
+  }
+  .btn-allow {
+    background: var(--bg-inverse);
+    border-color: var(--bg-inverse);
+    color: var(--text-inverse);
+    font-weight: 600;
+  }
+  .btn-allow:hover:not(:disabled) {
+    background: var(--bg-inverse);
+    opacity: 0.88;
+  }
+
+  .status-line {
+    font-size: 10.5px;
+    color: var(--text-tertiary);
+    text-align: center;
+    padding: 2px 0;
+  }
+
+  /* ---- Antigravity-style Floating Composer Card ---- */
+  .composer-wrap {
+    padding: 6px 12px 4px;
+    flex-shrink: 0;
+    background: var(--bg-primary);
+  }
+
+  .composer {
+    border: 1px solid var(--border-primary);
+    background: var(--bg-secondary);
+    border-radius: var(--radius-lg);
+    padding: 8px 10px 7px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    transition: border-color 140ms ease, box-shadow 140ms ease;
+  }
+  .composer:focus-within {
+    border-color: var(--ring-primary);
+    box-shadow: 0 0 0 1px var(--ring-primary);
+  }
+
+  .composer textarea {
+    width: 100%;
+    min-height: 44px;
+    max-height: 140px;
+    resize: none;
+    background: transparent;
+    color: var(--text-primary);
+    border: none;
+    padding: 0;
+    font-size: 12.5px;
+    line-height: 1.45;
+    outline: none;
+  }
+  .composer textarea::placeholder {
+    color: var(--text-tertiary);
+  }
+
+  .composer-actions {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    min-width: 0;
+  }
+
+  .composer-right {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    flex-shrink: 0;
+  }
+
+  .footer-left {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 10.5px;
+    color: var(--text-tertiary);
+    font-family: var(--mono);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  /* ---- Footer ---- */
+  .footer {
+    background: var(--bg-primary);
+    padding: 4px 12px 8px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-shrink: 0;
+  }
+  .footer-actions {
+    display: flex;
+    gap: 2px;
+    flex-shrink: 0;
+  }
+
+  /* ---- Toast ---- */
+  .toast {
+    position: fixed;
+    bottom: 16px;
+    left: 50%;
+    transform: translateX(-50%) translateY(4px);
+    background: var(--bg-inverse);
+    color: var(--text-inverse);
+    border-radius: var(--radius-sm);
+    padding: 5px 11px;
+    font-size: 11.5px;
+    font-weight: 500;
+    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.28);
+    z-index: 50;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 150ms ease, transform 150ms ease;
+  }
+  .toast.show {
+    opacity: 1;
+    transform: translateX(-50%) translateY(0);
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <header class="topbar">
+    <div class="topbar-row">
+      <div id="switcher" class="switcher"></div>
+      <button id="closeWorkerBtn" class="icon-btn" type="button" title="Close worker" aria-label="Close worker" style="display:none">×</button>
+    </div>
+    <div id="warningsBar" class="warnings" style="display:none"></div>
+  </header>
+
+  <main id="stream" class="stream">
+    <div class="empty">
+      No workers in this conversation yet. Ask the main agent to call <code>spawn_worker</code>, and workers will stream live here.
+    </div>
+  </main>
+
+  <div class="composer-wrap">
+    <div id="mentionPopover" class="mention-popover" role="listbox" aria-label="Mention agent"></div>
+    <section class="composer">
+      <textarea id="promptInput" placeholder="Steer active worker mid-turn (Enter) or Interrupt & Send (⌘⇧Enter)…"></textarea>
+      <div class="composer-actions">
+        <div id="configBar" class="config-bar" style="display:none">
+          <div id="modelPopover" class="model-popover" role="menu" aria-label="Model selector"></div>
+          <div id="permPopover" class="perm-popover" role="menu" aria-label="Local Permissions"></div>
+          <button id="modelPickerBtn" class="model-trigger" type="button" aria-haspopup="menu" aria-expanded="false">
+            <span id="modelPickerLabel"></span>
+            <svg class="chevron-down" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg>
+          </button>
+          <button id="permPickerBtn" class="perm-trigger" type="button" aria-haspopup="menu" aria-expanded="false" title="Local Permissions">
+            <span id="permPickerLabel"></span>
+            <svg class="chevron-down" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg>
+          </button>
+        </div>
+        <div class="composer-right">
+          <button id="interruptBtn" class="btn btn-ghost btn-sm" type="button">Interrupt</button>
+          <button id="steerBtn" class="btn btn-primary btn-sm" type="button">Steer</button>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <footer class="footer">
+    <span id="footerStatus" class="footer-left">Connecting…</span>
+    <div class="footer-actions">
+      <button id="syncContextBtn" class="btn btn-ghost btn-sm" type="button" title="Attach concise summary to next user message">Sync Context</button>
+      <button id="sendMainBtn" class="btn btn-ghost btn-sm" type="button" title="Post final summary into current chat thread">Send to Main</button>
+    </div>
+  </footer>
+</div>
+<div id="toast" class="toast"></div>
+
+<script>
+(() => {
+  const CHEVRON_SVG = `<svg class="chevron" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 4l4 4-4 4"/></svg>`;
+  const CHECK_SVG = `<svg class="popover-check" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 8.5l3 3 6-6.5"/></svg>`;
+  const BACK_SVG = `<svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 4l-4 4 4 4"/></svg>`;
+  const SPARKLE_SVG = `<svg class="sparkle-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><defs><linearGradient id="gm-g" x1="2" y1="2" x2="22" y2="22" gradientUnits="userSpaceOnUse"><stop offset="0%" stop-color="#f87171"/><stop offset="35%" stop-color="#facc15"/><stop offset="68%" stop-color="#4ade80"/><stop offset="100%" stop-color="#60a5fa"/></linearGradient></defs><path d="M12 2.5C12.9 8.2 15.8 11.1 21.5 12C15.8 12.9 12.9 15.8 12 21.5C11.1 15.8 8.2 12.9 2.5 12C8.2 11.1 11.1 8.2 12 2.5Z" fill="url(#gm-g)"/></svg>`;
+
+  const GEMINI_MODELS = [
+    { id: "gemini-neon", name: "Gemini Neon", efforts: ["low", "medium", "high", "xhigh"], defaultEffort: "medium" },
+    { id: "gemini-carbon", name: "Gemini Carbon", efforts: ["low", "medium", "high"], defaultEffort: "medium" },
+    { id: "gemini-helium", name: "Gemini Helium", efforts: ["low", "medium", "high", "xhigh"], defaultEffort: "medium" },
+    { id: "gemini-hydrogen", name: "Gemini Hydrogen", efforts: ["low", "medium", "high", "xhigh"], defaultEffort: "medium" },
+  ];
+
+  function formatEffort(e) {
+    if (!e) return "Medium";
+    if (e.toLowerCase() === "xhigh") return "Extra High";
+    return e.charAt(0).toUpperCase() + e.slice(1).toLowerCase();
+  }
+
+  const LOCK_ICON_SVG = `<svg class="perm-opt-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>`;
+  const SHIELD_ICON_SVG = `<svg class="perm-opt-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l7 3v6c0 4.5-3 7.8-7 9-4-1.2-7-4.5-7-9V6l7-3z"/></svg>`;
+  const SHIELD_ALERT_SVG = `<svg class="perm-opt-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l7 3v6c0 4.5-3 7.8-7 9-4-1.2-7-4.5-7-9V6l7-3z"/><path d="M12 8v4"/><path d="M12 15.5h.01"/></svg>`;
+  const SHIELD_SM_SVG = `<svg class="perm-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l7 3v6c0 4.5-3 7.8-7 9-4-1.2-7-4.5-7-9V6l7-3z"/></svg>`;
+  const LOCK_SM_SVG = `<svg class="perm-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>`;
+  const SHIELD_ALERT_SM_SVG = `<svg class="perm-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l7 3v6c0 4.5-3 7.8-7 9-4-1.2-7-4.5-7-9V6l7-3z"/><path d="M12 8v4"/><path d="M12 15.5h.01"/></svg>`;
+
+  const PERMISSION_MODES = [
+    {
+      mode: "default",
+      label: "Request Review",
+      desc: "Run commands in sandbox; ask before sensitive operations.",
+      icon: LOCK_ICON_SVG,
+      smIcon: LOCK_SM_SVG,
+    },
+    {
+      mode: "auto",
+      label: "Auto",
+      badge: "From settings",
+      desc: "Automatically decide if commands run.",
+      icon: SHIELD_ICON_SVG,
+      smIcon: SHIELD_SM_SVG,
+    },
+    {
+      mode: "accept-edits",
+      label: "Turbo",
+      desc: "Run all commands without restrictions.",
+      icon: SHIELD_ALERT_SVG,
+      smIcon: SHIELD_ALERT_SM_SVG,
+    },
+  ];
+
+  function findPermMeta(mode) {
+    return PERMISSION_MODES.find((p) => p.mode === mode) || PERMISSION_MODES[1];
+  }
+
+  function findModelMeta(rawModel) {
+    const norm = String(rawModel || "").toLowerCase();
+    return GEMINI_MODELS.find((m) => norm.includes(m.id.replace("gemini-", ""))) || GEMINI_MODELS[2];
+  }
+
+  // ---- Minimal SEP-1865 MCP Apps postMessage Bridge ----
+  let nextRpcId = 1;
+  const pendingRpc = new Map();
+  let hostCapabilities = {};
+  let hostContext = {};
+  let connected = false;
+
+  const handlers = {
+    ontoolinput: null,
+    ontoolresult: null,
+    ontoolcancelled: null,
+    onhostcontextchanged: null,
+  };
+
+  function postMessageRaw(payload) {
+    window.parent.postMessage(payload, "*");
+  }
+
+  function rpcRequest(method, params) {
+    const id = nextRpcId++;
+    return new Promise((resolve, reject) => {
+      pendingRpc.set(id, { resolve, reject });
+      postMessageRaw({ jsonrpc: "2.0", id, method, params });
+      setTimeout(() => {
+        if (pendingRpc.has(id)) {
+          pendingRpc.delete(id);
+          reject(new Error(`RPC timeout: ${method}`));
+        }
+      }, 20000);
+    });
+  }
+
+  function rpcNotify(method, params) {
+    postMessageRaw({ jsonrpc: "2.0", method, params });
+  }
+
+  window.addEventListener("message", (event) => {
+    const msg = event.data;
+    if (!msg || typeof msg !== "object" || msg.jsonrpc !== "2.0") return;
+
+    if (msg.id !== undefined && msg.method === undefined) {
+      const entry = pendingRpc.get(msg.id);
+      if (!entry) return;
+      pendingRpc.delete(msg.id);
+      if (msg.error) {
+        entry.reject(new Error(msg.error.message || JSON.stringify(msg.error)));
+      } else {
+        entry.resolve(msg.result);
+      }
+      return;
+    }
+
+    if (msg.method === "ping" && msg.id !== undefined) {
+      postMessageRaw({ jsonrpc: "2.0", id: msg.id, result: {} });
+      return;
+    }
+
+    if (msg.method === "ui/notifications/tool-input") {
+      handlers.ontoolinput?.(msg.params || {});
+    } else if (msg.method === "ui/notifications/tool-result") {
+      handlers.ontoolresult?.(msg.params || {});
+    } else if (msg.method === "ui/notifications/tool-cancelled") {
+      handlers.ontoolcancelled?.(msg.params || {});
+    } else if (msg.method === "ui/notifications/host-context-changed") {
+      applyHostContext(msg.params || {});
+      handlers.onhostcontextchanged?.(msg.params || {});
+    }
+  });
+
+  function applyHostContext(ctx) {
+    if (!ctx || typeof ctx !== "object") return;
+    if (ctx.theme === "light" || ctx.theme === "dark") {
+      document.documentElement.setAttribute("data-theme", ctx.theme);
+      document.documentElement.style.colorScheme = ctx.theme;
+    }
+    const vars = ctx.styles && ctx.styles.variables;
+    if (vars && typeof vars === "object") {
+      for (const [k, v] of Object.entries(vars)) {
+        if (typeof v === "string") {
+          document.documentElement.style.setProperty(k, v);
+        }
+      }
+    }
+    const cssText = ctx.styles && ctx.styles.css && ctx.styles.css.fonts;
+    if (typeof cssText === "string" && cssText.trim() && !document.getElementById("host-fonts")) {
+      const style = document.createElement("style");
+      style.id = "host-fonts";
+      style.textContent = cssText;
+      document.head.appendChild(style);
+    }
+  }
+
+  async function callServerTool(name, args) {
+    const payload = args ? { ...args } : {};
+    if (state.conversationId && !payload.conversation_id) {
+      payload.conversation_id = state.conversationId;
+    }
+    return rpcRequest("tools/call", { name, arguments: payload });
+  }
+
+  async function sendToMain(text) {
+    return rpcRequest("ui/message", {
+      role: "user",
+      content: [{ type: "text", text }],
+    });
+  }
+
+  async function updateModelContext(text, label) {
+    return rpcRequest("ui/update-model-context", {
+      content: [
+        {
+          type: "text",
+          text,
+          _meta: { "com.google.antigravity/ui": { label } },
+        },
+      ],
+    });
+  }
+
+  // ---- App State ----
+  const state = {
+    conversationId: null,
+    workers: [],
+    activeWorkerId: null,
+    eventsByWorker: new Map(),
+    cursorByWorker: new Map(),
+    pendingPermissions: [],
+    pollInFlight: false,
+    pollTimer: null,
+    lastConfigWorkerId: null,
+    lastStreamKey: "",
+    pickerOpen: false,
+    pickerModelId: null,
+    permOpen: false,
+    openGroups: new Set(),
+    openTools: new Set(),
+    mentionOpen: false,
+    mentionQuery: "",
+    mentionStart: -1,
+    mentionIndex: 0,
+    mentionItems: [],
+  };
+
+  function parseTs(ts) {
+    if (!ts) return 0;
+    const ms = Date.parse(ts);
+    return Number.isFinite(ms) ? ms : 0;
+  }
+
+  function formatDuration(ms, compact = false) {
+    const safe = Math.max(0, Math.round(ms));
+    if (compact && safe < 1000) {
+      return `${safe}ms`;
+    }
+    const sec = Math.floor(safe / 1000);
+    if (sec < 1) return compact ? `${safe}ms` : "<1s";
+    if (sec < 60) return `${sec}s`;
+    const mins = Math.floor(sec / 60);
+    const rem = sec % 60;
+    return rem > 0 ? `${mins}m ${rem}s` : `${mins}m`;
+  }
+
+  function updateLiveTimers() {
+    const now = Date.now();
+    const nodes = els.stream.querySelectorAll("[data-live-start]");
+    for (const node of nodes) {
+      const startMs = Number(node.getAttribute("data-live-start"));
+      if (!Number.isFinite(startMs) || startMs <= 0) continue;
+      const prefix = node.getAttribute("data-live-prefix") || "";
+      const compact = node.getAttribute("data-live-compact") === "1";
+      node.textContent = `${prefix}${formatDuration(now - startMs, compact)}`;
+    }
+  }
+
+  const els = {
+    switcher: document.getElementById("switcher"),
+    configBar: document.getElementById("configBar"),
+    modelPopover: document.getElementById("modelPopover"),
+    modelPickerBtn: document.getElementById("modelPickerBtn"),
+    modelPickerLabel: document.getElementById("modelPickerLabel"),
+    permPopover: document.getElementById("permPopover"),
+    permPickerBtn: document.getElementById("permPickerBtn"),
+    permPickerLabel: document.getElementById("permPickerLabel"),
+    closeWorkerBtn: document.getElementById("closeWorkerBtn"),
+    warningsBar: document.getElementById("warningsBar"),
+    stream: document.getElementById("stream"),
+    mentionPopover: document.getElementById("mentionPopover"),
+    promptInput: document.getElementById("promptInput"),
+    steerBtn: document.getElementById("steerBtn"),
+    interruptBtn: document.getElementById("interruptBtn"),
+    footerStatus: document.getElementById("footerStatus"),
+    syncContextBtn: document.getElementById("syncContextBtn"),
+    sendMainBtn: document.getElementById("sendMainBtn"),
+    toast: document.getElementById("toast"),
+  };
+
+  let toastTimer = null;
+  function showToast(text) {
+    els.toast.textContent = text;
+    els.toast.classList.add("show");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => els.toast.classList.remove("show"), 2200);
+  }
+
+  function escapeHtml(s) {
+    return String(s)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  function renderMarkdown(raw) {
+    let text = escapeHtml(raw || "");
+    text = text.replace(/```([a-zA-Z0-9_-]*)\n([\s\S]*?)```/g, (_, _lang, code) => {
+      return `<pre><code>${code}</code></pre>`;
+    });
+    text = text.replace(/`([^`\n]+)`/g, "<code>$1</code>");
+    text = text.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
+    text = text.replace(/\*([^*\n]+)\*/g, "<em>$1</em>");
+    text = text.replace(/^### (.+)$/gm, "<h3>$1</h3>");
+    text = text.replace(/^## (.+)$/gm, "<h2>$1</h2>");
+    text = text.replace(/^# (.+)$/gm, "<h1>$1</h1>");
+    text = text.replace(/^- (.+)$/gm, "<li>$1</li>");
+    text = text.replace(/(<li>.*<\/li>\n?)+/g, (m) => `<ul>${m}</ul>`);
+    const parts = text.split(/\n{2,}/).map((p) => {
+      const t = p.trim();
+      if (!t) return "";
+      if (t.startsWith("<pre>") || t.startsWith("<h") || t.startsWith("<ul>")) return t;
+      return `<p>${t.replace(/\n/g, "<br>")}</p>`;
+    });
+    return parts.join("");
+  }
+
+  function getActiveWorker() {
+    return state.workers.find((w) => w.worker_id === state.activeWorkerId) || null;
+  }
+
+  function getActiveEvents() {
+    if (!state.activeWorkerId) return [];
+    return state.eventsByWorker.get(state.activeWorkerId) || [];
+  }
+
+  function extractConversationId(obj) {
+    if (!obj || typeof obj !== "object") return "";
+    const direct =
+      obj.conversation_id ??
+      obj.conversationId ??
+      obj["com.google.antigravity/conversationId"] ??
+      obj["com.google.antigravity/conversation_id"] ??
+      obj.cascadeId ??
+      obj.cascade_id;
+    if (typeof direct === "string" && direct.trim()) return direct.trim();
+    const nested = obj["com.google.antigravity/conversation"] ?? obj.conversation;
+    if (typeof nested === "string" && nested.trim()) return nested.trim();
+    if (nested && typeof nested === "object") {
+      const id = nested.conversationId ?? nested.conversation_id ?? nested.id;
+      if (typeof id === "string" && id.trim()) return id.trim();
+    }
+    return "";
+  }
+
+  function setConversationScope(nextConvId) {
+    const normalized = typeof nextConvId === "string" ? nextConvId.trim() : "";
+    if (!normalized || normalized === state.conversationId) return false;
+    state.conversationId = normalized;
+    state.workers = [];
+    state.activeWorkerId = null;
+    state.eventsByWorker.clear();
+    state.cursorByWorker.clear();
+    state.pendingPermissions = [];
+    state.lastConfigWorkerId = null;
+    state.lastStreamKey = "";
+    closePicker();
+    closePermPicker();
+    closeMention();
+    return true;
+  }
+
+  function mergePollResult(data, expectedConvId) {
+    if (!data || typeof data !== "object") return;
+    const incomingConv = extractConversationId(data);
+    if (expectedConvId !== undefined && expectedConvId !== state.conversationId) {
+      return;
+    }
+    if (incomingConv && incomingConv !== state.conversationId) {
+      if (expectedConvId !== undefined) {
+        return;
+      }
+      setConversationScope(incomingConv);
+    }
+    if (Array.isArray(data.workers)) {
+      state.workers = data.workers;
+    }
+    if (!state.activeWorkerId || !state.workers.some((w) => w.worker_id === state.activeWorkerId)) {
+      state.activeWorkerId = data.active_worker_id || state.workers[0]?.worker_id || null;
+    }
+    const targetId = data.active_worker_id || state.activeWorkerId;
+    if (targetId && Array.isArray(data.events) && data.events.length > 0) {
+      const existing = state.eventsByWorker.get(targetId) || [];
+      const seenSeq = new Set(existing.map((e) => e.seq));
+      for (const ev of data.events) {
+        if (ev.type === "user_steer_applied" && ev.target_seq) {
+          const marker = existing.find((x) => x.seq === ev.target_seq);
+          if (marker) marker.status = "applied";
+        }
+        if (!seenSeq.has(ev.seq)) {
+          existing.push(ev);
+          seenSeq.add(ev.seq);
+        }
+      }
+      state.eventsByWorker.set(targetId, existing);
+    }
+    if (targetId && typeof data.next_seq === "number") {
+      const prev = state.cursorByWorker.get(targetId) || 0;
+      if (data.next_seq > prev) {
+        state.cursorByWorker.set(targetId, data.next_seq);
+      }
+    }
+    if (Array.isArray(data.pending_permissions)) {
+      state.pendingPermissions = data.pending_permissions;
+    } else if (!state.activeWorkerId) {
+      state.pendingPermissions = [];
+    }
+    render();
+  }
+
+  function renderSwitcher() {
+    els.switcher.innerHTML = "";
+    if (state.workers.length === 0) {
+      const span = document.createElement("span");
+      span.style.color = "var(--text-tertiary)";
+      span.style.fontSize = "12px";
+      span.textContent = "Workers";
+      els.switcher.appendChild(span);
+      return;
+    }
+    for (const w of state.workers) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "pill" + (w.worker_id === state.activeWorkerId ? " active" : "");
+      const badge = [w.model ? w.model.split("/").pop() : "", w.thought_level || ""].filter(Boolean).join("·");
+      btn.innerHTML = `
+        <span class="dot ${escapeHtml(w.status)}"></span>
+        <span>${escapeHtml(w.name || w.worker_id)}</span>
+        ${badge ? `<span class="pill-badge">${escapeHtml(badge)}</span>` : ""}
+      `;
+      btn.onclick = () => {
+        state.activeWorkerId = w.worker_id;
+        state.lastConfigWorkerId = null;
+        render();
+        void pollOnce(true);
+      };
+      els.switcher.appendChild(btn);
+    }
+  }
+
+  function closePicker() {
+    state.pickerOpen = false;
+    state.pickerModelId = null;
+    els.modelPopover.classList.remove("open");
+    els.modelPickerBtn.setAttribute("aria-expanded", "false");
+  }
+
+  function closePermPicker() {
+    state.permOpen = false;
+    els.permPopover.classList.remove("open");
+    els.permPickerBtn.setAttribute("aria-expanded", "false");
+  }
+
+  function renderPermPopover(worker) {
+    if (!state.permOpen || !worker) {
+      els.permPopover.classList.remove("open");
+      els.permPickerBtn.setAttribute("aria-expanded", "false");
+      return;
+    }
+    els.permPopover.classList.add("open");
+    els.permPickerBtn.setAttribute("aria-expanded", "true");
+    const currentMode = worker.mode || "auto";
+    els.permPopover.innerHTML = `<div class="popover-header"><span>Local Permissions</span></div>`;
+    for (const opt of PERMISSION_MODES) {
+      const isSelected = currentMode === opt.mode;
+      const row = document.createElement("button");
+      row.type = "button";
+      row.className = "perm-opt" + (isSelected ? " selected" : "");
+      row.innerHTML = `
+        <span class="perm-opt-left">
+          ${opt.icon}
+          <span class="perm-opt-text">
+            <span class="perm-opt-title">${escapeHtml(opt.label)}${opt.badge ? `<span class="perm-opt-badge">${escapeHtml(opt.badge)}</span>` : ""}</span>
+            <span class="perm-opt-desc">${escapeHtml(opt.desc)}</span>
+          </span>
+        </span>
+        <span class="perm-opt-check">${isSelected ? CHECK_SVG : ""}</span>
+      `;
+      row.onclick = (e) => {
+        e.stopPropagation();
+        closePermPicker();
+        void applyConfig({ mode: opt.mode });
+      };
+      els.permPopover.appendChild(row);
+    }
+  }
+
+  function renderModelPopover(worker) {
+    if (!state.pickerOpen || !worker) {
+      els.modelPopover.classList.remove("open");
+      els.modelPickerBtn.setAttribute("aria-expanded", "false");
+      return;
+    }
+    els.modelPopover.classList.add("open");
+    els.modelPickerBtn.setAttribute("aria-expanded", "true");
+    const activeMeta = findModelMeta(worker.model);
+    const activeEffort = (worker.thought_level || activeMeta.defaultEffort).toLowerCase();
+    const flyoutModel = state.pickerModelId
+      ? GEMINI_MODELS.find((m) => m.id === state.pickerModelId) || activeMeta
+      : null;
+
+    els.modelPopover.innerHTML = `<div class="popover-header"><span>Model</span></div>`;
+
+    const flyout = document.createElement("div");
+    flyout.className = "effort-flyout" + (flyoutModel ? " open" : "");
+    if (flyoutModel) {
+      flyout.innerHTML = `<div class="popover-header"><span>Thinking effort</span></div>`;
+      for (const eff of flyoutModel.efforts) {
+        const isCurrent = flyoutModel.id === activeMeta.id && eff === activeEffort;
+        const effRow = document.createElement("button");
+        effRow.type = "button";
+        effRow.className = "popover-row" + (isCurrent ? " selected" : "");
+        effRow.innerHTML = `
+          <span class="popover-row-left"><span class="popover-row-name">${escapeHtml(formatEffort(eff))}</span></span>
+          <span class="popover-row-right">${isCurrent ? CHECK_SVG : ""}</span>
+        `;
+        effRow.onclick = (e) => {
+          e.stopPropagation();
+          closePicker();
+          void applyConfig({ model: flyoutModel.id, thought_level: eff });
+        };
+        flyout.appendChild(effRow);
+      }
+    }
+
+    for (const m of GEMINI_MODELS) {
+      const isActive = m.id === activeMeta.id;
+      const isFocused = state.pickerModelId === m.id;
+      const shownEffort = isActive ? formatEffort(activeEffort) : formatEffort(m.defaultEffort);
+      const row = document.createElement("button");
+      row.type = "button";
+      row.className = "popover-row" + (isActive || isFocused ? " selected" : "");
+      row.innerHTML = `
+        <span class="popover-row-left">
+          ${SPARKLE_SVG}
+          <span class="popover-row-name">${escapeHtml(m.name)}</span>
+          <span class="popover-row-effort">${escapeHtml(shownEffort)}</span>
+        </span>
+        <span class="popover-row-right">${CHEVRON_SVG}</span>
+      `;
+      row.onmouseenter = () => {
+        if (state.pickerModelId !== m.id) {
+          state.pickerModelId = m.id;
+          renderModelPopover(worker);
+        }
+      };
+      row.onclick = (e) => {
+        e.stopPropagation();
+        state.pickerModelId = m.id;
+        renderModelPopover(worker);
+      };
+      els.modelPopover.appendChild(row);
+    }
+
+    els.modelPopover.appendChild(flyout);
+  }
+
+  // ---- @mention Autocomplete ----
+  function closeMention() {
+    state.mentionOpen = false;
+    state.mentionItems = [];
+    state.mentionStart = -1;
+    state.mentionQuery = "";
+    state.mentionIndex = 0;
+    els.mentionPopover.classList.remove("open");
+  }
+
+  function getMentionCandidates(query) {
+    const q = (query || "").toLowerCase();
+    const candidates = [
+      { name: "main", id: "orchestrator", status: "idle" },
+      ...state.workers
+        .filter((w) => w.worker_id !== state.activeWorkerId)
+        .map((w) => ({
+          name: w.name || w.worker_id,
+          id: w.worker_id,
+          status: w.status || "idle",
+        })),
+    ];
+    if (!q) return candidates;
+    return candidates.filter(
+      (c) => c.name.toLowerCase().includes(q) || c.id.toLowerCase().includes(q),
+    );
+  }
+
+  function insertMention(candidate) {
+    const el = els.promptInput;
+    const value = el.value;
+    const start = state.mentionStart;
+    const cursor = el.selectionStart ?? value.length;
+    if (start < 0) return;
+    const replacement = `@${candidate.name} `;
+    el.value = value.slice(0, start) + replacement + value.slice(cursor);
+    const nextPos = start + replacement.length;
+    el.focus();
+    el.setSelectionRange(nextPos, nextPos);
+    closeMention();
+  }
+
+  function renderMentionPopover() {
+    if (!state.mentionOpen || state.mentionItems.length === 0) {
+      els.mentionPopover.classList.remove("open");
+      return;
+    }
+    els.mentionPopover.innerHTML = "";
+    els.mentionPopover.classList.add("open");
+    state.mentionItems.forEach((c, idx) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "mention-item" + (idx === state.mentionIndex ? " active" : "");
+      btn.innerHTML = `
+        <span class="mention-item-left">
+          <span class="dot ${escapeHtml(c.status)}"></span>
+          <span class="mention-item-name">@${escapeHtml(c.name)}</span>
+        </span>
+        <span class="mention-item-id">${escapeHtml(c.id)}</span>
+      `;
+      btn.onmousedown = (e) => {
+        e.preventDefault();
+        insertMention(c);
+      };
+      els.mentionPopover.appendChild(btn);
+    });
+  }
+
+  function updateMentionFromInput() {
+    const el = els.promptInput;
+    const cursor = el.selectionStart ?? el.value.length;
+    const before = el.value.slice(0, cursor);
+    const match = before.match(/(?:^|\s)@([^\s@]*)$/);
+    if (!match) {
+      closeMention();
+      return;
+    }
+    const query = match[1];
+    const start = cursor - query.length - 1;
+    const items = getMentionCandidates(query);
+    if (items.length === 0) {
+      closeMention();
+      return;
+    }
+    state.mentionOpen = true;
+    state.mentionQuery = query;
+    state.mentionStart = start;
+    state.mentionItems = items;
+    if (state.mentionIndex >= items.length) state.mentionIndex = 0;
+    renderMentionPopover();
+  }
+
+  function renderConfigBar(worker) {
+    if (!worker) {
+      els.configBar.style.display = "none";
+      els.closeWorkerBtn.style.display = "none";
+      els.warningsBar.style.display = "none";
+      closePicker();
+      closePermPicker();
+      return;
+    }
+    els.configBar.style.display = "flex";
+    els.closeWorkerBtn.style.display = "inline-flex";
+    const meta = findModelMeta(worker.model);
+    const effortLabel = formatEffort(worker.thought_level || meta.defaultEffort);
+    els.modelPickerLabel.innerHTML = `${SPARKLE_SVG}<span class="model-name">${escapeHtml(meta.name)}</span> <span class="model-effort">${escapeHtml(effortLabel)}</span>`;
+    els.modelPickerLabel.style.display = "inline-flex";
+    els.modelPickerLabel.style.alignItems = "center";
+    els.modelPickerLabel.style.gap = "6px";
+    const permMeta = findPermMeta(worker.mode || "auto");
+    els.permPickerLabel.innerHTML = `${permMeta.smIcon}<span>${escapeHtml(permMeta.label)}</span>`;
+    els.permPickerLabel.style.display = "inline-flex";
+    els.permPickerLabel.style.alignItems = "center";
+    els.permPickerLabel.style.gap = "5px";
+    state.lastConfigWorkerId = worker.worker_id;
+    renderModelPopover(worker);
+    renderPermPopover(worker);
+    if (worker.warnings && worker.warnings.length > 0) {
+      els.warningsBar.style.display = "block";
+      els.warningsBar.textContent = worker.warnings.slice(-2).join(" · ");
+    } else {
+      els.warningsBar.style.display = "none";
+    }
+  }
+
+  function renderStream(worker) {
+    if (!worker) {
+      if (state.lastStreamKey === "__empty__") return;
+      state.lastStreamKey = "__empty__";
+      els.stream.innerHTML =
+        `<div class="empty">No workers in this conversation yet. Ask the main agent to call <code>spawn_worker</code>, and workers will stream live here.</div>`;
+      return;
+    }
+
+    const events = getActiveEvents();
+    const lastEv = events.length > 0 ? events[events.length - 1] : null;
+    const appliedCount = events.reduce((acc, e) => acc + (e.status === "applied" ? 1 : 0), 0);
+    const permKey = state.pendingPermissions.map((p) => p.request_id).join(",");
+    const isActiveWorker =
+      worker.status === "running" ||
+      worker.status === "steering" ||
+      worker.status === "needs_permission" ||
+      worker.status === "starting";
+    const streamKey = `${worker.worker_id}|${worker.status}|${events.length}|${lastEv ? lastEv.seq : 0}|${appliedCount}|${permKey}`;
+    if (streamKey === state.lastStreamKey) {
+      return;
+    }
+    state.lastStreamKey = streamKey;
+
+    // Build per-tool-call start/end timestamps from event stream
+    const toolTiming = new Map();
+    for (const ev of events) {
+      if ((ev.type === "tool_call" || ev.type === "tool_call_update") && ev.tool_call_id) {
+        const ms = parseTs(ev.ts);
+        const rec = toolTiming.get(ev.tool_call_id) || { startMs: ms, endMs: ms, done: false };
+        if (ms > 0 && (rec.startMs === 0 || ms < rec.startMs)) rec.startMs = ms;
+        if (ms > 0 && ms > rec.endMs) rec.endMs = ms;
+        const st = String(ev.status || "").toLowerCase();
+        if (st === "completed" || st === "failed" || st === "cancelled" || st === "error") {
+          rec.done = true;
+        }
+        toolTiming.set(ev.tool_call_id, rec);
+      }
+    }
+
+    const stickToBottom =
+      els.stream.scrollHeight - els.stream.scrollTop - els.stream.clientHeight < 60;
+    const frag = document.createDocumentFragment();
+    let assistantBuf = "";
+    let thoughtBuf = "";
+    let workGroup = null;
+
+    const flushThought = () => {
+      if (!thoughtBuf) return;
+      if (!workGroup) startWorkGroup(0);
+      const details = document.createElement("details");
+      details.className = "thought";
+      details.innerHTML = `<summary>${CHEVRON_SVG}<span>Thought</span></summary><div class="thought-body">${escapeHtml(thoughtBuf)}</div>`;
+      workGroup.body.appendChild(details);
+      thoughtBuf = "";
+    };
+
+    const startWorkGroup = (seq, ts) => {
+      if (workGroup) return workGroup;
+      const body = document.createElement("div");
+      body.className = "work-group-body";
+      workGroup = {
+        key: `${worker.worker_id}:g:${seq}`,
+        startMs: parseTs(ts),
+        endMs: parseTs(ts),
+        body,
+      };
+      return workGroup;
+    };
+
+    const touchWorkGroup = (ev) => {
+      const grp = startWorkGroup(ev.seq, ev.ts);
+      const ms = parseTs(ev.ts);
+      if (ms > 0 && (grp.startMs === 0 || ms < grp.startMs)) grp.startMs = ms;
+      if (ms > 0 && ms > grp.endMs) grp.endMs = ms;
+    };
+
+    const flushWorkGroup = (isFinalGroup) => {
+      flushThought();
+      if (!workGroup) return;
+      const grp = workGroup;
+      workGroup = null;
+      const details = document.createElement("details");
+      details.className = "work-group";
+      if (state.openGroups.has(grp.key)) details.open = true;
+      details.addEventListener("toggle", () => {
+        if (details.open) state.openGroups.add(grp.key);
+        else state.openGroups.delete(grp.key);
+      });
+
+      const isLive = isFinalGroup && isActiveWorker && grp.startMs > 0;
+      const elapsed = grp.startMs > 0 ? Math.max(0, (isLive ? Date.now() : grp.endMs) - grp.startMs) : 0;
+      const prefix = isLive ? "Working for " : "Worked for ";
+      const timerAttrs = isLive
+        ? ` data-live-start="${grp.startMs}" data-live-prefix="${prefix}"`
+        : "";
+
+      const summary = document.createElement("summary");
+      summary.innerHTML = `<span class="live-timer"${timerAttrs}>${prefix}${formatDuration(elapsed)}</span>${CHEVRON_SVG}`;
+      details.appendChild(summary);
+      details.appendChild(grp.body);
+      frag.appendChild(details);
+    };
+
+    const flushAssistant = () => {
+      if (!assistantBuf) return;
+      flushWorkGroup(false);
+      const div = document.createElement("div");
+      div.className = "msg-assistant md";
+      div.innerHTML = renderMarkdown(assistantBuf);
+      frag.appendChild(div);
+      assistantBuf = "";
+    };
+
+    for (const ev of events) {
+      if (ev.type === "assistant_chunk") {
+        flushThought();
+        flushWorkGroup(false);
+        assistantBuf += ev.text || "";
+        continue;
+      }
+      if (ev.type === "thought_chunk") {
+        flushAssistant();
+        touchWorkGroup(ev);
+        thoughtBuf += ev.text || "";
+        continue;
+      }
+      flushAssistant();
+      flushThought();
+
+      if (ev.type === "user_prompt") {
+        flushWorkGroup(false);
+        const div = document.createElement("div");
+        div.className = "msg-card user";
+        div.textContent = ev.text || "";
+        frag.appendChild(div);
+      } else if (ev.type === "user_steer") {
+        flushWorkGroup(false);
+        const div = document.createElement("div");
+        const applied = ev.status === "applied";
+        div.className = "steer-divider" + (applied ? " applied" : "");
+        div.innerHTML = `<span class="steer-tag">${applied ? "applied" : "pending"}</span><span>${escapeHtml(ev.text || "")}</span>`;
+        frag.appendChild(div);
+      } else if (ev.type === "tool_call" || ev.type === "tool_call_update") {
+        touchWorkGroup(ev);
+        const details = document.createElement("details");
+        details.className = "tool";
+        const toolKey = `${worker.worker_id}:t:${ev.tool_call_id || ev.seq}`;
+        if (state.openTools.has(toolKey)) details.open = true;
+        details.addEventListener("toggle", () => {
+          if (details.open) state.openTools.add(toolKey);
+          else state.openTools.delete(toolKey);
+        });
+
+        const timing = ev.tool_call_id ? toolTiming.get(ev.tool_call_id) : null;
+        const toolLive = Boolean(timing && !timing.done && isActiveWorker && timing.startMs > 0);
+        const toolMs = timing && timing.startMs > 0
+          ? Math.max(0, (toolLive ? Date.now() : timing.endMs) - timing.startMs)
+          : 0;
+        const timerHtml = timing && timing.startMs > 0
+          ? `<span class="tool-timer"${toolLive ? ` data-live-start="${timing.startMs}" data-live-compact="1"` : ""}>${formatDuration(toolMs, true)}</span>`
+          : "";
+
+        const bodyData = ev.raw_output ?? ev.raw_input;
+        const bodyText = bodyData !== undefined ? JSON.stringify(bodyData, null, 2) : "";
+        details.innerHTML = `
+          <summary>
+            <span class="tool-left">${CHEVRON_SVG}<span class="tool-title">${escapeHtml(ev.title || ev.tool_call_id || "tool")}</span></span>
+            <span class="tool-meta">${timerHtml}<span class="tool-status">${escapeHtml(ev.status || "")}</span></span>
+          </summary>
+          ${bodyText ? `<div class="tool-body">${escapeHtml(bodyText)}</div>` : ""}
+        `;
+        workGroup.body.appendChild(details);
+      } else if (ev.type === "diff") {
+        touchWorkGroup(ev);
+        const details = document.createElement("details");
+        details.className = "tool";
+        details.open = true;
+        const delLines = (ev.old_text || "")
+          .split("\n")
+          .filter(Boolean)
+          .map((l) => `<span class="diff-del">- ${escapeHtml(l)}</span>`)
+          .join("");
+        const addLines = (ev.new_text || "")
+          .split("\n")
+          .filter(Boolean)
+          .map((l) => `<span class="diff-add">+ ${escapeHtml(l)}</span>`)
+          .join("");
+        details.innerHTML = `
+          <summary><span class="tool-left">${CHEVRON_SVG}<span class="tool-title">${escapeHtml(ev.path || "diff")}</span></span><span class="tool-status">diff</span></summary>
+          <div class="tool-body">${delLines}${addLines}</div>
+        `;
+        workGroup.body.appendChild(details);
+      } else if (ev.type === "peer_message") {
+        flushWorkGroup(false);
+        const div = document.createElement("div");
+        div.className = "msg-card peer";
+        div.innerHTML = `<div class="msg-role">${escapeHtml(ev.sender || "?")} → ${escapeHtml(ev.recipient || "?")} (${escapeHtml(ev.status || "")})</div><div>${escapeHtml(ev.text || "")}</div>`;
+        frag.appendChild(div);
+      } else if (ev.type === "error") {
+        flushWorkGroup(false);
+        const div = document.createElement("div");
+        div.className = "msg-card error";
+        div.textContent = ev.text || "Error";
+        frag.appendChild(div);
+      } else if (ev.type === "status") {
+        continue;
+      }
+    }
+
+    flushAssistant();
+    flushWorkGroup(true);
+
+    // Render live interactive permission cards at bottom of stream
+    for (const perm of state.pendingPermissions) {
+      const card = document.createElement("div");
+      card.className = "perm-card";
+      const actions = document.createElement("div");
+      actions.className = "perm-actions";
+
+      const allowBtn = document.createElement("button");
+      allowBtn.type = "button";
+      allowBtn.className = "btn btn-allow btn-sm";
+      allowBtn.textContent = "Allow";
+      allowBtn.onclick = () => resolvePermission(worker.worker_id, perm.request_id, "allow");
+      actions.appendChild(allowBtn);
+
+      const denyBtn = document.createElement("button");
+      denyBtn.type = "button";
+      denyBtn.className = "btn btn-danger btn-sm";
+      denyBtn.textContent = "Deny";
+      denyBtn.onclick = () => resolvePermission(worker.worker_id, perm.request_id, "deny");
+      actions.appendChild(denyBtn);
+
+      card.innerHTML = `<div class="perm-title">Permission Required</div><div class="perm-detail">${escapeHtml(perm.title || perm.tool_call_id || "Tool approval")}</div>`;
+      card.appendChild(actions);
+      frag.appendChild(card);
+    }
+
+    els.stream.innerHTML = "";
+    els.stream.appendChild(frag);
+    if (stickToBottom) {
+      els.stream.scrollTop = els.stream.scrollHeight;
+    }
+  }
+
+  function renderComposer(worker) {
+    const hasPending = state.pendingPermissions.length > 0;
+    const disabled = !worker || worker.status === "closed";
+    els.steerBtn.disabled = disabled;
+    els.interruptBtn.disabled = disabled;
+    if (hasPending) {
+      els.steerBtn.textContent = "Deny & Steer";
+      els.steerBtn.className = "btn btn-warn btn-sm";
+      els.promptInput.placeholder = "Permission open — Enter denies & steers…";
+    } else {
+      els.steerBtn.textContent = "Steer";
+      els.steerBtn.className = "btn btn-primary btn-sm";
+      els.promptInput.placeholder = "Steer active worker mid-turn (Enter) or Interrupt & Send (⌘⇧Enter)…";
+    }
+
+    const canMessage = Boolean(hostCapabilities.message);
+    const canContext = Boolean(hostCapabilities.updateModelContext);
+    els.sendMainBtn.style.display = canMessage ? "" : "none";
+    els.syncContextBtn.style.display = canContext ? "" : "none";
+    els.sendMainBtn.disabled = !worker;
+    els.syncContextBtn.disabled = !worker;
+
+    if (worker) {
+      els.footerStatus.innerHTML = `<span class="dot ${escapeHtml(worker.status)}"></span><span>${escapeHtml(worker.status)} · seq ${escapeHtml(worker.last_seq)}</span>`;
+    } else {
+      els.footerStatus.textContent = connected ? "Ready" : "Connecting…";
+    }
+  }
+
+  function render() {
+    const worker = getActiveWorker();
+    renderSwitcher();
+    renderConfigBar(worker);
+    renderStream(worker);
+    renderComposer(worker);
+  }
+
+  async function resolvePermission(workerId, requestId, decision) {
+    try {
+      await callServerTool("resolve_permission", {
+        worker_id: workerId,
+        request_id: requestId,
+        decision,
+      });
+      showToast(`Permission ${decision}`);
+      void pollOnce(true);
+    } catch (err) {
+      showToast(`Failed: ${err.message}`);
+    }
+  }
+
+  async function doSteer() {
+    const worker = getActiveWorker();
+    const prompt = els.promptInput.value.trim();
+    if (!worker || !prompt) return;
+    const denyPending = state.pendingPermissions.length > 0;
+    els.promptInput.value = "";
+    try {
+      const res = await callServerTool("steer_worker", {
+        worker_id: worker.worker_id,
+        prompt,
+        deny_pending_and_steer: denyPending,
+      });
+      if (res && res.isError) {
+        els.promptInput.value = prompt;
+        showToast(res.content?.[0]?.text || "Steer rejected");
+      } else {
+        showToast(denyPending ? "Denied & steered" : "Steer queued");
+      }
+      void pollOnce(true);
+    } catch (err) {
+      els.promptInput.value = prompt;
+      showToast(`Error: ${err.message}`);
+    }
+  }
+
+  async function doInterrupt() {
+    const worker = getActiveWorker();
+    const prompt = els.promptInput.value.trim();
+    if (!worker) return;
+    els.promptInput.value = "";
+    try {
+      await callServerTool("interrupt_worker", {
+        worker_id: worker.worker_id,
+        ...(prompt ? { prompt } : {}),
+      });
+      showToast(prompt ? "Interrupted & sent" : "Interrupted");
+      void pollOnce(true);
+    } catch (err) {
+      if (prompt) els.promptInput.value = prompt;
+      showToast(`Error: ${err.message}`);
+    }
+  }
+
+  async function applyConfig(override) {
+    const worker = getActiveWorker();
+    if (!worker) return;
+    const payload = { worker_id: worker.worker_id, ...(override || {}) };
+    try {
+      const res = await callServerTool("set_worker_config", payload);
+      const warnings = res?.structuredContent?.warnings || [];
+      if (warnings.length > 0) {
+        showToast(warnings[0]);
+      } else {
+        showToast("Config updated");
+      }
+      void pollOnce(true);
+    } catch (err) {
+      showToast(`Config failed: ${err.message}`);
+    }
+  }
+
+  async function closeActiveWorker() {
+    const worker = getActiveWorker();
+    if (!worker) return;
+    try {
+      await callServerTool("close_worker", { worker_id: worker.worker_id });
+      showToast("Worker closed");
+      void pollOnce(true);
+    } catch (err) {
+      showToast(`Close failed: ${err.message}`);
+    }
+  }
+
+  function buildConciseSummary(worker) {
+    const events = getActiveEvents();
+    const lastText = events
+      .filter((e) => e.type === "assistant_chunk")
+      .map((e) => e.text || "")
+      .join("")
+      .trim();
+    const files = Array.from(
+      new Set(events.filter((e) => e.type === "diff" && e.path).map((e) => e.path)),
+    );
+    const snippet = lastText.length > 400 ? `${lastText.slice(-400)}` : lastText;
+    return [
+      `Worker ${worker.name} (${worker.worker_id}) — status: ${worker.status}, model: ${worker.model || "default"}, effort: ${worker.thought_level || "auto"}.`,
+      files.length > 0 ? `Modified files: ${files.join(", ")}.` : "No file diffs recorded.",
+      snippet ? `Latest output: ${snippet}` : "",
+    ]
+      .filter(Boolean)
+      .join("\n");
+  }
+
+  async function handleSyncContext() {
+    const worker = getActiveWorker();
+    if (!worker) return;
+    try {
+      await updateModelContext(buildConciseSummary(worker), `Worker: ${worker.name}`);
+      showToast("Context synced");
+    } catch (err) {
+      showToast(`Sync failed: ${err.message}`);
+    }
+  }
+
+  async function handleSendMain() {
+    const worker = getActiveWorker();
+    if (!worker) return;
+    try {
+      await sendToMain(buildConciseSummary(worker));
+      showToast("Sent to main chat");
+    } catch (err) {
+      showToast(`Send failed: ${err.message}`);
+    }
+  }
+
+  function scheduleNextPoll() {
+    clearTimeout(state.pollTimer);
+    const hasActive = state.workers.some(
+      (w) => w.status === "running" || w.status === "steering" || w.status === "needs_permission" || w.status === "starting",
+    );
+    const delay = hasActive ? 400 : 1500;
+    state.pollTimer = setTimeout(() => void pollOnce(false), delay);
+  }
+
+  async function pollOnce(force) {
+    if (state.pollInFlight && !force) return;
+    if (state.pollInFlight) return;
+    state.pollInFlight = true;
+    const reqConvId = state.conversationId;
+    try {
+      const workerId = state.activeWorkerId || undefined;
+      const sinceSeq = workerId ? state.cursorByWorker.get(workerId) || 0 : 0;
+      const res = await callServerTool("poll_events", {
+        ...(reqConvId ? { conversation_id: reqConvId } : {}),
+        ...(workerId ? { worker_id: workerId } : {}),
+        since_seq: sinceSeq,
+      });
+      if (res && res.structuredContent) {
+        mergePollResult(res.structuredContent, reqConvId);
+      }
+    } catch {
+      // Quiet retry on next interval.
+    } finally {
+      state.pollInFlight = false;
+      scheduleNextPoll();
+    }
+  }
+
+  // ---- Wire UI Events ----
+  els.steerBtn.addEventListener("click", () => void doSteer());
+  els.interruptBtn.addEventListener("click", () => void doInterrupt());
+  els.modelPickerBtn.addEventListener("click", (e) => {
+    e.stopPropagation();
+    closePermPicker();
+    closeMention();
+    state.pickerOpen = !state.pickerOpen;
+    if (state.pickerOpen) {
+      const w = getActiveWorker();
+      state.pickerModelId = w ? findModelMeta(w.model).id : null;
+    } else {
+      state.pickerModelId = null;
+    }
+    renderModelPopover(getActiveWorker());
+  });
+  els.permPickerBtn.addEventListener("click", (e) => {
+    e.stopPropagation();
+    closePicker();
+    closeMention();
+    state.permOpen = !state.permOpen;
+    renderPermPopover(getActiveWorker());
+  });
+  document.addEventListener("click", (e) => {
+    if ((state.pickerOpen || state.permOpen) && !els.configBar.contains(e.target)) {
+      closePicker();
+      closePermPicker();
+    }
+    if (state.mentionOpen && !els.mentionPopover.contains(e.target) && e.target !== els.promptInput) {
+      closeMention();
+    }
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") {
+      if (state.mentionOpen) closeMention();
+      if (state.pickerOpen) closePicker();
+      if (state.permOpen) closePermPicker();
+    }
+  });
+  els.closeWorkerBtn.addEventListener("click", () => void closeActiveWorker());
+  els.syncContextBtn.addEventListener("click", () => void handleSyncContext());
+  els.sendMainBtn.addEventListener("click", () => void handleSendMain());
+
+  els.promptInput.addEventListener("input", () => updateMentionFromInput());
+  els.promptInput.addEventListener("click", () => updateMentionFromInput());
+  els.promptInput.addEventListener("keydown", (e) => {
+    if (state.mentionOpen && state.mentionItems.length > 0) {
+      if (e.key === "ArrowDown") {
+        e.preventDefault();
+        state.mentionIndex = (state.mentionIndex + 1) % state.mentionItems.length;
+        renderMentionPopover();
+        return;
+      }
+      if (e.key === "ArrowUp") {
+        e.preventDefault();
+        state.mentionIndex =
+          (state.mentionIndex - 1 + state.mentionItems.length) % state.mentionItems.length;
+        renderMentionPopover();
+        return;
+      }
+      if (e.key === "Enter" || e.key === "Tab") {
+        e.preventDefault();
+        insertMention(state.mentionItems[state.mentionIndex]);
+        return;
+      }
+      if (e.key === "Escape") {
+        e.preventDefault();
+        closeMention();
+        return;
+      }
+    }
+    if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && e.shiftKey) {
+      e.preventDefault();
+      void doInterrupt();
+    } else if (e.key === "Enter" && !e.shiftKey) {
+      e.preventDefault();
+      void doSteer();
+    }
+  });
+
+  // ---- Register Handlers Before Connect ----
+  handlers.ontoolinput = (params) => {
+    const convId = extractConversationId(params && params.arguments) || extractConversationId(params);
+    if (convId && setConversationScope(convId)) {
+      render();
+      if (connected) void pollOnce(true);
+    }
+  };
+  handlers.ontoolresult = (result) => {
+    if (result && result.structuredContent) {
+      const convId = extractConversationId(result.structuredContent);
+      const switched = convId ? setConversationScope(convId) : false;
+      mergePollResult(result.structuredContent);
+      if (switched && connected) void pollOnce(true);
+    }
+  };
+  handlers.onhostcontextchanged = (ctx) => {
+    const convId = extractConversationId(ctx);
+    if (convId && setConversationScope(convId)) {
+      render();
+      if (connected) void pollOnce(true);
+      return;
+    }
+    render();
+  };
+
+  async function boot() {
+    try {
+      const init = await rpcRequest("ui/initialize", {
+        protocolVersion: "2026-01-26",
+        appInfo: { name: "tether", version: "0.1.0" },
+        appCapabilities: {},
+      });
+      connected = true;
+      hostCapabilities = (init && init.hostCapabilities) || {};
+      hostContext = (init && init.hostContext) || {};
+      applyHostContext(hostContext);
+      const initConvId = extractConversationId(hostContext);
+      if (initConvId) {
+        setConversationScope(initConvId);
+      }
+      rpcNotify("ui/notifications/initialized", {});
+      render();
+      void pollOnce(true);
+    } catch (err) {
+      els.footerStatus.textContent = `Init failed: ${err.message}`;
+    }
+  }
+
+  setInterval(updateLiveTimers, 1000);
+  void boot();
+})();
+</script>
+</body>
+</html>

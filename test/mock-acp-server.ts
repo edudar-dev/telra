@@ -1,0 +1,309 @@
+import readline from "node:readline";
+
+interface ActivePrompt {
+  id: string | number;
+  text: string;
+  timer?: NodeJS.Timeout;
+  trailingTimer?: NodeJS.Timeout;
+  cancelled?: boolean;
+}
+
+interface MockSession {
+  sessionId: string;
+  cwd: string;
+  mcpServers: Array<{
+    name?: string;
+    url?: string;
+    headers?: Array<{ name: string; value: string }>;
+  }>;
+  configOrder: string[];
+  activePrompts: ActivePrompt[];
+  openPermissions: Set<string>;
+}
+
+const sessions = new Map<string, MockSession>();
+let nextSessionNum = 1;
+let nextPermNum = 1;
+
+function send(msg: unknown): void {
+  process.stdout.write(`${JSON.stringify(msg)}\n`);
+}
+
+function emitUpdate(sessionId: string, update: Record<string, unknown>): void {
+  send({
+    jsonrpc: "2.0",
+    method: "session/update",
+    params: { sessionId, update },
+  });
+}
+
+function emitChunk(sessionId: string, text: string): void {
+  emitUpdate(sessionId, {
+    sessionUpdate: "agent_message_chunk",
+    content: { type: "text", text },
+  });
+}
+
+async function callLoopbackPostMessage(
+  session: MockSession,
+  recipient: string,
+  body: string,
+): Promise<void> {
+  const bus = session.mcpServers.find((s) => s.name === "tether_bus");
+  if (!bus?.url) return;
+  const headers: Record<string, string> = { "Content-Type": "application/json" };
+  for (const h of bus.headers ?? []) {
+    headers[h.name] = h.value;
+  }
+  await fetch(bus.url, {
+    method: "POST",
+    headers,
+    body: JSON.stringify({
+      jsonrpc: "2.0",
+      id: 9001,
+      method: "tools/call",
+      params: {
+        name: "post_message",
+        arguments: { recipient, body },
+      },
+    }),
+  });
+}
+
+const rl = readline.createInterface({ input: process.stdin, crlfDelay: Infinity });
+rl.on("line", (line) => {
+  const trimmed = line.trim();
+  if (!trimmed) return;
+  let msg: { id?: string | number; method?: string; params?: Record<string, unknown> };
+  try {
+    msg = JSON.parse(trimmed);
+  } catch {
+    return;
+  }
+
+  // Response to our session/request_permission call
+  if (msg.id !== undefined && msg.method === undefined) {
+    const key = String(msg.id);
+    for (const s of sessions.values()) {
+      if (s.openPermissions.delete(key)) {
+        emitUpdate(s.sessionId, {
+          sessionUpdate: "tool_call_update",
+          toolCallId: `perm-${key}`,
+          title: "Permission resolved",
+          status: "completed",
+        });
+      }
+    }
+    return;
+  }
+
+  const method = msg.method;
+  const params = msg.params ?? {};
+  const id = msg.id;
+
+  if (method === "initialize" && id !== undefined) {
+    send({
+      jsonrpc: "2.0",
+      id,
+      result: {
+        protocolVersion: 1,
+        agentCapabilities: { loadSession: true },
+        agentInfo: { name: "mock-acp", version: "1.0.0" },
+      },
+    });
+    return;
+  }
+
+  if (method === "session/new" && id !== undefined) {
+    const sessionId = `sess-${nextSessionNum++}`;
+    const session: MockSession = {
+      sessionId,
+      cwd: String(params.cwd ?? process.cwd()),
+      mcpServers: Array.isArray(params.mcpServers)
+        ? (params.mcpServers as MockSession["mcpServers"])
+        : [],
+      configOrder: [],
+      activePrompts: [],
+      openPermissions: new Set(),
+    };
+    sessions.set(sessionId, session);
+    send({
+      jsonrpc: "2.0",
+      id,
+      result: { sessionId },
+    });
+    return;
+  }
+
+  if (method === "session/set_config_option" && id !== undefined) {
+    const sessionId = String(params.sessionId ?? "");
+    const configId = String(params.configId ?? "");
+    const value = String(params.value ?? "");
+    const session = sessions.get(sessionId);
+    if (!session) {
+      send({ jsonrpc: "2.0", id, error: { code: -32602, message: "Unknown session" } });
+      return;
+    }
+    if (configId === "thought_level" && value === "unsupported-effort") {
+      send({
+        jsonrpc: "2.0",
+        id,
+        error: { code: -32602, message: `Effort "${value}" not supported for this model` },
+      });
+      return;
+    }
+    session.configOrder.push(`${configId}=${value}`);
+    send({
+      jsonrpc: "2.0",
+      id,
+      result: { ok: true, configOrder: session.configOrder },
+    });
+    return;
+  }
+
+  if (method === "session/cancel") {
+    const sessionId = String(params.sessionId ?? "");
+    const session = sessions.get(sessionId);
+    if (!session) return;
+    const active = session.activePrompts.splice(0, session.activePrompts.length);
+    for (const p of active) {
+      p.cancelled = true;
+      if (p.timer) clearTimeout(p.timer);
+      if (p.trailingTimer) clearTimeout(p.trailingTimer);
+      emitChunk(sessionId, "[cancelled]");
+      send({ jsonrpc: "2.0", id: p.id, result: { stopReason: "cancelled" } });
+    }
+    return;
+  }
+
+  if (method === "session/prompt" && id !== undefined) {
+    const sessionId = String(params.sessionId ?? "");
+    const session = sessions.get(sessionId);
+    if (!session) {
+      send({ jsonrpc: "2.0", id, error: { code: -32602, message: "Unknown session" } });
+      return;
+    }
+
+    // Mimic agy acp returning -32603 when a permission is open!
+    if (session.openPermissions.size > 0) {
+      send({
+        jsonrpc: "2.0",
+        id,
+        error: { code: -32603, message: "Internal error: permission request already open" },
+      });
+      return;
+    }
+
+    const promptArr = Array.isArray(params.prompt) ? (params.prompt as Array<{ text?: string }>) : [];
+    const text = promptArr.map((p) => p.text ?? "").join("");
+
+    // Emit recorded configOrder when asked
+    if (text.includes("[REPORT_CONFIG_ORDER]")) {
+      emitChunk(sessionId, `ORDER:${session.configOrder.join(",")}`);
+      send({ jsonrpc: "2.0", id, result: { stopReason: "end_turn" } });
+      return;
+    }
+
+    // Slow task that supports mid-turn concurrent steering (P1 early end_turn + trailing chunks)
+    if (text.includes("[SLOW_STEER_P1]")) {
+      const p1: ActivePrompt = { id, text };
+      session.activePrompts.push(p1);
+      emitChunk(sessionId, "P1-start ");
+      p1.timer = setTimeout(() => {
+        if (p1.cancelled) return;
+        const idx = session.activePrompts.indexOf(p1);
+        if (idx >= 0) session.activePrompts.splice(idx, 1);
+        emitChunk(sessionId, "P1-done");
+        send({ jsonrpc: "2.0", id: p1.id, result: { stopReason: "end_turn" } });
+      }, 600);
+      return;
+    }
+
+    // Concurrent P2: immediately resolve active P1 with end_turn while still sending a trailing P1 chunk!
+    if (text.includes("[STEER_P2]")) {
+      const prevPrompts = session.activePrompts.splice(0, session.activePrompts.length);
+      for (const p1 of prevPrompts) {
+        if (p1.timer) clearTimeout(p1.timer);
+        send({ jsonrpc: "2.0", id: p1.id, result: { stopReason: "end_turn" } });
+        p1.trailingTimer = setTimeout(() => {
+          emitChunk(sessionId, "P1-trailing ");
+        }, 40);
+      }
+
+      const p2: ActivePrompt = { id, text };
+      session.activePrompts.push(p2);
+      p2.timer = setTimeout(() => {
+        if (p2.cancelled) return;
+        const idx = session.activePrompts.indexOf(p2);
+        if (idx >= 0) session.activePrompts.splice(idx, 1);
+        emitChunk(sessionId, "P2-applied-done");
+        send({ jsonrpc: "2.0", id: p2.id, result: { stopReason: "end_turn" } });
+      }, 250);
+      return;
+    }
+
+    // Open a permission request and wait for decision
+    if (text.includes("[ASK_PERMISSION]")) {
+      const permId = `req-${nextPermNum++}`;
+      session.openPermissions.add(permId);
+      const p: ActivePrompt = { id, text };
+      session.activePrompts.push(p);
+      send({
+        jsonrpc: "2.0",
+        id: permId,
+        method: "session/request_permission",
+        params: {
+          sessionId,
+          toolCall: { toolCallId: `tc-${permId}`, title: "Run shell command" },
+          options: [
+            { optionId: "allow_once", name: "Allow", kind: "allow_once" },
+            { optionId: "reject_once", name: "Deny", kind: "reject_once" },
+          ],
+        },
+      });
+      p.timer = setTimeout(() => {
+        if (p.cancelled) return;
+        const idx = session.activePrompts.indexOf(p);
+        if (idx >= 0) session.activePrompts.splice(idx, 1);
+        emitChunk(sessionId, "after-perm");
+        send({ jsonrpc: "2.0", id: p.id, result: { stopReason: "end_turn" } });
+      }, 900);
+      return;
+    }
+
+    // Post message to main via loopback HTTP MCP server
+    if (text.includes("[POST_MAIN]")) {
+      const p: ActivePrompt = { id, text };
+      session.activePrompts.push(p);
+      emitChunk(sessionId, "posting to main...");
+      void callLoopbackPostMessage(session, "main", "hello from worker").catch(() => {});
+      p.timer = setTimeout(() => {
+        if (p.cancelled) return;
+        const idx = session.activePrompts.indexOf(p);
+        if (idx >= 0) session.activePrompts.splice(idx, 1);
+        emitChunk(sessionId, "done");
+        send({ jsonrpc: "2.0", id: p.id, result: { stopReason: "end_turn" } });
+      }, 1500);
+      return;
+    }
+
+    // Slow cancelable task
+    if (text.includes("[SLOW_TASK]")) {
+      const p: ActivePrompt = { id, text };
+      session.activePrompts.push(p);
+      emitChunk(sessionId, "working...");
+      p.timer = setTimeout(() => {
+        if (p.cancelled) return;
+        const idx = session.activePrompts.indexOf(p);
+        if (idx >= 0) session.activePrompts.splice(idx, 1);
+        emitChunk(sessionId, "slow-done");
+        send({ jsonrpc: "2.0", id: p.id, result: { stopReason: "end_turn" } });
+      }, 5000);
+      return;
+    }
+
+    // Default fast reply
+    emitChunk(sessionId, `echo:${text}`);
+    send({ jsonrpc: "2.0", id, result: { stopReason: "end_turn" } });
+  }
+});

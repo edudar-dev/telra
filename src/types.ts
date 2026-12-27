@@ -1,0 +1,201 @@
+export const UI_RESOURCE_URI = "ui://tether/sidebar.html";
+export const UI_MIME_TYPE = "text/html;profile=mcp-app";
+export const AUX_PANE_TITLE = "Workers";
+export const AUX_PANE_TAB_KEY = "resourceUri";
+
+export const CONFIG_OPTION_ORDER = ["model", "thought_level", "mode"] as const;
+export type ConfigOptionKey = (typeof CONFIG_OPTION_ORDER)[number];
+
+export const VALID_MODES = ["default", "accept-edits", "auto", "plan"] as const;
+export type WorkerMode = (typeof VALID_MODES)[number];
+
+export type WorkerStatus =
+  | "starting"
+  | "running"
+  | "steering"
+  | "needs_permission"
+  | "idle"
+  | "error"
+  | "closed";
+
+export type WorkerEventType =
+  | "status"
+  | "assistant_chunk"
+  | "thought_chunk"
+  | "tool_call"
+  | "tool_call_update"
+  | "diff"
+  | "user_prompt"
+  | "user_steer"
+  | "user_steer_applied"
+  | "permission_request"
+  | "permission_resolved"
+  | "config_updated"
+  | "warning"
+  | "error"
+  | "peer_message";
+
+export interface WorkerEvent {
+  seq: number;
+  ts: string;
+  type: WorkerEventType;
+  text?: string;
+  status?: string;
+  prompt_id?: string;
+  target_seq?: number;
+  tool_call_id?: string;
+  title?: string;
+  kind?: string;
+  path?: string;
+  old_text?: string;
+  new_text?: string;
+  raw_input?: unknown;
+  raw_output?: unknown;
+  request_id?: string | number;
+  options?: PermissionOption[];
+  decision?: string;
+  config_key?: string;
+  config_value?: string;
+  sender?: string;
+  recipient?: string;
+  worker_status?: WorkerStatus;
+}
+
+export interface PermissionOption {
+  optionId: string;
+  name?: string;
+  kind?: string;
+}
+
+export interface PendingPermissionSummary {
+  request_id: string | number;
+  tool_call_id?: string;
+  title?: string;
+  options: PermissionOption[];
+  ts: string;
+}
+
+export interface WorkerSummary {
+  worker_id: string;
+  conversation_id: string;
+  name: string;
+  cwd: string;
+  session_id: string;
+  model: string;
+  thought_level: string;
+  mode: string;
+  status: WorkerStatus;
+  in_flight_prompts: number;
+  pending_permissions: number;
+  last_seq: number;
+  unread_main_messages: number;
+  warnings: string[];
+  error?: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface WorkerConfigInput {
+  model?: string;
+  thought_level?: string;
+  mode?: string;
+}
+
+export interface SpawnWorkerInput extends WorkerConfigInput {
+  conversation_id?: string;
+  name?: string;
+  prompt: string;
+  cwd?: string;
+}
+
+export interface MainInboxMessage {
+  id: string;
+  conversation_id: string;
+  sender: string;
+  body: string;
+  ts: string;
+}
+
+export interface PollEventsResult {
+  conversation_id: string | null;
+  workers: WorkerSummary[];
+  active_worker_id: string | null;
+  events: WorkerEvent[];
+  pending_permissions: PendingPermissionSummary[];
+  next_seq: number;
+  main_messages: MainInboxMessage[];
+}
+
+export interface WorkerResultPayload {
+  worker_id: string;
+  conversation_id: string;
+  name: string;
+  status: WorkerStatus;
+  model: string;
+  thought_level: string;
+  mode: string;
+  final_message: string;
+  modified_files: string[];
+  tool_summary: { tool_call_id: string; title: string; status: string }[];
+  warnings: string[];
+  error?: string;
+  last_seq: number;
+  main_messages: MainInboxMessage[];
+}
+
+export interface RuntimeInfo {
+  transport: "unix" | "tcp";
+  socketPath?: string;
+  host?: string;
+  port?: number;
+  token: string;
+  pid: number;
+  startedAt: string;
+  processPerSession: boolean;
+}
+
+export class WorkerError extends Error {
+  code: string;
+  details?: Record<string, unknown>;
+  statusCode: number;
+
+  constructor(
+    code: string,
+    message: string,
+    details?: Record<string, unknown>,
+    statusCode = 409,
+  ) {
+    super(message);
+    this.name = "WorkerError";
+    this.code = code;
+    this.details = details;
+    this.statusCode = statusCode;
+  }
+
+  toJSON(): { error: { code: string; message: string; details?: Record<string, unknown> } } {
+    return {
+      error: {
+        code: this.code,
+        message: this.message,
+        ...(this.details ? { details: this.details } : {}),
+      },
+    };
+  }
+}
+
+export function normalizeConversationId(value: unknown): string {
+  return typeof value === "string" ? value.trim() : "";
+}
+
+export function extractOrderedConfigEntries(
+  input: WorkerConfigInput,
+): Array<[ConfigOptionKey, string]> {
+  const ordered: Array<[ConfigOptionKey, string]> = [];
+  for (const key of CONFIG_OPTION_ORDER) {
+    const val = input[key];
+    if (typeof val === "string" && val.trim().length > 0) {
+      ordered.push([key, val.trim()]);
+    }
+  }
+  return ordered;
+}
