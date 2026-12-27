@@ -83,7 +83,13 @@ async function main(): Promise<void> {
     }
     try {
       const res = await daemonHttpRequest(info, "POST", "/shutdown", {}, 3_000);
-      process.stdout.write(`${JSON.stringify({ ok: true, stopped: res.status === 200 })}\n`);
+      if (res.status !== 200) {
+        process.stderr.write(
+          `${JSON.stringify({ ok: false, stopped: false, error: `HTTP ${res.status}` })}\n`,
+        );
+        process.exit(1);
+      }
+      process.stdout.write(`${JSON.stringify({ ok: true, stopped: true })}\n`);
     } catch (err) {
       process.stderr.write(
         `${JSON.stringify({ ok: false, stopped: false, error: err instanceof Error ? err.message : String(err) })}\n`,

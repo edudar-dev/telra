@@ -1547,10 +1547,12 @@
       return;
     }
     if (incomingConv && incomingConv !== state.conversationId) {
+      setConversationScope(incomingConv);
       if (expectedConvId !== undefined) {
+        state.pendingRepoll = true;
+        render();
         return;
       }
-      setConversationScope(incomingConv);
     }
     if (Array.isArray(data.workers)) {
       state.workers = data.workers;

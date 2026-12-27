@@ -819,7 +819,8 @@ export class WorkerManager extends EventEmitter {
       };
     }
     this.activeWorkerByConversation.set(scope, chosenId);
-    const events = worker.events.filter((e) => e.seq > sinceSeq);
+    const effectiveSinceSeq = workerId && chosenId === workerId ? sinceSeq : 0;
+    const events = worker.events.filter((e) => e.seq > effectiveSinceSeq);
     const pendingPermissions: PendingPermissionSummary[] = Array.from(
       worker.pendingPermissions.values(),
     ).map((p) => ({

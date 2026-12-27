@@ -6,7 +6,12 @@ import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import { startDaemon } from "../src/daemon.ts";
 import { buildHookOutput } from "../src/hook.ts";
-import { ensureDaemonRunning, readRuntimeInfo, writeRuntimeInfo } from "../src/runtime.ts";
+import {
+  daemonHttpRequest,
+  ensureDaemonRunning,
+  readRuntimeInfo,
+  writeRuntimeInfo,
+} from "../src/runtime.ts";
 import { WorkerError } from "../src/types.ts";
 import { WorkerManager } from "../src/worker-manager.ts";
 
@@ -234,11 +239,13 @@ describe("tether state machine", () => {
       assert.equal(pollA.active_worker_id, wA1.worker_id);
       assert.equal(pollA.workers.length, 2);
 
-      // Polling conv-b while passing a conv-a worker_id must NOT expose conv-a's worker
-      const pollB = manager.pollEvents(wA1.worker_id, 0, "conv-b");
+      // Polling conv-b while passing a conv-a worker_id and non-zero sinceSeq must NOT expose
+      // conv-a's worker and must return conv-b's fallback worker events from seq 0
+      const pollB = manager.pollEvents(wA1.worker_id, 999, "conv-b");
       assert.equal(pollB.conversation_id, "conv-b");
       assert.equal(pollB.active_worker_id, wB1.worker_id);
       assert.equal(pollB.workers.length, 1);
+      assert.ok(pollB.events.length > 0);
 
       // Polling conv-c (new conversation with no workers) returns empty
       const pollC = manager.pollEvents(undefined, 0, "conv-c");
@@ -433,6 +440,91 @@ describe("daemon + worker-ctl wait", () => {
       assert.equal(waitB.code, 0, `worker-ctl wait conv-b failed: ${waitB.stderr}`);
       const waitBJson = JSON.parse(waitB.stdout);
       assert.equal(waitBJson.worker.worker_id, wConvB.worker_id);
+
+      // 4) Daemon HTTP GET /result preserves explicit empty conversation_id= and rejects scoped worker
+      const emptyResultRes = await daemonHttpRequest<{ error?: { code?: string } }>(
+        daemon.info,
+        "GET",
+        `/result?worker_id=${encodeURIComponent(wConvA.worker_id)}&conversation_id=`,
+      );
+      assert.equal(emptyResultRes.status, 404);
+      assert.equal(emptyResultRes.data.error?.code, "WORKER_NOT_FOUND");
+
+      const matchingResultRes = await daemonHttpRequest<{
+        worker_id?: string;
+        conversation_id?: string;
+      }>(
+        daemon.info,
+        "GET",
+        `/result?worker_id=${encodeURIComponent(wConvA.worker_id)}&conversation_id=conv-ctl-a`,
+      );
+      assert.equal(matchingResultRes.status, 200);
+      assert.equal(matchingResultRes.data.worker_id, wConvA.worker_id);
+      assert.equal(matchingResultRes.data.conversation_id, "conv-ctl-a");
+
+      // 5) MCP server prioritizes host _meta over caller args and forwards empty conversation_id
+      const mcpResponses = await runMcpSession(
+        [
+          {
+            jsonrpc: "2.0",
+            id: 1,
+            method: "initialize",
+            params: { protocolVersion: "2024-11-05" },
+          },
+          {
+            jsonrpc: "2.0",
+            id: 2,
+            method: "tools/call",
+            params: {
+              name: "list_workers",
+              arguments: { conversation_id: "conv-ctl-b" },
+              _meta: { conversationId: "conv-ctl-a" },
+            },
+          },
+          {
+            jsonrpc: "2.0",
+            id: 3,
+            method: "tools/call",
+            params: {
+              name: "get_worker_result",
+              arguments: { worker_id: wConvA.worker_id },
+            },
+          },
+          {
+            jsonrpc: "2.0",
+            id: 4,
+            method: "tools/call",
+            params: {
+              name: "close_worker",
+              arguments: { worker_id: wConvA.worker_id },
+            },
+          },
+        ],
+        { TETHER_RUNTIME_DIR: runtimeDir },
+      );
+
+      const metaListRes = mcpResponses.find((r) => r.id === 2)?.result as
+        | {
+            structuredContent?: { conversation_id?: string; workers: Array<{ worker_id: string }> };
+          }
+        | undefined;
+      assert.equal(metaListRes?.structuredContent?.conversation_id, "conv-ctl-a");
+      assert.deepEqual(
+        metaListRes?.structuredContent?.workers.map((w) => w.worker_id),
+        [wConvA.worker_id],
+      );
+
+      const unscopedResult = mcpResponses.find((r) => r.id === 3)?.result as
+        | { isError?: boolean; structuredContent?: { error?: { code?: string } } }
+        | undefined;
+      assert.equal(unscopedResult?.isError, true);
+      assert.equal(unscopedResult?.structuredContent?.error?.code, "WORKER_NOT_FOUND");
+
+      const unscopedClose = mcpResponses.find((r) => r.id === 4)?.result as
+        | { isError?: boolean; structuredContent?: { error?: { code?: string } } }
+        | undefined;
+      assert.equal(unscopedClose?.isError, true);
+      assert.equal(unscopedClose?.structuredContent?.error?.code, "WORKER_NOT_FOUND");
     } finally {
       await daemon.close();
       fs.rmSync(runtimeDir, { recursive: true, force: true });
@@ -540,6 +632,14 @@ describe("MCP server metadata & visibility split", () => {
 
       const after = readRuntimeInfo(runtimeDir);
       assert.deepEqual(after, sentinel);
+
+      // worker-ctl stop-daemon must exit non-zero with error JSON when daemon socket is unreachable
+      const stopRes = await runCtl(runtimeDir, ["stop-daemon"]);
+      assert.notEqual(stopRes.code, 0);
+      const stopErr = JSON.parse(stopRes.stderr);
+      assert.equal(stopErr.ok, false);
+      assert.equal(stopErr.stopped, false);
+      assert.ok(typeof stopErr.error === "string" && stopErr.error.length > 0);
     } finally {
       fs.rmSync(runtimeDir, { recursive: true, force: true });
     }
@@ -565,11 +665,16 @@ function runCtl(
   });
 }
 
-function runMcpSession(requests: unknown[]): Promise<Array<{ id?: number; result?: unknown }>> {
+function runMcpSession(
+  requests: unknown[],
+  extraEnv?: Record<string, string>,
+): Promise<Array<{ id?: number; result?: unknown }>> {
   return new Promise((resolve, reject) => {
-    const child = spawn(MCP_BIN, [], {
-      env: { ...process.env },
-    });
+    const env = { ...process.env, ...extraEnv };
+    if (!extraEnv || !("ANTIGRAVITY_CONVERSATION_ID" in extraEnv)) {
+      delete env.ANTIGRAVITY_CONVERSATION_ID;
+    }
+    const child = spawn(MCP_BIN, [], { env });
     const out: Array<{ id?: number; result?: unknown }> = [];
     let buf = "";
     child.stdout.on("data", (chunk) => {
