@@ -279,6 +279,75 @@ describe("tether state machine", () => {
       await manager.shutdown();
     }
   });
+
+  it("surfaces available_conversations on unscoped polls while keeping scoped polls isolated and excluding closed workers", async () => {
+    const manager = createManager();
+    try {
+      const wA1 = await manager.spawnWorker({
+        conversation_id: "conv-alpha",
+        name: "auditor",
+        prompt: "task-a1",
+      });
+      const wA2 = await manager.spawnWorker({
+        conversation_id: "conv-alpha",
+        name: "tester",
+        prompt: "task-a2",
+      });
+      const wB1 = await manager.spawnWorker({
+        conversation_id: "conv-beta",
+        name: "perm-worker",
+        prompt: "[ASK_PERMISSION]",
+      });
+
+      await Promise.all([
+        waitForStatus(manager, wA1.worker_id, "idle"),
+        waitForStatus(manager, wA2.worker_id, "idle"),
+        waitForStatus(manager, wB1.worker_id, "needs_permission"),
+      ]);
+
+      // Unscoped poll keeps workers/events empty but includes available_conversations
+      const unscoped = manager.pollEvents(undefined, 0, "");
+      assert.equal(unscoped.conversation_id, null);
+      assert.deepEqual(unscoped.workers, []);
+      assert.equal(unscoped.active_worker_id, null);
+      assert.ok(Array.isArray(unscoped.available_conversations));
+      assert.equal(unscoped.available_conversations.length, 2);
+
+      const byConv = new Map(unscoped.available_conversations.map((c) => [c.conversation_id, c]));
+      const alpha = byConv.get("conv-alpha");
+      const beta = byConv.get("conv-beta");
+      assert.ok(alpha);
+      assert.equal(alpha.worker_count, 2);
+      assert.equal(alpha.active_count, 0);
+      assert.equal(alpha.pending_permissions, 0);
+      assert.deepEqual([...alpha.worker_names].sort(), ["auditor", "tester"]);
+
+      assert.ok(beta);
+      assert.equal(beta.worker_count, 1);
+      assert.equal(beta.active_count, 1);
+      assert.equal(beta.pending_permissions, 1);
+      assert.deepEqual(beta.worker_names, ["perm-worker"]);
+
+      // Scoped polls (both populated and empty) never expose available_conversations
+      assert.equal(
+        manager.pollEvents(undefined, 0, "conv-alpha").available_conversations,
+        undefined,
+      );
+      assert.equal(
+        manager.pollEvents(undefined, 0, "conv-empty").available_conversations,
+        undefined,
+      );
+
+      // Closing all workers in conv-beta removes it from available_conversations
+      await manager.closeWorker(wB1.worker_id, "conv-beta");
+      await delay(20);
+      const afterClose = manager.pollEvents(undefined, 0, "");
+      assert.equal(afterClose.available_conversations?.length, 1);
+      assert.equal(afterClose.available_conversations?.[0]?.conversation_id, "conv-alpha");
+    } finally {
+      await manager.shutdown();
+    }
+  });
 });
 
 describe("PreToolUse conversation_id hook", () => {

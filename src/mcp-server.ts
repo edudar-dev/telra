@@ -300,6 +300,9 @@ async function handleToolCall(
         conversation_id: res.data.conversation_id,
         workers: toCompactList(res.data.workers),
         active_worker_id: res.data.active_worker_id,
+        ...(res.data.available_conversations
+          ? { available_conversations: res.data.available_conversations }
+          : {}),
       };
       return {
         content: [{ type: "text", text: JSON.stringify(compact) }],
@@ -322,6 +325,9 @@ async function handleToolCall(
               text: JSON.stringify({
                 conversation_id: res.data.conversation_id,
                 workers: toCompactList(res.data.workers),
+                ...(res.data.available_conversations
+                  ? { available_conversations: res.data.available_conversations }
+                  : {}),
               }),
             },
           ],
