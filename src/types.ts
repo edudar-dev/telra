@@ -10,13 +10,7 @@ export const VALID_MODES = ["default", "accept-edits", "auto", "plan"] as const;
 export type WorkerMode = (typeof VALID_MODES)[number];
 
 export type WorkerStatus =
-  | "starting"
-  | "running"
-  | "steering"
-  | "needs_permission"
-  | "idle"
-  | "error"
-  | "closed";
+  "starting" | "running" | "steering" | "needs_permission" | "idle" | "error" | "closed";
 
 export type WorkerEventType =
   | "status"
@@ -159,12 +153,7 @@ export class WorkerError extends Error {
   details?: Record<string, unknown>;
   statusCode: number;
 
-  constructor(
-    code: string,
-    message: string,
-    details?: Record<string, unknown>,
-    statusCode = 409,
-  ) {
+  constructor(code: string, message: string, details?: Record<string, unknown>, statusCode = 409) {
     super(message);
     this.name = "WorkerError";
     this.code = code;

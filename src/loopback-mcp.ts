@@ -5,11 +5,13 @@ export type PostMessageHandler = (
   senderWorkerId: string,
   recipient: string,
   body: string,
-) => Promise<{ ok: boolean; delivered: string; message_id: string }> | {
-  ok: boolean;
-  delivered: string;
-  message_id: string;
-};
+) =>
+  | Promise<{ ok: boolean; delivered: string; message_id: string }>
+  | {
+      ok: boolean;
+      delivered: string;
+      message_id: string;
+    };
 
 export class LoopbackMcpServer {
   private server: http.Server | null = null;
@@ -72,7 +74,13 @@ export class LoopbackMcpServer {
         msg = JSON.parse(rawBody);
       } catch {
         res.writeHead(400, { "Content-Type": "application/json" });
-        res.end(JSON.stringify({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "Parse error" } }));
+        res.end(
+          JSON.stringify({
+            jsonrpc: "2.0",
+            id: null,
+            error: { code: -32700, message: "Parse error" },
+          }),
+        );
         return;
       }
 

@@ -1,0 +1,97 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    name: Typecheck, lint, format & static checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install devDependencies
+        run: npm ci
+
+      - name: Format check
+        run: npm run format:check
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Validate manifests, zero-dep runtime & sidebar script
+        run: |
+          node -e '
+            const fs = require("node:fs");
+            for (const file of [
+              "package.json",
+              "plugin.json",
+              "hooks.json",
+              "mcp_config.json",
+              "tsconfig.json",
+              "biome.json",
+            ]) {
+              JSON.parse(fs.readFileSync(file, "utf8"));
+            }
+            const pkg = JSON.parse(fs.readFileSync("package.json", "utf8"));
+            if (pkg.dependencies && Object.keys(pkg.dependencies).length > 0) {
+              throw new Error("Expected zero runtime dependencies in package.json");
+            }
+            const html = fs.readFileSync("ui/sidebar.html", "utf8");
+            const scripts = [...html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)];
+            if (scripts.length === 0) {
+              throw new Error("No <script> block found in ui/sidebar.html");
+            }
+            for (const [, code] of scripts) {
+              new Function(code);
+            }
+          '
+
+      - name: Validate bin scripts
+        run: |
+          for f in bin/*; do
+            test -x "$f" || { echo "Not executable: $f" >&2; exit 1; }
+            bash -n "$f"
+          done
+          shellcheck bin/*
+
+  test:
+    name: Test (Node ${{ matrix.node }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [22, 24]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ matrix.node }}
+
+      - name: Run test suite (zero-dependency runtime)
+        run: npm test

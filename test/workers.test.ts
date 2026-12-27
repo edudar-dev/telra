@@ -79,7 +79,7 @@ describe("tether state machine", () => {
         model: "claude-sonnet",
       });
       assert.equal(updated.warnings.length, 1);
-      assert.match(updated.warnings[0], /Unsupported thought_level/);
+      assert.match(updated.warnings[0] ?? "", /Unsupported thought_level/);
       assert.equal(updated.worker.model, "claude-sonnet");
       assert.equal(updated.worker.mode, "plan");
     } finally {
@@ -110,7 +110,8 @@ describe("tether state machine", () => {
       // Wait ~90ms: P1 already resolved early with end_turn, trailing P1 chunk arrived,
       // worker MUST NOT be idle yet because P2 is still running!
       await delay(90);
-      const mid = manager.listWorkers().find((w) => w.worker_id === spawned.worker_id)!;
+      const mid = manager.listWorkers().find((w) => w.worker_id === spawned.worker_id);
+      assert.ok(mid, "expected spawned worker in listWorkers");
       assert.equal(mid.in_flight_prompts, 1);
       assert.equal(mid.status, "running");
 
@@ -119,7 +120,9 @@ describe("tether state machine", () => {
       const steerEvMid = pollMid.events.find((e) => e.seq === steerAck.seq);
       assert.equal(steerEvMid?.status, "applied");
       assert.ok(
-        pollMid.events.some((e) => e.type === "user_steer_applied" && e.target_seq === steerAck.seq),
+        pollMid.events.some(
+          (e) => e.type === "user_steer_applied" && e.target_seq === steerAck.seq,
+        ),
       );
 
       // Now wait for P2 to finish
@@ -217,10 +220,7 @@ describe("tether state machine", () => {
       const listC = manager.listWorkers("conv-c");
       const listUnscopedStrict = manager.listWorkers("", { strict: true });
 
-      assert.deepEqual(
-        listA.map((w) => w.worker_id).sort(),
-        [wA1.worker_id, wA2.worker_id].sort(),
-      );
+      assert.deepEqual(listA.map((w) => w.worker_id).sort(), [wA1.worker_id, wA2.worker_id].sort());
       assert.deepEqual(
         listB.map((w) => w.worker_id),
         [wB1.worker_id],
@@ -365,7 +365,14 @@ describe("daemon + worker-ctl wait", () => {
     try {
       // 1) Exit on idle
       const w1 = await daemon.manager.spawnWorker({ name: "w1", prompt: "quick-job" });
-      const waitIdleOut = await runCtl(runtimeDir, ["wait", "--any", "--ids", w1.worker_id, "--timeout", "5"]);
+      const waitIdleOut = await runCtl(runtimeDir, [
+        "wait",
+        "--any",
+        "--ids",
+        w1.worker_id,
+        "--timeout",
+        "5",
+      ]);
       assert.equal(waitIdleOut.code, 0, `worker-ctl failed: ${waitIdleOut.stderr}`);
       const waitIdleJson = JSON.parse(waitIdleOut.stdout);
       assert.equal(waitIdleJson.reason, "worker_idle");
@@ -373,7 +380,14 @@ describe("daemon + worker-ctl wait", () => {
 
       // 2) Exit on post_message("main", ...) BEFORE worker reaches idle
       const w2 = await daemon.manager.spawnWorker({ name: "w2", prompt: "[POST_MAIN]" });
-      const waitMsgOut = await runCtl(runtimeDir, ["wait", "--any", "--ids", w2.worker_id, "--timeout", "5"]);
+      const waitMsgOut = await runCtl(runtimeDir, [
+        "wait",
+        "--any",
+        "--ids",
+        w2.worker_id,
+        "--timeout",
+        "5",
+      ]);
       assert.equal(waitMsgOut.code, 0, `worker-ctl failed: ${waitMsgOut.stderr}`);
       const waitMsgJson = JSON.parse(waitMsgOut.stdout);
       assert.equal(waitMsgJson.reason, "main_message");
@@ -401,11 +415,9 @@ describe("daemon + worker-ctl wait", () => {
         [wConvA.worker_id],
       );
 
-      const waitB = await runCtl(
-        runtimeDir,
-        ["wait", "--any", "--timeout", "5"],
-        { ANTIGRAVITY_CONVERSATION_ID: "conv-ctl-b" },
-      );
+      const waitB = await runCtl(runtimeDir, ["wait", "--any", "--timeout", "5"], {
+        ANTIGRAVITY_CONVERSATION_ID: "conv-ctl-b",
+      });
       assert.equal(waitB.code, 0, `worker-ctl wait conv-b failed: ${waitB.stderr}`);
       const waitBJson = JSON.parse(waitB.stdout);
       assert.equal(waitBJson.worker.worker_id, wConvB.worker_id);
@@ -421,36 +433,79 @@ describe("MCP server metadata & visibility split", () => {
     const responses = await runMcpSession([
       { jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2024-11-05" } },
       { jsonrpc: "2.0", id: 2, method: "tools/list", params: {} },
-      { jsonrpc: "2.0", id: 3, method: "resources/read", params: { uri: "ui://tether/sidebar.html" } },
+      {
+        jsonrpc: "2.0",
+        id: 3,
+        method: "resources/read",
+        params: { uri: "ui://tether/sidebar.html" },
+      },
     ]);
 
-    const toolsList = responses.find((r) => r.id === 2)?.result?.tools ?? [];
-    const byName = new Map(toolsList.map((t: { name: string }) => [t.name, t]));
+    interface McpToolEntry {
+      name: string;
+      _meta?: {
+        ui?: {
+          resourceUri?: string;
+          visibility?: string[];
+        };
+        "com.google.antigravity/ui"?: {
+          entrypoints?: Array<{
+            type?: string;
+            title?: string;
+            tabKey?: string;
+          }>;
+        };
+      };
+    }
 
-    for (const modelTool of ["spawn_worker", "follow_up_worker", "list_workers", "get_worker_result", "open_workers_pane"]) {
-      assert.ok(byName.has(modelTool), `missing model tool ${modelTool}`);
-      const vis = byName.get(modelTool)._meta?.ui?.visibility;
+    const toolsResult = responses.find((r) => r.id === 2)?.result as
+      | { tools?: McpToolEntry[] }
+      | undefined;
+    const toolsList = toolsResult?.tools ?? [];
+    const byName = new Map(toolsList.map((t) => [t.name, t]));
+
+    for (const modelTool of [
+      "spawn_worker",
+      "follow_up_worker",
+      "list_workers",
+      "get_worker_result",
+      "open_workers_pane",
+    ]) {
+      const tool = byName.get(modelTool);
+      assert.ok(tool, `missing model tool ${modelTool}`);
+      const vis = tool._meta?.ui?.visibility;
       assert.notDeepEqual(vis, ["app"]);
     }
 
-    for (const appTool of ["poll_events", "steer_worker", "interrupt_worker", "resolve_permission", "set_worker_config", "close_worker"]) {
-      assert.ok(byName.has(appTool), `missing app-only tool ${appTool}`);
-      assert.deepEqual(byName.get(appTool)._meta?.ui?.visibility, ["app"]);
+    for (const appTool of [
+      "poll_events",
+      "steer_worker",
+      "interrupt_worker",
+      "resolve_permission",
+      "set_worker_config",
+      "close_worker",
+    ]) {
+      const tool = byName.get(appTool);
+      assert.ok(tool, `missing app-only tool ${appTool}`);
+      assert.deepEqual(tool._meta?.ui?.visibility, ["app"]);
     }
 
     for (const paneTool of ["spawn_worker", "open_workers_pane"]) {
-      const meta = byName.get(paneTool)._meta;
-      assert.equal(meta.ui.resourceUri, "ui://tether/sidebar.html");
-      const entrypoints = meta["com.google.antigravity/ui"].entrypoints;
+      const meta = byName.get(paneTool)?._meta;
+      assert.equal(meta?.ui?.resourceUri, "ui://tether/sidebar.html");
+      const entrypoints = meta?.["com.google.antigravity/ui"]?.entrypoints ?? [];
       assert.equal(entrypoints.length, 1);
-      assert.equal(entrypoints[0].type, "aux_pane");
-      assert.equal(entrypoints[0].title, "Workers");
-      assert.equal(entrypoints[0].tabKey, "resourceUri");
+      assert.equal(entrypoints[0]?.type, "aux_pane");
+      assert.equal(entrypoints[0]?.title, "Workers");
+      assert.equal(entrypoints[0]?.tabKey, "resourceUri");
     }
 
-    const resRead = responses.find((r) => r.id === 3)?.result?.contents?.[0];
-    assert.equal(resRead.mimeType, "text/html;profile=mcp-app");
-    assert.ok(resRead.text.includes("poll_events"));
+    const readResult = responses.find((r) => r.id === 3)?.result as
+      | { contents?: Array<{ mimeType?: string; text?: string }> }
+      | undefined;
+    const resRead = readResult?.contents?.[0];
+    assert.equal(resRead?.mimeType, "text/html;profile=mcp-app");
+    assert.ok(resRead?.text?.includes("poll_events"));
   });
 
   it("refuses to overwrite runtime.json when an existing daemon PID is alive but unreachable", async () => {
@@ -485,7 +540,7 @@ function runCtl(
   extraEnv?: Record<string, string>,
 ): Promise<{ code: number | null; stdout: string; stderr: string }> {
   return new Promise((resolve) => {
-    const env = { ...process.env, TETHER_RUNTIME_DIR: runtimeDir, ...extraEnv };
+    const env: NodeJS.ProcessEnv = { ...process.env, TETHER_RUNTIME_DIR: runtimeDir, ...extraEnv };
     if (!extraEnv || !("ANTIGRAVITY_CONVERSATION_ID" in extraEnv)) {
       delete env.ANTIGRAVITY_CONVERSATION_ID;
     }
@@ -498,12 +553,12 @@ function runCtl(
   });
 }
 
-function runMcpSession(requests: unknown[]): Promise<Array<{ id?: number; result?: any }>> {
+function runMcpSession(requests: unknown[]): Promise<Array<{ id?: number; result?: unknown }>> {
   return new Promise((resolve, reject) => {
     const child = spawn(MCP_BIN, [], {
       env: { ...process.env },
     });
-    const out: Array<{ id?: number; result?: any }> = [];
+    const out: Array<{ id?: number; result?: unknown }> = [];
     let buf = "";
     child.stdout.on("data", (chunk) => {
       buf += chunk.toString();

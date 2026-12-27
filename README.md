@@ -26,10 +26,18 @@ To reload the MCP server after edits:
 ## Development & Verification
 
 ```bash
+# Install devDependencies (TypeScript, @types/node, Biome; runtime stays zero-dependency)
+npm ci
+
 # Run unit & integration tests against the mock ACP stdio server
 npm test
 
-# Validate plugin manifest and files strictly
+# Type-check, lint, and check formatting
+npm run typecheck
+npm run lint
+npm run format:check
+
+# Validate plugin manifest and files strictly (requires local agy CLI)
 npm run validate
 ```
 

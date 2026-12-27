@@ -194,7 +194,9 @@ rl.on("line", (line) => {
       return;
     }
 
-    const promptArr = Array.isArray(params.prompt) ? (params.prompt as Array<{ text?: string }>) : [];
+    const promptArr = Array.isArray(params.prompt)
+      ? (params.prompt as Array<{ text?: string }>)
+      : [];
     const text = promptArr.map((p) => p.text ?? "").join("");
 
     // Emit recorded configOrder when asked
