@@ -214,14 +214,14 @@ export class AcpClient {
   }
 
   private sendRaw(payload: unknown): void {
-    if (!this.proc || !this.proc.stdin.writable) {
+    if (!this.proc?.stdin.writable) {
       throw new Error("ACP process stdin is not writable");
     }
     this.proc.stdin.write(`${JSON.stringify(payload)}\n`);
   }
 
   request<T = unknown>(method: string, params?: Record<string, unknown>): Promise<T> {
-    if (!this.proc || !this.proc.stdin.writable) {
+    if (!this.proc?.stdin.writable) {
       return Promise.reject(new Error("ACP process is not running"));
     }
     const id = this.nextId++;
@@ -245,7 +245,7 @@ export class AcpClient {
   }
 
   notify(method: string, params?: Record<string, unknown>): void {
-    if (!this.proc || !this.proc.stdin.writable) return;
+    if (!this.proc?.stdin.writable) return;
     this.sendRaw({
       jsonrpc: "2.0",
       method,
@@ -270,13 +270,10 @@ export class AcpClient {
     cwd: string;
     mcpServers?: AcpMcpServerHttp[];
   }): Promise<{ sessionId: string; [key: string]: unknown }> {
-    const res = await this.request<{ sessionId: string; [key: string]: unknown }>(
-      "session/new",
-      {
-        cwd: params.cwd,
-        mcpServers: params.mcpServers ?? [],
-      },
-    );
+    const res = await this.request<{ sessionId: string; [key: string]: unknown }>("session/new", {
+      cwd: params.cwd,
+      mcpServers: params.mcpServers ?? [],
+    });
     return res;
   }
 

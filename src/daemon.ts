@@ -9,7 +9,12 @@ import {
   removeRuntimeInfo,
   writeRuntimeInfo,
 } from "./runtime.ts";
-import { WorkerError, type RuntimeInfo, type SpawnWorkerInput, type WorkerConfigInput } from "./types.ts";
+import {
+  WorkerError,
+  type RuntimeInfo,
+  type SpawnWorkerInput,
+  type WorkerConfigInput,
+} from "./types.ts";
 import { WorkerManager, type WorkerManagerOptions } from "./worker-manager.ts";
 
 export interface DaemonServerOptions extends WorkerManagerOptions {
@@ -96,7 +101,9 @@ export async function startDaemon(options: DaemonServerOptions = {}): Promise<Ru
       if (req.method === "GET" && url.pathname === "/workers") {
         const hasConv = url.searchParams.has("conversation_id");
         const strict = hasConv || url.searchParams.get("scope") === "strict";
-        const conversationId = hasConv ? (url.searchParams.get("conversation_id") ?? "") : undefined;
+        const conversationId = hasConv
+          ? (url.searchParams.get("conversation_id") ?? "")
+          : undefined;
         sendJson(res, 200, { workers: manager.listWorkers(conversationId, { strict }) });
         return;
       }
@@ -116,9 +123,15 @@ export async function startDaemon(options: DaemonServerOptions = {}): Promise<Ru
         const workerId = String(body.worker_id ?? "");
         const prompt = String(body.prompt ?? "");
         const denyPending = Boolean(body.deny_pending_and_steer ?? body.denyPendingAndSteer);
-        const conversationId = typeof body.conversation_id === "string" ? body.conversation_id : undefined;
+        const conversationId =
+          typeof body.conversation_id === "string" ? body.conversation_id : undefined;
         if (!workerId || !prompt) {
-          throw new WorkerError("INVALID_INPUT", "worker_id and prompt are required", undefined, 400);
+          throw new WorkerError(
+            "INVALID_INPUT",
+            "worker_id and prompt are required",
+            undefined,
+            400,
+          );
         }
         const result = await manager.steerWorker(workerId, prompt, {
           denyPendingAndSteer: denyPending,
@@ -132,7 +145,8 @@ export async function startDaemon(options: DaemonServerOptions = {}): Promise<Ru
         const body = await readJsonBody(req);
         const workerId = String(body.worker_id ?? "");
         const prompt = typeof body.prompt === "string" ? body.prompt : undefined;
-        const conversationId = typeof body.conversation_id === "string" ? body.conversation_id : undefined;
+        const conversationId =
+          typeof body.conversation_id === "string" ? body.conversation_id : undefined;
         if (!workerId) {
           throw new WorkerError("INVALID_INPUT", "worker_id is required", undefined, 400);
         }
@@ -146,9 +160,15 @@ export async function startDaemon(options: DaemonServerOptions = {}): Promise<Ru
         const workerId = String(body.worker_id ?? "");
         const prompt = String(body.prompt ?? "");
         const interrupt = Boolean(body.interrupt);
-        const conversationId = typeof body.conversation_id === "string" ? body.conversation_id : undefined;
+        const conversationId =
+          typeof body.conversation_id === "string" ? body.conversation_id : undefined;
         if (!workerId || !prompt) {
-          throw new WorkerError("INVALID_INPUT", "worker_id and prompt are required", undefined, 400);
+          throw new WorkerError(
+            "INVALID_INPUT",
+            "worker_id and prompt are required",
+            undefined,
+            400,
+          );
         }
         const result = await manager.followUpWorker(workerId, prompt, interrupt, conversationId);
         sendJson(res, 200, result);
@@ -160,7 +180,8 @@ export async function startDaemon(options: DaemonServerOptions = {}): Promise<Ru
         const workerId = String(body.worker_id ?? "");
         const requestId = body.request_id as string | number;
         const decision = String(body.decision ?? "deny");
-        const conversationId = typeof body.conversation_id === "string" ? body.conversation_id : undefined;
+        const conversationId =
+          typeof body.conversation_id === "string" ? body.conversation_id : undefined;
         if (!workerId || requestId === undefined || requestId === null) {
           throw new WorkerError(
             "INVALID_INPUT",
@@ -177,7 +198,8 @@ export async function startDaemon(options: DaemonServerOptions = {}): Promise<Ru
       if (req.method === "POST" && url.pathname === "/workers/config") {
         const body = await readJsonBody(req);
         const workerId = String(body.worker_id ?? "");
-        const conversationId = typeof body.conversation_id === "string" ? body.conversation_id : undefined;
+        const conversationId =
+          typeof body.conversation_id === "string" ? body.conversation_id : undefined;
         if (!workerId) {
           throw new WorkerError("INVALID_INPUT", "worker_id is required", undefined, 400);
         }
@@ -194,7 +216,8 @@ export async function startDaemon(options: DaemonServerOptions = {}): Promise<Ru
       if (req.method === "POST" && url.pathname === "/workers/close") {
         const body = await readJsonBody(req);
         const workerId = String(body.worker_id ?? "");
-        const conversationId = typeof body.conversation_id === "string" ? body.conversation_id : undefined;
+        const conversationId =
+          typeof body.conversation_id === "string" ? body.conversation_id : undefined;
         if (!workerId) {
           throw new WorkerError("INVALID_INPUT", "worker_id is required", undefined, 400);
         }
@@ -255,7 +278,9 @@ export async function startDaemon(options: DaemonServerOptions = {}): Promise<Ru
         return;
       }
 
-      sendJson(res, 404, { error: { code: "NOT_FOUND", message: `Unknown route: ${url.pathname}` } });
+      sendJson(res, 404, {
+        error: { code: "NOT_FOUND", message: `Unknown route: ${url.pathname}` },
+      });
     } catch (err) {
       if (err instanceof WorkerError) {
         sendJson(res, err.statusCode, err.toJSON());
@@ -267,11 +292,11 @@ export async function startDaemon(options: DaemonServerOptions = {}): Promise<Ru
   });
 
   const preferredTransport =
-    options.transport ??
-    (process.env.TETHER_TRANSPORT === "tcp" ? "tcp" : "unix");
+    options.transport ?? (process.env.TETHER_TRANSPORT === "tcp" ? "tcp" : "unix");
 
   const socketPath = getSocketPath(runtimeDir);
-  const useUnix = preferredTransport === "unix" && socketPath.length < 100 && process.platform !== "win32";
+  const useUnix =
+    preferredTransport === "unix" && socketPath.length < 100 && process.platform !== "win32";
 
   let info: RuntimeInfo;
   if (useUnix) {

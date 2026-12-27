@@ -153,10 +153,7 @@ export class WorkerManager extends EventEmitter {
     return worker;
   }
 
-  private appendEvent(
-    worker: WorkerRecord,
-    event: Omit<WorkerEvent, "seq" | "ts">,
-  ): WorkerEvent {
+  private appendEvent(worker: WorkerRecord, event: Omit<WorkerEvent, "seq" | "ts">): WorkerEvent {
     const full: WorkerEvent = {
       seq: worker.nextSeq++,
       ts: new Date().toISOString(),
@@ -451,7 +448,8 @@ export class WorkerManager extends EventEmitter {
     ) {
       return;
     }
-    const next = worker.peerQueue.shift()!;
+    const next = worker.peerQueue.shift();
+    if (!next) return;
     const promptId = `peer-${crypto.randomUUID().slice(0, 8)}`;
     const text = `[Message from ${next.sender}]\n${next.body}`;
     this.appendEvent(worker, {
@@ -464,9 +462,12 @@ export class WorkerManager extends EventEmitter {
     this.dispatchPrompt(worker, text, promptId);
   }
 
-  async spawnWorker(
-    input: SpawnWorkerInput,
-  ): Promise<{ worker_id: string; conversation_id: string; status: WorkerStatus; warnings: string[] }> {
+  async spawnWorker(input: SpawnWorkerInput): Promise<{
+    worker_id: string;
+    conversation_id: string;
+    status: WorkerStatus;
+    warnings: string[];
+  }> {
     await this.start();
     await this.acp.ensureStarted();
 
@@ -688,7 +689,12 @@ export class WorkerManager extends EventEmitter {
     prompt: string,
     interrupt = false,
     conversationId?: string,
-  ): Promise<{ worker_id: string; status: WorkerStatus; mode: "interrupt" | "steer" | "prompt"; seq: number }> {
+  ): Promise<{
+    worker_id: string;
+    status: WorkerStatus;
+    mode: "interrupt" | "steer" | "prompt";
+    seq: number;
+  }> {
     if (interrupt) {
       const res = await this.interruptWorker(workerId, prompt, conversationId);
       return { worker_id: res.worker_id, status: res.status, mode: "interrupt", seq: res.seq };
@@ -784,7 +790,7 @@ export class WorkerManager extends EventEmitter {
         ? requested.workerId
         : remembered && remembered.conversationId === scope
           ? remembered.workerId
-          : workers[0]?.worker_id ?? null;
+          : (workers[0]?.worker_id ?? null);
 
     if (!chosenId) {
       return {
@@ -798,7 +804,18 @@ export class WorkerManager extends EventEmitter {
       };
     }
 
-    const worker = this.workers.get(chosenId)!;
+    const worker = this.workers.get(chosenId);
+    if (!worker) {
+      return {
+        conversation_id: scope || null,
+        workers,
+        active_worker_id: null,
+        events: [],
+        pending_permissions: [],
+        next_seq: 0,
+        main_messages: scopedMessages,
+      };
+    }
     this.activeWorkerByConversation.set(scope, chosenId);
     const events = worker.events.filter((e) => e.seq > sinceSeq);
     const pendingPermissions: PendingPermissionSummary[] = Array.from(
@@ -905,7 +922,11 @@ export class WorkerManager extends EventEmitter {
       return { ok: false, delivered: "recipient_not_found", message_id: messageId };
     }
 
-    if (target.inFlightPrompts === 0 && target.pendingPermissions.size === 0 && target.status !== "closed") {
+    if (
+      target.inFlightPrompts === 0 &&
+      target.pendingPermissions.size === 0 &&
+      target.status !== "closed"
+    ) {
       const promptId = `peer-${messageId}`;
       this.appendEvent(target, {
         type: "peer_message",
@@ -985,8 +1006,7 @@ export class WorkerManager extends EventEmitter {
     if (this.mainInbox.length > 0) {
       const matching = this.mainInbox.find(
         (m) =>
-          (!hasConvFilter || m.conversation_id === scope) &&
-          (!watchIds || watchIds.has(m.sender)),
+          (!hasConvFilter || m.conversation_id === scope) && (!watchIds || watchIds.has(m.sender)),
       );
       if (matching) {
         return Promise.resolve({

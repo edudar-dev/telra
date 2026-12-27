@@ -546,7 +546,8 @@ async function handleRequest(msg: {
           {
             uri: UI_RESOURCE_URI,
             name: "Workers Sidebar",
-            description: "Single persistent aux_pane view for monitoring and steering agy acp workers.",
+            description:
+              "Single persistent aux_pane view for monitoring and steering agy acp workers.",
             mimeType: UI_MIME_TYPE,
             _meta: {
               ui: {

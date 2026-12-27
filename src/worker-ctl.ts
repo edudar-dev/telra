@@ -10,18 +10,20 @@ function parseArgs(argv: string[]) {
 
   for (let i = 1; i < argv.length; i++) {
     const arg = argv[i];
+    if (!arg) continue;
+    const next = argv[i + 1];
     if (arg === "--any") {
       any = true;
     } else if (arg === "--all") {
       all = true;
-    } else if (arg === "--conversation-id" && argv[i + 1]) {
-      conversationId = argv[i + 1].trim();
+    } else if (arg === "--conversation-id" && next) {
+      conversationId = next.trim();
       i++;
     } else if (arg.startsWith("--conversation-id=")) {
       conversationId = arg.slice(18).trim();
-    } else if (arg === "--ids" && argv[i + 1]) {
+    } else if (arg === "--ids" && next) {
       ids.push(
-        ...argv[i + 1]
+        ...next
           .split(",")
           .map((s) => s.trim())
           .filter(Boolean),
@@ -35,8 +37,8 @@ function parseArgs(argv: string[]) {
           .map((s) => s.trim())
           .filter(Boolean),
       );
-    } else if (arg === "--timeout" && argv[i + 1]) {
-      const n = Number(argv[i + 1]);
+    } else if (arg === "--timeout" && next) {
+      const n = Number(next);
       if (Number.isFinite(n) && n > 0) timeoutSec = n;
       i++;
     } else if (arg.startsWith("--timeout=")) {
@@ -93,7 +95,8 @@ async function main(): Promise<void> {
   }
 
   if (command === "list") {
-    const query = !all && conversationId ? `?conversation_id=${encodeURIComponent(conversationId)}` : "";
+    const query =
+      !all && conversationId ? `?conversation_id=${encodeURIComponent(conversationId)}` : "";
     const res = await daemonHttpRequest(info, "GET", `/workers${query}`);
     process.stdout.write(`${JSON.stringify(res.data)}\n`);
     return;
@@ -125,6 +128,8 @@ async function main(): Promise<void> {
 }
 
 main().catch((err) => {
-  process.stderr.write(`${JSON.stringify({ error: err instanceof Error ? err.message : String(err) })}\n`);
+  process.stderr.write(
+    `${JSON.stringify({ error: err instanceof Error ? err.message : String(err) })}\n`,
+  );
   process.exit(1);
 });

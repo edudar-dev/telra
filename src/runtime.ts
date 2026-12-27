@@ -38,7 +38,7 @@ export function readRuntimeInfo(runtimeDir = getRuntimeDir()): RuntimeInfo | nul
   try {
     const raw = fs.readFileSync(filePath, "utf8");
     const parsed = JSON.parse(raw) as RuntimeInfo;
-    if (!parsed || !parsed.token || !parsed.transport) return null;
+    if (!parsed?.token || !parsed.transport) return null;
     return parsed;
   } catch {
     return null;
