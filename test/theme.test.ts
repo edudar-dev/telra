@@ -111,6 +111,7 @@ function createSidebarHarness() {
       return elementsById.get(id);
     },
     createElement: (tag: string) => makeEl(tag),
+    createDocumentFragment: () => makeEl("fragment"),
     addEventListener: () => {},
     querySelectorAll: () => [],
   };
@@ -823,5 +824,97 @@ describe("sidebar unscoped conversation discovery & host lock-in", () => {
     // Must remain detached (showing picker) instead of re-auto-attaching
     assert.equal(switchBtn.style.display, "none");
     assert.equal(getLastPoll()?.id, p3?.id);
+  });
+
+  it("uses unique SVG mask/filter IDs across model selector trigger and popover rows", async () => {
+    const harness = createSidebarHarness();
+    const initReq = harness.postedMessages.find(
+      (m): m is { id: number; method: string } =>
+        typeof m === "object" &&
+        m !== null &&
+        (m as { method?: string }).method === "ui/initialize",
+    );
+    assert.ok(initReq);
+
+    harness.sendFromHost({
+      jsonrpc: "2.0",
+      id: initReq.id,
+      result: { hostCapabilities: { serverTools: {} }, hostContext: { theme: "dark" } },
+    });
+    await new Promise((r) => setImmediate(r));
+
+    harness.sendFromHost({
+      jsonrpc: "2.0",
+      method: "ui/notifications/tool-result",
+      params: {
+        structuredContent: {
+          conversation_id: "conv-svg",
+          workers: [
+            {
+              worker_id: "w-1",
+              name: "worker-1",
+              status: "idle",
+              model: "gemini-carbon",
+              thought_level: "high",
+              mode: "auto",
+              last_seq: 1,
+            },
+          ],
+          active_worker_id: "w-1",
+          events: [],
+          pending_permissions: [],
+          next_seq: 1,
+        },
+      },
+    });
+
+    const modelPickerBtn = harness.elementsById.get("modelPickerBtn") as {
+      listeners: Map<string, Array<(e: { stopPropagation: () => void }) => void>>;
+    };
+    for (const fn of modelPickerBtn.listeners.get("click") ?? []) {
+      fn({ stopPropagation: () => {} });
+    }
+
+    const modelPickerLabel = harness.elementsById.get("modelPickerLabel") as {
+      innerHTML: string;
+    };
+    const modelPopover = harness.elementsById.get("modelPopover") as {
+      children: Array<{ innerHTML?: string }>;
+    };
+
+    const triggerHtml = String(modelPickerLabel.innerHTML);
+    const popoverRowHtmls = modelPopover.children
+      .map((c) => String(c.innerHTML || ""))
+      .filter((h) => h.includes("sparkle-icon"));
+    assert.equal(popoverRowHtmls.length, 4, "expected 4 model rows with sparkle icons");
+
+    const allSnippets = [triggerHtml, ...popoverRowHtmls];
+    const seenIds = new Set<string>();
+    for (const snippet of allSnippets) {
+      const defIds = Array.from(snippet.matchAll(/\bid="([^"]+)"/g), (m) => m[1] ?? "").filter(
+        Boolean,
+      );
+      const refIds = Array.from(snippet.matchAll(/url\(#([^)]+)\)/g), (m) => m[1] ?? "").filter(
+        Boolean,
+      );
+      assert.ok(defIds.length > 0, `expected SVG def IDs in ${snippet}`);
+      assert.ok(refIds.length > 0, `expected SVG url(#...) refs in ${snippet}`);
+      const localDefSet = new Set(defIds);
+      for (const refId of refIds) {
+        assert.ok(
+          localDefSet.has(refId),
+          `url(#${refId}) must reference an ID defined in the same SVG`,
+        );
+      }
+      for (const defId of defIds) {
+        assert.equal(
+          seenIds.has(defId),
+          false,
+          `duplicate SVG id "${defId}" would break rendering when popover is display:none`,
+        );
+        seenIds.add(defId);
+      }
+    }
+    assert.equal(seenIds.size, 5 * 8);
   });
 });
