@@ -128,7 +128,7 @@ function createSidebarHarness() {
     getElementById: (id: string) => {
       const fromHead = headChildren.find((c) => c.id === id);
       if (fromHead) return fromHead;
-      if (id === "host-fonts") return null;
+      if (id === "host-fonts" || id === "tether-web-fonts") return null;
       if (!elementsById.has(id)) elementsById.set(id, makeEl());
       return elementsById.get(id);
     },
@@ -1672,12 +1672,114 @@ describe("sidebar unscoped conversation discovery & host lock-in", () => {
     assert.match(html, /function ensureWebFonts\(/);
     assert.match(html, /--font:\s*var\(--font-sans,\s*"Google Sans"/);
     assert.match(html, /--mono:\s*var\(--font-mono,\s*"Google Sans Code"/);
-    const mcpServerSrc = fs.readFileSync(
-      path.resolve(path.dirname(SIDEBAR_HTML_PATH), "../src/mcp-server.ts"),
-      "utf8",
+  });
+
+  it("manages #tether-web-fonts dynamically across host fonts and variable updates", async () => {
+    const harness = createSidebarHarness();
+    const initReq = harness.postedMessages.find(
+      (m): m is { id: number; method: string } =>
+        typeof m === "object" &&
+        m !== null &&
+        (m as { method?: string }).method === "ui/initialize",
     );
-    assert.match(mcpServerSrc, /https:\/\/fonts\.googleapis\.com/);
-    assert.match(mcpServerSrc, /https:\/\/fonts\.gstatic\.com/);
+    assert.ok(initReq);
+
+    const getFontLinks = () => harness.headChildren.filter((c) => c.id === "tether-web-fonts");
+    const sendContext = (hostContext: Record<string, unknown>) => {
+      harness.sendFromHost({
+        jsonrpc: "2.0",
+        method: "ui/notifications/host-context-changed",
+        params: hostContext,
+      });
+    };
+
+    // Default init without host font CSS or variables loads Google Sans + Google Sans Code
+    harness.sendFromHost({
+      jsonrpc: "2.0",
+      id: initReq.id,
+      result: {
+        hostCapabilities: {},
+        hostContext: { theme: "dark", styles: { variables: {} } },
+      },
+    });
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(getFontLinks().length, 1);
+    const initialHref = String(
+      (getFontLinks()[0] as { getAttribute: (k: string) => string }).getAttribute("href"),
+    );
+    assert.match(initialHref, /^https:\/\/fonts\.googleapis\.com\/css2\?/);
+    const initialParams = new URL(initialHref).searchParams.getAll("family");
+    assert.deepEqual(initialParams, [
+      "Google Sans:wght@400;500;600;700",
+      "Google Sans Code:wght@400;500;600",
+    ]);
+
+    // Whitespace-only and non-string font variables still fall back to defaults
+    sendContext({
+      styles: { variables: { "--font-sans": "   ", "--font-mono": 42 } },
+    });
+    assert.equal(getFontLinks().length, 1);
+    const fallbackHref = String(
+      (getFontLinks()[0] as { getAttribute: (k: string) => string }).getAttribute("href"),
+    );
+    assert.deepEqual(new URL(fallbackHref).searchParams.getAll("family"), [
+      "Google Sans:wght@400;500;600;700",
+      "Google Sans Code:wght@400;500;600",
+    ]);
+
+    // "Google Sans Flex" loads Google Sans Flex (not Google Sans) in place without duplicating
+    sendContext({
+      styles: {
+        variables: {
+          "--font-sans": '"Google Sans Flex", system-ui',
+          "--font-mono": '"JetBrains Mono", monospace',
+        },
+      },
+    });
+    assert.equal(getFontLinks().length, 1);
+    const flexHref = String(
+      (getFontLinks()[0] as { getAttribute: (k: string) => string }).getAttribute("href"),
+    );
+    assert.deepEqual(new URL(flexHref).searchParams.getAll("family"), [
+      "Google Sans Flex:wght@400;500;600;700",
+    ]);
+
+    // Exact "Inter" matches, while "Inter Tight" does not
+    sendContext({
+      styles: {
+        variables: {
+          "--font-sans": '"Inter", sans-serif',
+          "--font-mono": '"Menlo", monospace',
+        },
+      },
+    });
+    assert.equal(getFontLinks().length, 1);
+    const interHref = String(
+      (getFontLinks()[0] as { getAttribute: (k: string) => string }).getAttribute("href"),
+    );
+    assert.deepEqual(new URL(interHref).searchParams.getAll("family"), [
+      "Inter:wght@400;500;600;700",
+    ]);
+
+    sendContext({
+      styles: {
+        variables: {
+          "--font-sans": '"Inter Tight", sans-serif',
+          "--font-mono": '"Menlo", monospace',
+        },
+      },
+    });
+    assert.equal(getFontLinks().length, 0);
+
+    // Re-adding default styles creates #tether-web-fonts, and adding host CSS fonts removes it
+    sendContext({ styles: { variables: {} } });
+    assert.equal(getFontLinks().length, 1);
+    sendContext({
+      styles: {
+        css: { fonts: "@font-face { font-family: 'Host'; src: local('Arial'); }" },
+      },
+    });
+    assert.equal(getFontLinks().length, 0);
   });
 
   it("renders multi-row GFM markdown tables with file-ref chips and inline code in tbody", async () => {

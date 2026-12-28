@@ -743,6 +743,7 @@ describe("MCP server metadata & visibility split", () => {
     const responses = await runMcpSession([
       { jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2024-11-05" } },
       { jsonrpc: "2.0", id: 2, method: "tools/list", params: {} },
+      { jsonrpc: "2.0", id: 4, method: "resources/list", params: {} },
       {
         jsonrpc: "2.0",
         id: 3,
@@ -810,12 +811,36 @@ describe("MCP server metadata & visibility split", () => {
       assert.equal(entrypoints[0]?.tabKey, "resourceUri");
     }
 
+    const listResult = responses.find((r) => r.id === 4)?.result as
+      | {
+          resources?: Array<{
+            uri?: string;
+            _meta?: { ui?: { csp?: { resourceDomains?: string[] } } };
+          }>;
+        }
+      | undefined;
+    const listedSidebar = listResult?.resources?.find((r) => r.uri === "ui://tether/sidebar.html");
+    assert.deepEqual(listedSidebar?._meta?.ui?.csp?.resourceDomains, [
+      "https://fonts.googleapis.com",
+      "https://fonts.gstatic.com",
+    ]);
+
     const readResult = responses.find((r) => r.id === 3)?.result as
-      | { contents?: Array<{ mimeType?: string; text?: string }> }
+      | {
+          contents?: Array<{
+            mimeType?: string;
+            text?: string;
+            _meta?: { ui?: { csp?: { resourceDomains?: string[] } } };
+          }>;
+        }
       | undefined;
     const resRead = readResult?.contents?.[0];
     assert.equal(resRead?.mimeType, "text/html;profile=mcp-app");
     assert.ok(resRead?.text?.includes("poll_events"));
+    assert.deepEqual(resRead?._meta?.ui?.csp?.resourceDomains, [
+      "https://fonts.googleapis.com",
+      "https://fonts.gstatic.com",
+    ]);
   });
 
   it("refuses to overwrite runtime.json when an existing daemon PID is alive but unreachable", async () => {

@@ -2105,16 +2105,26 @@
       if (existing) existing.remove();
       return;
     }
-    const sans = String((hostVars && hostVars["--font-sans"]) || "").toLowerCase();
-    const mono = String((hostVars && hostVars["--font-mono"]) || "").toLowerCase();
+    const parseFamilies = (raw) =>
+      typeof raw === "string"
+        ? raw
+            .split(",")
+            .map((part) => part.trim().replace(/^["']|["']$/g, "").toLowerCase())
+            .filter(Boolean)
+        : [];
+    const sansList = parseFamilies(hostVars && hostVars["--font-sans"]);
+    const monoList = parseFamilies(hostVars && hostVars["--font-mono"]);
     const families = [];
-    if (!sans || sans.includes("google sans")) {
+    if (sansList.length === 0 || sansList.includes("google sans")) {
       families.push("Google Sans:wght@400;500;600;700");
     }
-    if (sans.includes("inter")) {
+    if (sansList.includes("google sans flex")) {
+      families.push("Google Sans Flex:wght@400;500;600;700");
+    }
+    if (sansList.includes("inter")) {
       families.push("Inter:wght@400;500;600;700");
     }
-    if (!mono || mono.includes("google sans code")) {
+    if (monoList.length === 0 || monoList.includes("google sans code")) {
       families.push("Google Sans Code:wght@400;500;600");
     }
     if (families.length === 0) {
