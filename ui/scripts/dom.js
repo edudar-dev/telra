@@ -1,4 +1,5 @@
 const els = {
+  topbar: document.getElementById("topbar"),
   switcher: document.getElementById("switcher"),
   switchConvBtn: document.getElementById("switchConvBtn"),
   configBar: document.getElementById("configBar"),

@@ -4,16 +4,7 @@ function renderSwitcher() {
     state.conversationId && (state.scopeSource === "auto" || state.scopeSource === "manual"),
   );
   els.switchConvBtn.style.display = showSwitch ? "inline-flex" : "none";
-  const openWorkers = getOpenWorkers();
-  if (openWorkers.length === 0) {
-    const span = document.createElement("span");
-    span.style.color = "var(--text-tertiary)";
-    span.style.fontSize = "12px";
-    span.textContent = "Telra";
-    els.switcher.appendChild(span);
-    return;
-  }
-  for (const w of openWorkers) {
+  for (const w of getOpenWorkers()) {
     const workerName = w.name || w.worker_id;
     const tab = document.createElement("div");
     tab.className = "pill" + (w.worker_id === state.activeWorkerId ? " active" : "");
@@ -63,4 +54,13 @@ function renderSwitcher() {
     tab.appendChild(closeBtn);
     els.switcher.appendChild(tab);
   }
+}
+
+// The host already titles the pane, so an empty bar would only add a blank strip.
+function renderTopbarVisibility() {
+  const hasContent =
+    els.switcher.children.length > 0 ||
+    els.switchConvBtn.style.display !== "none" ||
+    els.warningsBar.style.display !== "none";
+  els.topbar.style.display = hasContent ? "" : "none";
 }

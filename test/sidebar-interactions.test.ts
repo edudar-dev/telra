@@ -252,6 +252,9 @@ describe("sidebar unscoped conversation discovery & host lock-in", () => {
     assert.equal(steerBtn.disabled, true);
     assert.equal(interruptBtn.disabled, true);
     assert.equal(mentionPopover.classList.contains("open"), false);
+    // With no tabs, switch button or warnings, the top bar has nothing to show
+    const topbar = harness.getEl("topbar") as { style: Record<string, string> };
+    assert.equal(topbar.style.display, "none");
 
     // Open picker explicitly -> shows 2 sessions, Back button, and keeps composer hidden
     browseBtn?.onclick?.();
@@ -290,6 +293,7 @@ describe("sidebar unscoped conversation discovery & host lock-in", () => {
       listeners: Map<string, Array<() => void>>;
     };
     assert.equal(switchBtn.style.display, "inline-flex");
+    assert.equal(topbar.style.display, "");
     assert.equal(composerWrap.style.display, "");
     assert.equal(promptInput.disabled, false);
     const p2 = getLastPoll();
