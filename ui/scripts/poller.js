@@ -13,6 +13,7 @@ function detachConversation() {
   state.scopeSource = null;
   state.showConversationPicker = true;
   state.availableConversations = [];
+  state.lastFocusSeq = null;
   clearConversationCache();
   render();
   if (connected) void pollOnce(true);
@@ -130,6 +131,29 @@ function mergePollResult(data, expectedConvId) {
       state.pendingRepoll = true;
       render();
       return;
+    }
+  }
+  const hasFocusSeq = typeof data.focus_seq === "number" && Number.isFinite(data.focus_seq);
+  const focusConv = extractConversationId({ conversation_id: data.focus_conversation_id });
+  if (hasFocusSeq) {
+    if (
+      state.lastFocusSeq === null ||
+      (expectedConvId !== undefined && data.focus_seq < state.lastFocusSeq)
+    ) {
+      // Baseline on initial unscoped poll, after detach, or after daemon restart (#53).
+      state.lastFocusSeq = data.focus_seq;
+    } else if (data.focus_seq > state.lastFocusSeq) {
+      state.lastFocusSeq = data.focus_seq;
+      if (!state.conversationId && !incomingConv && focusConv) {
+        setConversationScope(focusConv, "auto");
+        if (expectedConvId !== undefined) {
+          state.pendingRepoll = true;
+        } else if (connected) {
+          void pollOnce(true);
+        }
+        render();
+        return;
+      }
     }
   }
   if (Array.isArray(data.workers)) {

@@ -88,6 +88,8 @@ export class WorkerManager extends EventEmitter {
   private mainInbox: MainInboxMessage[] = [];
   private waiterDeliveredIds = new Set<string>();
   private activeWorkerByConversation = new Map<string, string>();
+  private focusSeq = 0;
+  private focusConversationId: string | null = null;
   private started = false;
 
   constructor(options: WorkerManagerOptions = {}) {
@@ -996,6 +998,9 @@ export class WorkerManager extends EventEmitter {
     }
 
     this.activeWorkerByConversation.delete(scope);
+    if (this.focusConversationId === scope) {
+      this.focusConversationId = null;
+    }
 
     const prevInboxLength = this.mainInbox.length;
     const remainingInbox: MainInboxMessage[] = [];
@@ -1032,6 +1037,14 @@ export class WorkerManager extends EventEmitter {
     return buildConversationSummaries(this.workers.values());
   }
 
+  recordPaneFocus(conversationId?: string): number {
+    const scope = normalizeConversationId(conversationId);
+    if (!scope) return this.focusSeq;
+    this.focusSeq += 1;
+    this.focusConversationId = scope;
+    return this.focusSeq;
+  }
+
   pollEvents(workerId?: string, sinceSeq = 0, conversationId?: string): PollEventsResult {
     return buildPollEventsResult({
       workers: this.workers,
@@ -1041,6 +1054,8 @@ export class WorkerManager extends EventEmitter {
       workerId,
       sinceSeq,
       conversationId,
+      focusSeq: this.focusSeq,
+      focusConversationId: this.focusConversationId,
     });
   }
 

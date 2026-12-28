@@ -63,10 +63,11 @@ export async function handleToolCall(
 
   switch (name) {
     case "open_workers_pane": {
+      const focusParam = conversationId ? "&focus=1" : "";
       const res = await daemonHttpRequest<PollEventsResult>(
         info,
         "GET",
-        `/events?since_seq=0&conversation_id=${encodeURIComponent(conversationId)}`,
+        `/events?since_seq=0&conversation_id=${encodeURIComponent(conversationId)}${focusParam}`,
       );
       if (res.status >= 400) {
         return toolError(res.data);
@@ -88,10 +89,11 @@ export async function handleToolCall(
     case "spawn_worker": {
       // Entrypoint launches may pass {} with no prompt; fall back gracefully to pane view.
       if (typeof args.prompt !== "string" || !args.prompt.trim()) {
+        const focusParam = conversationId ? "&focus=1" : "";
         const res = await daemonHttpRequest<PollEventsResult>(
           info,
           "GET",
-          `/events?since_seq=0&conversation_id=${encodeURIComponent(conversationId)}`,
+          `/events?since_seq=0&conversation_id=${encodeURIComponent(conversationId)}${focusParam}`,
         );
         return {
           content: [
@@ -121,10 +123,11 @@ export async function handleToolCall(
         return toolError(res.data);
       }
       const effectiveConv = res.data.conversation_id || conversationId;
+      const focusParam = effectiveConv ? "&focus=1" : "";
       const snapshot = await daemonHttpRequest<PollEventsResult>(
         info,
         "GET",
-        `/events?worker_id=${encodeURIComponent(res.data.worker_id)}&since_seq=0&conversation_id=${encodeURIComponent(effectiveConv)}`,
+        `/events?worker_id=${encodeURIComponent(res.data.worker_id)}&since_seq=0&conversation_id=${encodeURIComponent(effectiveConv)}${focusParam}`,
       );
       return {
         content: [{ type: "text", text: JSON.stringify(res.data) }],

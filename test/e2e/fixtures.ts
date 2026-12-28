@@ -70,6 +70,8 @@ export interface MockPollPayload {
   next_seq: number;
   main_messages?: Array<Record<string, unknown>>;
   available_conversations?: MockConversation[];
+  focus_seq?: number;
+  focus_conversation_id?: string | null;
 }
 
 export const WORKER_AUTH: MockWorker = {

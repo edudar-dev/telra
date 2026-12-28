@@ -457,6 +457,65 @@ describe("daemon + worker-ctl wait", () => {
         worker_id: wUnscoped.worker_id,
         status: "closed",
       });
+
+      // 8) Pane focus handoff: open_workers_pane and top-level spawn_worker bump focus_seq on unscoped polls
+      const initialUnscoped = daemon.manager.pollEvents(undefined, 0, "");
+      assert.equal(initialUnscoped.focus_seq, 0);
+      assert.equal(initialUnscoped.focus_conversation_id, null);
+      const initialScoped = daemon.manager.pollEvents(undefined, 0, "conv-ctl-a");
+      assert.equal(initialScoped.focus_seq, undefined);
+      assert.equal(initialScoped.focus_conversation_id, undefined);
+
+      const focusResponses = await runMcpSession(
+        [
+          {
+            jsonrpc: "2.0",
+            id: 1,
+            method: "initialize",
+            params: { protocolVersion: "2024-11-05" },
+          },
+          {
+            jsonrpc: "2.0",
+            id: 2,
+            method: "tools/call",
+            params: {
+              name: "open_workers_pane",
+              arguments: {},
+            },
+          },
+          {
+            jsonrpc: "2.0",
+            id: 3,
+            method: "tools/call",
+            params: {
+              name: "open_workers_pane",
+              arguments: { conversation_id: "conv-ctl-a" },
+            },
+          },
+          {
+            jsonrpc: "2.0",
+            id: 4,
+            method: "tools/call",
+            params: {
+              name: "spawn_worker",
+              arguments: { conversation_id: "conv-ctl-b", name: "focus-b", prompt: "quick-focus" },
+            },
+          },
+        ],
+        { TETHER_RUNTIME_DIR: runtimeDir },
+      );
+      assert.ok(focusResponses.find((r) => r.id === 2));
+      assert.ok(focusResponses.find((r) => r.id === 3));
+      assert.ok(focusResponses.find((r) => r.id === 4));
+
+      const afterFocus = daemon.manager.pollEvents(undefined, 0, "");
+      assert.equal(afterFocus.focus_seq, 2);
+      assert.equal(afterFocus.focus_conversation_id, "conv-ctl-b");
+
+      daemon.manager.closeConversation("conv-ctl-b");
+      const afterArchive = daemon.manager.pollEvents(undefined, 0, "");
+      assert.equal(afterArchive.focus_seq, 2);
+      assert.equal(afterArchive.focus_conversation_id, null);
     } finally {
       await daemon.close();
       fs.rmSync(runtimeDir, { recursive: true, force: true });
