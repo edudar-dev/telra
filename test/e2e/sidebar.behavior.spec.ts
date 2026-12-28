@@ -408,4 +408,68 @@ test.describe("Tether sidebar behavior", () => {
     await expect(docEl).toHaveAttribute("data-contrast", "strong");
     harness.assertHealthy();
   });
+
+  test("renders context usage indicator with levels, tooltip, no clipping at 400px, and hides when absent", async ({
+    page,
+  }) => {
+    const workerNormal = {
+      ...WORKER_AUTH,
+      context_usage: { used: 53000, size: 200000 },
+    };
+    const workerWarn = {
+      ...WORKER_UI,
+      context_usage: { used: 160000, size: 200000 },
+    };
+    const workerHigh = {
+      ...WORKER_ERR,
+      context_usage: { used: 186000, size: 200000 },
+    };
+    const workerNone = { ...WORKER_DB };
+
+    const harness = await mountSidebar(page, {
+      hostContext: THEME_PRESETS.defaultDark,
+      initialPoll: makePollPayload({
+        workers: [workerNormal, workerWarn, workerHigh, workerNone],
+        active_worker_id: workerNormal.worker_id,
+        events: AUTH_EVENTS,
+        next_seq: 10,
+      }),
+    });
+
+    const indicator = harness.frame.locator("#contextUsage");
+    await expect(indicator).toBeVisible();
+    await expect(indicator).toHaveText("27%");
+    await expect(indicator).toHaveAttribute("data-level", "normal");
+    await expect(indicator).toHaveAttribute("title", /53,000 \/ 200,000 tokens \(27%\)/);
+
+    const footerBox = await harness.frame.locator(".footer").boundingBox();
+    const statusBox = await harness.frame.locator("#footerStatus").boundingBox();
+    const indicatorBox = await indicator.boundingBox();
+    expect(footerBox).not.toBeNull();
+    expect(statusBox).not.toBeNull();
+    expect(indicatorBox).not.toBeNull();
+    if (!footerBox || !statusBox || !indicatorBox) {
+      throw new Error("Expected footer, status, and indicator bounding boxes");
+    }
+    expect(statusBox.x + statusBox.width).toBeLessThanOrEqual(indicatorBox.x + 1);
+    expect(indicatorBox.x + indicatorBox.width).toBeLessThanOrEqual(
+      footerBox.x + footerBox.width + 1,
+    );
+
+    // Warn level
+    await harness.frame.locator("#switcher button", { hasText: workerWarn.name }).click();
+    await expect(indicator).toHaveText("80%");
+    await expect(indicator).toHaveAttribute("data-level", "warn");
+
+    // High level
+    await harness.frame.locator("#switcher button", { hasText: workerHigh.name }).click();
+    await expect(indicator).toHaveText("93%");
+    await expect(indicator).toHaveAttribute("data-level", "high");
+
+    // Absent usage hides cleanly
+    await harness.frame.locator("#switcher button", { hasText: workerNone.name }).click();
+    await expect(indicator).toBeHidden();
+
+    harness.assertHealthy();
+  });
 });

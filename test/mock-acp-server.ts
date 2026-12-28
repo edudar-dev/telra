@@ -206,6 +206,25 @@ rl.on("line", async (line) => {
       return;
     }
 
+    // Emit usage_update notification when asked
+    const usageMatch = text.match(/\[EMIT_USAGE:(-?\d+):(-?\d+)\]/);
+    if (usageMatch) {
+      const used = Number(usageMatch[1]);
+      const size = Number(usageMatch[2]);
+      emitUpdate(sessionId, { sessionUpdate: "usage_update", used, size });
+      emitChunk(sessionId, `usage:${used}/${size}`);
+      send({ jsonrpc: "2.0", id, result: { stopReason: "end_turn" } });
+      return;
+    }
+
+    if (text.includes("[EMIT_INVALID_USAGE]")) {
+      emitUpdate(sessionId, { sessionUpdate: "usage_update", used: "bad", size: 0 });
+      emitUpdate(sessionId, { sessionUpdate: "usage_update", used: 10, size: 0.5 });
+      emitChunk(sessionId, "usage:invalid");
+      send({ jsonrpc: "2.0", id, result: { stopReason: "end_turn" } });
+      return;
+    }
+
     // Slow task that supports mid-turn concurrent steering (P1 early end_turn + trailing chunks)
     if (text.includes("[SLOW_STEER_P1]")) {
       const p1: ActivePrompt = { id, text };
