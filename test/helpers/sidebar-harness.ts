@@ -6,10 +6,11 @@ export interface SidebarHarnessOptions {
   autoInit?: boolean;
   canMessage?: boolean;
   conversationId?: string;
+  html?: string;
 }
 
 export function createSidebarHarness(opts: SidebarHarnessOptions = {}) {
-  const html = assembleSidebarHtml();
+  const html = opts.html ?? assembleSidebarHtml();
   const scriptMatch = html.match(/<script>([\s\S]*?)<\/script>/);
   const scriptSource = scriptMatch?.[1];
   assert.ok(scriptSource, "expected inline <script> in assembled sidebar HTML");

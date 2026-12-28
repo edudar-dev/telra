@@ -213,9 +213,11 @@ handlers.onhostcontextchanged = (ctx) => {
 
 async function boot() {
   try {
+    const appVersion =
+      typeof APP_VERSION === "string" && APP_VERSION ? APP_VERSION : "0.0.0";
     const init = await rpcRequest("ui/initialize", {
       protocolVersion: "2026-01-26",
-      appInfo: { name: "telra", version: APP_VERSION },
+      appInfo: { name: "telra", version: appVersion },
       appCapabilities: {},
     });
     connected = true;

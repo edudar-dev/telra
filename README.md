@@ -122,9 +122,8 @@ ln -s "$(pwd)" ~/.gemini/config/plugins/telra
 To reload after edits:
 
 - Toggle **Telra** in Antigravity **MCP Servers** settings, or restart just the
-  `telra_workers` server.
-- For UI-only edits under `ui/`, reopening the Telra pane picks up changes immediately
-  without rebuilding (read via `TELRA_SIDEBAR_HTML`).
+  `telra_workers` server (including after UI-only edits under `ui/`, since the server
+  snapshots sidebar assets at startup to avoid version skew across updates).
 
 Releases are described in [docs/releasing.md](docs/releasing.md), and the
 <https://telra.edudar.dev> website in [docs/website.md](docs/website.md).
