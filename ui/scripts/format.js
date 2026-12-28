@@ -79,8 +79,8 @@ export function formatMainInboxWakeMessage(msg, workers) {
   return `[Message from ${label}]\n${body}`;
 }
 
-export function extractConversationId(obj) {
-  if (!obj || typeof obj !== "object") return "";
+export function extractConversationId(obj, depth = 0) {
+  if (!obj || typeof obj !== "object" || depth > 1) return "";
   const direct =
     obj.conversation_id ??
     obj.conversationId ??
@@ -94,6 +94,13 @@ export function extractConversationId(obj) {
   if (nested && typeof nested === "object") {
     const id = nested.conversationId ?? nested.conversation_id ?? nested.id;
     if (typeof id === "string" && id.trim()) return id.trim();
+  }
+  if (depth === 0) {
+    const meta = obj._meta ?? obj.meta;
+    if (meta && typeof meta === "object") {
+      const id = extractConversationId(meta, depth + 1);
+      if (id) return id;
+    }
   }
   return "";
 }

@@ -129,6 +129,8 @@ export interface PollEventsContext {
   workerId?: string;
   sinceSeq: number;
   conversationId?: string;
+  focusSeq?: number;
+  focusConversationId?: string | null;
 }
 
 export function buildPollEventsResult(ctx: PollEventsContext): PollEventsResult {
@@ -136,6 +138,13 @@ export function buildPollEventsResult(ctx: PollEventsContext): PollEventsResult 
   const availableConversations = scope
     ? undefined
     : buildConversationSummaries(ctx.workers.values());
+  const focusFields =
+    !scope && typeof ctx.focusSeq === "number"
+      ? {
+          focus_seq: ctx.focusSeq,
+          focus_conversation_id: ctx.focusConversationId ?? null,
+        }
+      : {};
   const workers = Array.from(ctx.workers.values())
     .filter((w) => w.conversationId === scope)
     .map((w) => toWorkerSummary(w, ctx.mainInbox));
@@ -163,6 +172,7 @@ export function buildPollEventsResult(ctx: PollEventsContext): PollEventsResult 
       next_seq: 0,
       main_messages: scopedMessages,
       ...(availableConversations ? { available_conversations: availableConversations } : {}),
+      ...focusFields,
     };
   }
 
@@ -177,6 +187,7 @@ export function buildPollEventsResult(ctx: PollEventsContext): PollEventsResult 
       next_seq: 0,
       main_messages: scopedMessages,
       ...(availableConversations ? { available_conversations: availableConversations } : {}),
+      ...focusFields,
     };
   }
 
@@ -202,6 +213,7 @@ export function buildPollEventsResult(ctx: PollEventsContext): PollEventsResult 
     next_seq: worker.nextSeq - 1,
     main_messages: scopedMessages,
     ...(availableConversations ? { available_conversations: availableConversations } : {}),
+    ...focusFields,
   };
 }
 

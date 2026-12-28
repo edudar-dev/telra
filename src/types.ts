@@ -210,6 +210,8 @@ export interface PollEventsResult {
   next_seq: number;
   main_messages: MainInboxMessage[];
   available_conversations?: ConversationSummary[];
+  focus_seq?: number;
+  focus_conversation_id?: string | null;
 }
 
 export interface WorkerResultPayload {

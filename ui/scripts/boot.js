@@ -109,46 +109,101 @@ els.promptInput.addEventListener("keydown", (e) => {
 });
 
 // ---- Register Handlers Before Connect ----
+function parseJsonObject(raw) {
+  if (typeof raw !== "string") return null;
+  const trimmed = raw.trim();
+  if (!trimmed.startsWith("{")) return null;
+  try {
+    const parsed = JSON.parse(trimmed);
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+function extractToolInputConversationId(params) {
+  if (!params || typeof params !== "object") return "";
+  const parsedArgs = parseJsonObject(params.arguments);
+  const argsObj =
+    parsedArgs ||
+    (params.arguments && typeof params.arguments === "object" ? params.arguments : null);
+  const candidates = [
+    argsObj,
+    argsObj && argsObj.Arguments,
+    params.input,
+    params.toolInput,
+    params,
+    params.hostContext,
+  ];
+  for (const candidate of candidates) {
+    const id = extractConversationId(candidate);
+    if (id) return id;
+  }
+  return "";
+}
+
+function extractToolResultConversationId(result, sc) {
+  const direct = extractConversationId(sc) || extractConversationId(result);
+  if (direct) return direct;
+  const content =
+    (result && Array.isArray(result.content) && result.content) ||
+    (result && result.result && Array.isArray(result.result.content) && result.result.content) ||
+    [];
+  for (const item of content) {
+    if (!item || typeof item !== "object" || item.type !== "text") continue;
+    const id = extractConversationId(parseJsonObject(item.text));
+    if (id) return id;
+  }
+  return "";
+}
+
 handlers.ontoolinput = (params) => {
-  const convId = extractConversationId(params && params.arguments) || extractConversationId(params);
+  const convId = extractToolInputConversationId(params);
   if (!convId) return;
   const prevSource = state.scopeSource;
-  if (setConversationScope(convId, "host")) {
+  if (setConversationScope(convId, "host") || prevSource !== state.scopeSource) {
     render();
     if (connected) void pollOnce(true);
-  } else if (prevSource !== state.scopeSource) {
-    render();
   }
 };
 handlers.ontoolresult = (result) => {
-  if (result && result.structuredContent) {
-    const sc = result.structuredContent;
-    const convId = extractConversationId(sc);
-    if (convId) {
-      const switched = setConversationScope(convId, "host");
+  const sc =
+    (result && result.structuredContent) ||
+    (result && result.result && result.result.structuredContent) ||
+    null;
+  const convId = extractToolResultConversationId(result, sc);
+  if (convId) {
+    const prevSource = state.scopeSource;
+    const switched = setConversationScope(convId, "host");
+    if (sc && extractConversationId(sc)) {
       mergePollResult(sc);
-      if (switched && connected) void pollOnce(true);
+    } else if (switched || prevSource !== state.scopeSource) {
+      render();
+    }
+    if ((switched || prevSource !== state.scopeSource) && connected) void pollOnce(true);
+    return;
+  }
+  if (!sc) return;
+  if (
+    Object.prototype.hasOwnProperty.call(sc, "conversation_id") &&
+    sc.conversation_id === null
+  ) {
+    if (state.scopeSource === "host") {
+      state.conversationId = null;
+      state.scopeSource = null;
+      state.showConversationPicker = false;
+      state.lastFocusSeq = null;
+      clearConversationCache();
+    } else if (state.conversationId) {
       return;
     }
-    if (
-      Object.prototype.hasOwnProperty.call(sc, "conversation_id") &&
-      sc.conversation_id === null
-    ) {
-      if (state.scopeSource === "host") {
-        state.conversationId = null;
-        state.scopeSource = null;
-        state.showConversationPicker = false;
-        clearConversationCache();
-      } else if (state.conversationId) {
-        return;
-      }
-    }
-    mergePollResult(sc);
   }
+  mergePollResult(sc);
 };
 handlers.onhostcontextchanged = (ctx) => {
-  const convId = extractConversationId(ctx);
-  if (convId && setConversationScope(convId, "host")) {
+  const convId = extractConversationId(ctx) || extractConversationId(ctx && ctx.hostContext);
+  const prevSource = state.scopeSource;
+  if (convId && (setConversationScope(convId, "host") || prevSource !== state.scopeSource)) {
     render();
     if (connected) void pollOnce(true);
     return;
@@ -168,7 +223,7 @@ async function boot() {
     hostCapabilities = (init && init.hostCapabilities) || {};
     hostContext = {};
     applyHostContext((init && init.hostContext) || {});
-    const initConvId = extractConversationId(hostContext);
+    const initConvId = extractConversationId(hostContext) || extractConversationId(init);
     if (initConvId) {
       setConversationScope(initConvId, "host");
     }

@@ -175,14 +175,27 @@ export function createSidebarHarness(opts: SidebarHarnessOptions = {}) {
     clearTimeout: () => {},
   };
 
+  let nextTimerId = 1;
+  const pollTimers = new Map<number, () => void>();
+  const fakeSetTimeout = (fn: () => void, ms?: number) => {
+    const id = nextTimerId++;
+    if (typeof ms === "number" && ms > 0 && ms <= 2000) {
+      pollTimers.set(id, fn);
+    }
+    return id;
+  };
+  const fakeClearTimeout = (id?: number) => {
+    if (typeof id === "number") pollTimers.delete(id);
+  };
+
   const context = vm.createContext({
     window: windowObj,
     document: documentObj,
     console,
     setInterval: () => 0,
     clearInterval: () => {},
-    setTimeout: () => 0,
-    clearTimeout: () => {},
+    setTimeout: fakeSetTimeout,
+    clearTimeout: fakeClearTimeout,
     Date,
     Math,
     Map,
@@ -238,6 +251,11 @@ export function createSidebarHarness(opts: SidebarHarnessOptions = {}) {
     sendFromHost,
     respond,
     flush,
+    runPollTimer: () => {
+      const fns = Array.from(pollTimers.values());
+      pollTimers.clear();
+      for (const fn of fns) fn();
+    },
     triggerSystemThemeChange,
     dispatchDoc: (type: string, event: Record<string, unknown> = {}) => {
       for (const fn of docListeners.get(type) ?? []) fn(event);
