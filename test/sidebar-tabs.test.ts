@@ -458,7 +458,11 @@ describe("Sidebar tab close button", () => {
 
   it("distinguishes local initialization errors from connection failures", async () => {
     const harness = createSidebarHarness({
-      transformScript: (src) => src.replace(/^const APP_VERSION = .*;\n/m, ""),
+      transformScript: (src) =>
+        src.replace(
+          "const initParams = {",
+          'throw new Error("local init boom");\n    const initParams = {',
+        ),
     });
     await harness.flush();
 
@@ -478,7 +482,7 @@ describe("Sidebar tab close button", () => {
     };
     assert.equal(warningsBar.style.display, "block");
     assert.ok(warningsBar.className.includes("error"));
-    assert.match(warningsBar.textContent, /^Telra couldn't start: .*APP_VERSION/);
+    assert.equal(warningsBar.textContent, "Telra couldn't start: local init boom");
     const topbar = harness.elementsById.get("topbar") as { style: { display?: string } };
     assert.equal(topbar.style.display, "");
 

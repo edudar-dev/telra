@@ -214,9 +214,10 @@ handlers.onhostcontextchanged = (ctx) => {
 async function boot() {
   let stage = "init";
   try {
+    const appVersion = typeof APP_VERSION === "string" && APP_VERSION ? APP_VERSION : "0.0.0";
     const initParams = {
       protocolVersion: "2026-01-26",
-      appInfo: { name: "telra", version: APP_VERSION },
+      appInfo: { name: "telra", version: appVersion },
       appCapabilities: {},
     };
     stage = "connect";

@@ -32,7 +32,8 @@ token burn.
 ## Architecture
 
 1. **Local Worker Daemon (`src/daemon.ts`):** Auto-started on demand, listening on a
-   per-user Unix domain socket (`0600` runtime file at `/tmp/telra-<uid>/runtime.json`;
+   per-user Unix domain socket (`0600` runtime file at `/tmp/telra-<uid>/runtime.json`, in a
+   directory that is refused if another user owns it;
    falls back to `127.0.0.1` + ephemeral Bearer token when `TELRA_TRANSPORT=tcp` or
    socket paths exceed 100 bytes). Owns the warm `agy acp --sandbox` process (set
    `TELRA_PROCESS_PER_SESSION=1` or pass `--process-per-session` for crash isolation),
@@ -121,9 +122,8 @@ ln -s "$(pwd)" ~/.gemini/config/plugins/telra
 To reload after edits:
 
 - Toggle **Telra** in Antigravity **MCP Servers** settings, or restart just the
-  `telra_workers` server.
-- For UI-only edits under `ui/`, reopening the Telra pane picks up changes immediately
-  without rebuilding (read via `TELRA_SIDEBAR_HTML`).
+  `telra_workers` server (including after UI-only edits under `ui/`, since the server
+  snapshots sidebar assets at startup to avoid version skew across updates).
 
 Releases are described in [docs/releasing.md](docs/releasing.md), and the
 <https://telra.edudar.dev> website in [docs/website.md](docs/website.md).
