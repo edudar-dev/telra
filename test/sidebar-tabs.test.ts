@@ -220,8 +220,10 @@ describe("Sidebar tab close button", () => {
     });
     await new Promise((resolve) => setTimeout(resolve, 0));
 
-    assert.equal(switcher.children.length, 1);
-    assert.equal((switcher.children[0] as unknown as { textContent: string }).textContent, "Telra");
+    assert.equal(switcher.children.length, 0);
+    const topbar = harness.elementsById.get("topbar") as { style: { display: string } };
+    // Host-scoped, so no switch button either: the emptied bar goes away.
+    assert.equal(topbar.style.display, "none");
   });
 
   it("closes a non-active worker tab without switching active selection", async () => {
@@ -433,6 +435,8 @@ describe("Sidebar tab close button", () => {
     assert.equal(warningsBar.style.display, "block");
     assert.ok(warningsBar.className.includes("error"));
     assert.equal(warningsBar.textContent, "Init failed: bridge timeout");
+    const topbar = harness.elementsById.get("topbar") as { style: { display?: string } };
+    assert.equal(topbar.style.display, "");
     assert.match(stream.innerHTML, /Unable to connect to host/);
   });
 });

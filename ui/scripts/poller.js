@@ -2,6 +2,7 @@ function render() {
   const worker = getActiveWorker();
   renderSwitcher();
   renderConfigBar(worker);
+  renderTopbarVisibility();
   renderStream(worker);
   renderComposer(worker);
   renderContextUsage(worker);
