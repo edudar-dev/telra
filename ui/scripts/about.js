@@ -212,7 +212,8 @@ function renderAboutDialog() {
         : "error";
   setBadge(els.aboutConnectionBadge, snap.connectionState, connLevel);
 
-  const serverVerLabel = snap.mcpVersion || snap.daemonVersion || "unknown";
+  const differingDaemon = snap.daemonMismatch && !snap.mcpMismatch ? snap.daemonVersion : null;
+  const serverVerLabel = differingDaemon || snap.mcpVersion || snap.daemonVersion || "unknown";
   setAboutText("aboutServerVersionValue", serverVerLabel);
   if (els.aboutServerVersionBadge) {
     if (snap.versionMismatch) {
@@ -231,11 +232,16 @@ function renderAboutDialog() {
       const parts = [];
       if (snap.mcpMismatch) parts.push(`MCP server is ${snap.mcpVersion}`);
       if (snap.daemonMismatch) parts.push(`daemon is ${snap.daemonVersion}`);
+      const advice = [];
+      if (snap.mcpMismatch) advice.push("Reload the panel to load updated assets.");
+      if (snap.daemonMismatch) {
+        advice.push("Run telra-ctl stop-daemon to replace the old daemon; this ends its workers.");
+      }
       els.aboutMismatchAlert.hidden = false;
       els.aboutMismatchAlert.classList.remove("error");
       writeText(
         els.aboutMismatchAlert,
-        `Version mismatch: sidebar UI is ${snap.version}, ${parts.join(" and ")}. Reload the panel to load updated assets.`,
+        `Version mismatch: sidebar UI is ${snap.version}, ${parts.join(" and ")}. ${advice.join(" ")}`,
       );
     } else if (snap.initError) {
       els.aboutMismatchAlert.hidden = false;

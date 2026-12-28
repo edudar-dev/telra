@@ -403,3 +403,14 @@ describe("About dialog live updates", () => {
     assert.equal(writes, 0);
   });
 });
+
+describe("About dialog version mismatch advice", () => {
+  it("tells the user to stop an old daemon and shows its version", async () => {
+    const h = await openWithDiagnostics({ mcp_version: VERSION, daemon_version: "0.0.1" });
+    openAbout(h);
+    const alert = String(h.getEl("aboutMismatchAlert").textContent);
+    assert.match(alert, /telra-ctl stop-daemon/);
+    assert.ok(!alert.includes("Reload the panel"));
+    assert.equal(h.getEl("aboutServerVersionValue").textContent, "0.0.1");
+  });
+});
