@@ -1547,3 +1547,17 @@ describe("sidebar context window popover", () => {
     assert.equal(ctxBtn.style.display, "none");
   });
 });
+
+describe("sidebar host bridge", () => {
+  it("answers only messages sent by the host window", () => {
+    const harness = createSidebarHarness();
+    const ping = { jsonrpc: "2.0", id: 901, method: "ping" };
+    const replies = () => harness.postedMessages.filter((message) => message.id === ping.id).length;
+
+    harness.sendFrom({}, ping);
+    assert.equal(replies(), 0);
+
+    harness.sendFromHost(ping);
+    assert.equal(replies(), 1);
+  });
+});
