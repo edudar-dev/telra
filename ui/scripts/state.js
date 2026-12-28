@@ -15,6 +15,9 @@ export const state = {
   pollFailureCount: 0,
   pollError: null,
   pollStale: false,
+  // Only scheduled retries advance the backoff; event-driven ones must not.
+  pollRetryStep: 0,
+  lastImmediateRetryAt: null,
   lastPollSuccessAt: null,
   lastConfigWorkerId: null,
   lastStreamKey: "",

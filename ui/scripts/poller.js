@@ -242,21 +242,32 @@ function recordPollFailure(message) {
   if (state.pollFailureCount >= POLL_ERROR_THRESHOLD) {
     state.pollStale = true;
   }
-  // While stale, every failure changes the attempt number in the warning.
+  // While stale, a failure can change the error or attempt number in the warning.
   if (state.pollStale) render();
 }
 
 function getPollRetryAttempt() {
-  return state.pollFailureCount - POLL_ERROR_THRESHOLD + 1;
+  return state.pollRetryStep + 1;
 }
 
 function getPollRetryDelayMs() {
-  const delay = POLL_RETRY_BASE_DELAY_MS * 2 ** (getPollRetryAttempt() - 1);
+  const delay = POLL_RETRY_BASE_DELAY_MS * 2 ** state.pollRetryStep;
   return Math.min(delay, POLL_RETRY_MAX_DELAY_MS);
 }
 
+// Hosts can fire several triggers at once, so they share one cooldown.
 function retryPollNowIfStale() {
-  if (connected && state.pollStale) void pollOnce(true);
+  if (!connected || !state.pollStale) return;
+  const now = Date.now();
+  const last = state.lastImmediateRetryAt;
+  if (last !== null && now - last < POLL_IMMEDIATE_RETRY_COOLDOWN_MS) return;
+  state.lastImmediateRetryAt = now;
+  void pollOnce(true);
+}
+
+function runScheduledPoll() {
+  if (state.pollStale && !state.pollInFlight) state.pollRetryStep += 1;
+  void pollOnce(false);
 }
 
 function resetPollFailures() {
@@ -264,6 +275,8 @@ function resetPollFailures() {
   state.pollFailureCount = 0;
   state.pollError = null;
   state.pollStale = false;
+  state.pollRetryStep = 0;
+  state.lastImmediateRetryAt = null;
   state.lastPollSuccessAt = Date.now();
   return wasStale;
 }
@@ -279,7 +292,7 @@ function scheduleNextPoll() {
   );
   const healthyDelay = hasActive ? POLL_ACTIVE_DELAY_MS : POLL_IDLE_DELAY_MS;
   const delay = state.pollStale ? getPollRetryDelayMs() : healthyDelay;
-  state.pollTimer = setTimeout(() => void pollOnce(false), delay);
+  state.pollTimer = setTimeout(runScheduledPoll, delay);
 }
 
 async function pollOnce(force) {

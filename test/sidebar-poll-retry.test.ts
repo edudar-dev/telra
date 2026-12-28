@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
-import { describe, it } from "node:test";
+import { describe, it, mock } from "node:test";
 import { createSidebarHarness } from "./helpers/sidebar-harness.ts";
 
 const CONVERSATION_ID = "conv-retry";
 const FAILURES_BEFORE_STALE = 3;
 const ACTIVE_DELAY_MS = 400;
+const IMMEDIATE_RETRY_COOLDOWN_MS = 5000;
 const RETRY_DELAYS_MS = [1000, 2000, 4000, 8000, 16000, 30000, 30000];
 
 type Harness = ReturnType<typeof createSidebarHarness>;
@@ -145,5 +146,56 @@ describe("immediate retry while stale", () => {
     harness.dispatchDoc("visibilitychange");
     await harness.flush();
     assert.equal(polls(harness).length, before);
+  });
+});
+
+describe("bursts of immediate retry triggers", () => {
+  const contextChange = (harness: Harness) =>
+    harness.sendFromHost({
+      jsonrpc: "2.0",
+      method: "ui/notifications/host-context-changed",
+      params: { theme: "light" },
+    });
+
+  it("sends one poll for a tab return and leaves the backoff where it was", async () => {
+    const harness = await goStale();
+    const before = polls(harness).length;
+    harness.dispatchDoc("visibilitychange");
+    harness.dispatchWindow("focus");
+    await harness.flush();
+    await fail(harness);
+    assert.equal(polls(harness).length, before + 1);
+    assert.deepEqual(harness.pendingPollDelays(), [RETRY_DELAYS_MS[0]]);
+    assert.match(warningText(harness), /\(attempt 1\)/);
+  });
+
+  it("allows another immediate retry only after the cooldown", async (t) => {
+    mock.timers.enable({ apis: ["Date"] });
+    t.after(() => mock.timers.reset());
+    const harness = await goStale();
+    const before = polls(harness).length;
+    const triggerAndFail = async () => {
+      contextChange(harness);
+      await harness.flush();
+      await fail(harness);
+    };
+    for (let i = 0; i < 6; i += 1) await triggerAndFail();
+    assert.equal(polls(harness).length, before + 1);
+    mock.timers.tick(IMMEDIATE_RETRY_COOLDOWN_MS);
+    await triggerAndFail();
+    assert.equal(polls(harness).length, before + 2);
+    assert.deepEqual(harness.pendingPollDelays(), [RETRY_DELAYS_MS[0]]);
+  });
+
+  it("retries at once in a new stale episode", async () => {
+    const harness = await goStale();
+    harness.dispatchWindow("focus");
+    await harness.flush();
+    await succeed(harness);
+    for (let i = 0; i < FAILURES_BEFORE_STALE; i += 1) await retryAndFail(harness);
+    const before = polls(harness).length;
+    harness.dispatchWindow("focus");
+    await harness.flush();
+    assert.equal(polls(harness).length, before + 1);
   });
 });
