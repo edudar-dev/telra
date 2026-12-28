@@ -11,13 +11,16 @@ export function sanitizeDiagnosticText(raw, maxLength = DIAG_ERROR_MAX_LENGTH) {
   let text = String(raw);
   text = text.replace(/\bBearer\s+\S+/gi, "Bearer [redacted]");
   text = text.replace(
-    /\b(token|csrf(?:token)?|secret|password|apikey|api_key|authorization)(["']?\s*[:=]\s*["']?)[^\s"',;)]+/gi,
+    /([\w-]*(?:token|secret|password|passwd|api[-_]?key|authorization|csrf|conversation[-_]?id)[\w-]*)(["']?\s*[:=]\s*["']?)(?!Bearer \[)[^\s"',;)&}]+/gi,
     "$1$2[redacted]",
   );
   text = text.replace(/\bfile:\/\/\S+/gi, "[path]");
-  text = text.replace(/\/(?:Users|home|var|tmp|private)\/[^\s:,;'")]+/g, "[path]");
+  // Any absolute or home-relative path of two or more segments; URL paths follow a host.
+  text = text.replace(/(?<![\w.\]/-])~?\/(?:[\w.@+-]+\/)+[^\s:,;'")]*/g, "[path]");
   text = text.replace(/\b[A-Za-z]:\\[^\s:,;'")]+/g, "[path]");
   text = text.replace(/\b(?:127\.0\.0\.1|localhost):\d+\b/gi, "[local]");
+  text = text.replace(/\[::1\](?::\d+)?/g, "[local]");
+  text = text.replace(/\b[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\b/gi, "[id]");
   text = text.replace(/\s+/g, " ").trim();
   if (maxLength > 0 && text.length > maxLength) {
     return `${text.slice(0, maxLength - 1)}…`;
@@ -80,7 +83,11 @@ export function buildDiagnosticsSnapshot(input) {
         ? "unhealthy"
         : "unknown";
   const scopeSource = input.scopeSource || "none";
-  const lastPollError = input.lastPollError ? sanitizeDiagnosticText(input.lastPollError) : null;
+  // Conversation IDs have no fixed shape, so the current one is removed by value.
+  const rawPollError = input.conversationId
+    ? String(input.lastPollError || "").replaceAll(input.conversationId, "[id]")
+    : input.lastPollError;
+  const lastPollError = rawPollError ? sanitizeDiagnosticText(rawPollError) : null;
   const initError = input.initError
     ? sanitizeDiagnosticText(formatInitErrorWarning(input.initError))
     : null;
@@ -163,6 +170,7 @@ function getCurrentDiagnosticsSnapshot(nowMs = Date.now()) {
     lastPollError: state.pollError,
     lastPollOkAt,
     serverDiagnostics: state.serverDiagnostics,
+    conversationId: state.conversationId,
     scopeSource: state.scopeSource,
     workers: state.workers,
     nowMs,

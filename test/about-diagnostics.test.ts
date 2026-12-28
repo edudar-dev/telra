@@ -97,6 +97,35 @@ describe("ui/scripts/about.js helpers", () => {
     assert.match(cleaned, /\[path\]/);
     assert.match(cleaned, /\[local\]/);
 
+    const secrets = [
+      "access_token=abc123",
+      "ANTIGRAVITY_CSRF_TOKEN=abc123",
+      "GEMINI_API_KEY=abc123",
+      "client_secret=abc123",
+      "api-key: abc123",
+      '"csrfToken":"abc123"',
+      "conversation_id=abc123",
+    ];
+    for (const secret of secrets) {
+      assert.ok(!about.sanitizeDiagnosticText(secret).includes("abc123"), secret);
+    }
+    for (const file of [
+      "/run/user/501/telra/d.sock",
+      "/root/x",
+      "/opt/y",
+      "/Volumes/Work/z",
+      "~/notes/a.txt",
+      "path:/Users/alice/a",
+    ]) {
+      assert.match(about.sanitizeDiagnosticText(`at ${file}`), /\[path\]$/, file);
+    }
+    assert.equal(about.sanitizeDiagnosticText("http://[::1]:4000"), "http://[local]");
+    assert.equal(
+      about.sanitizeDiagnosticText("no such 0f8fad5b-d9cb-469f-a165-70867728950e"),
+      "no such [id]",
+    );
+    assert.equal(about.sanitizeDiagnosticText("GET http://example.com/a"), "GET http://example.com/a");
+
     const truncated = about.sanitizeDiagnosticText("x".repeat(200), 120);
     assert.equal(truncated.length, 120);
     assert.ok(truncated.endsWith("…"));
@@ -125,7 +154,7 @@ describe("ui/scripts/about.js helpers", () => {
       connected: true,
       initError: null,
       pollErrorCount: 2,
-      lastPollError: "HTTP 500 Bearer tok-123 at /Users/alice/app",
+      lastPollError: "HTTP 500 Bearer tok-123 at /Users/alice/app for conv-private",
       lastPollOkAt: "2026-12-27T11:59:50.000Z",
       serverDiagnostics: {
         mcpVersion: "0.2.0",
@@ -134,6 +163,7 @@ describe("ui/scripts/about.js helpers", () => {
         daemonPid: 99999,
         daemonStartedAt: "2026-12-27T11:00:00.000Z",
       },
+      conversationId: "conv-private",
       scopeSource: "host",
       workers: [
         { worker_id: "w-1", status: "running" },
@@ -160,6 +190,7 @@ describe("ui/scripts/about.js helpers", () => {
     assert.match(md, /Scope source: host/);
     assert.match(md, /Workers: 2 open \(1 active\)/);
     assert.ok(!md.includes("tok-123"));
+    assert.ok(!md.includes("conv-private"));
     assert.ok(!md.includes("/Users/alice"));
     assert.ok(!md.includes("99999"), "copied snippet should omit daemon PID");
   });
