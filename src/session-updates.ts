@@ -57,7 +57,13 @@ export function applySessionUpdate(
   if (updateType === "tool_call" || updateType === "tool_call_update") {
     callbacks.markPendingSteersApplied(worker);
     const toolCallId = String(update.toolCallId ?? update.id ?? "");
-    const title = String(update.title ?? update.name ?? toolCallId);
+    const previousTitle = toolCallId ? worker.toolStates.get(toolCallId)?.title : undefined;
+    const rawTitle = update.title ?? update.name;
+    const incomingTitle = rawTitle !== undefined && rawTitle !== null ? String(rawTitle) : "";
+    const title =
+      incomingTitle && (!toolCallId || incomingTitle !== toolCallId || !previousTitle)
+        ? incomingTitle
+        : previousTitle || incomingTitle || toolCallId;
     const status = String(update.status ?? "in_progress");
     const kind = typeof update.kind === "string" ? update.kind : undefined;
     if (toolCallId) {
