@@ -11,11 +11,11 @@ token burn.
 - **Exact per-worker configuration:** Applies `model` -> `thought_level` -> `mode`
   (`default`, `accept-edits`, `auto`, `always-proceed` / Turbo, `plan`) in strict order
   at spawn time or live from the sidebar.
-- **Interactive Telra sidebar (`ui/sidebar.html`):** Matches Antigravity's theme and
-  active preset accent, displays live streaming output (thoughts, chunks, tool calls,
-  diffs), context-usage indicators, inline permission cards, mid-turn steering and
-  interruption, per-tab close buttons (hiding closed workers), and a quiet waiting state
-  with an explicit fallback conversation picker when opened unscoped.
+- **Interactive Telra sidebar:** Matches Antigravity's theme and active preset accent,
+  displays live streaming output (thoughts, chunks, tool calls, diffs), context-usage
+  indicators, inline permission cards, mid-turn steering and interruption, per-tab close
+  buttons (hiding closed workers), and a quiet waiting state with an explicit fallback
+  conversation picker when opened unscoped.
 - **Conversation-scoped isolation:** Workers and `main` inbox messages are strictly
   scoped to the spawning `conversation_id`, automatically injected by the `PreToolUse`
   hook (`hooks.json` -> `bin/telra-hook`) and documented in `rules/AGENTS.md`.
@@ -44,11 +44,12 @@ token burn.
 3. **Conversation-Scoping Hook & Rule (`hooks.json`, `src/hook.ts`, `rules/AGENTS.md`):**
    Injects the active Antigravity `conversation_id` into `telra_workers` tool calls so
    workers stay isolated per conversation.
-4. **Single-File `aux_pane` UI (`ui/sidebar.html`):** Self-contained HTML/CSS/JS MCP App
-   (`SEP-1865`) mounted with `type: "aux_pane"`, `title: "Telra"`,
-   `tabKey: "resourceUri"`, `hideFloatingComposer: true`. Uses a single deduplicated
-   polling loop (400ms active / 1500ms idle) with at most one `poll_events` call in
-   flight.
+4. **`aux_pane` UI (`ui/`):** MCP App (`SEP-1865`) served as one self-contained
+   HTML/CSS/JS document, which `src/sidebar-html.ts` assembles from `ui/template.html`,
+   `ui/styles/` and `ui/scripts/`. It is mounted with `type: "aux_pane"`,
+   `title: "Telra"`, `tabKey: "resourceUri"`, `hideFloatingComposer: true`, and uses a
+   single deduplicated polling loop (400ms active / 1500ms idle) with at most one
+   `poll_events` call in flight.
 5. **Thin CLI Waiter (`bin/telra-ctl`):** Connects to the daemon socket for `wait`,
    `list`, `close`, `status`, and `stop-daemon`, auto-scoping to
    `ANTIGRAVITY_CONVERSATION_ID` (override with `--conversation-id <id>` or `--all`).
@@ -195,7 +196,8 @@ npm run build:release
   socket.
 - `TELRA_RUNTIME_DIR`: Override the runtime/state directory (defaults to
   `/tmp/telra-<uid>`).
-- `TELRA_SIDEBAR_HTML`: Override the path to `ui/sidebar.html`.
+- `TELRA_SIDEBAR_HTML`: Override the sidebar source with a directory laid out like
+  `ui/` or a single HTML file (defaults to the bundled `ui/`).
 - `TELRA_AGENTS_DIR`: Override the directory containing `<agent>.md` role files
   for `spawn_worker({ agent })` (defaults to `~/.gemini/config/agents`).
 - `TELRA_MAX_SPAWN_DEPTH`: Maximum nested child-worker spawn depth allowed via
