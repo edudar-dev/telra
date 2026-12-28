@@ -256,6 +256,7 @@ describe("AcpClient permission responses", () => {
 
       const firstRequestSeen = createDeferred<void>();
       const secondRequestSeen = createDeferred<void>();
+      const secondReceived = createDeferred<void>();
       const firstExited = createDeferred<void>();
       const firstPermission = createDeferred<{
         outcome: { outcome: "selected"; optionId: string } | { outcome: "cancelled" };
@@ -281,6 +282,7 @@ describe("AcpClient permission responses", () => {
         onSessionUpdate: (params) => {
           if (callCount >= 2 && params.received && typeof params.received === "object") {
             receivedBySecond.push(params.received as Record<string, unknown>);
+            secondReceived.resolve();
           }
         },
         onExit: () => {
@@ -308,7 +310,7 @@ describe("AcpClient permission responses", () => {
         assert.deepEqual(receivedBySecond, []);
 
         secondPermission.resolve({ outcome: { outcome: "selected", optionId: "fresh_allow" } });
-        await waitForMicrotasks();
+        await secondReceived.promise;
         assert.deepEqual(receivedBySecond, [
           {
             jsonrpc: "2.0",
