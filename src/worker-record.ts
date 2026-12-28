@@ -30,6 +30,8 @@ export interface QueuedPeerMessage {
 export interface WorkerRecord {
   workerId: string;
   conversationId: string;
+  parentWorkerId?: string;
+  depth: number;
   name: string;
   cwd: string;
   sessionId: string;

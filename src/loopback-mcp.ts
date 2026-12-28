@@ -1,21 +1,186 @@
 import crypto from "node:crypto";
 import http from "node:http";
-import type { PostMessageResult } from "./types.ts";
+import {
+  VALID_MODES,
+  WorkerError,
+  type CloseWorkerResult,
+  type CompactWorkerSummary,
+  type FollowUpWorkerResult,
+  type PostMessageResult,
+  type SpawnWorkerInput,
+  type SpawnWorkerResult,
+  type WorkerResultPayload,
+} from "./types.ts";
 
-export type PostMessageHandler = (
-  senderWorkerId: string,
-  recipient: string,
-  body: string,
-) => Promise<PostMessageResult> | PostMessageResult;
+export type BusSpawnWorkerInput = Omit<SpawnWorkerInput, "conversation_id" | "parent_worker_id">;
+
+export interface LoopbackMcpHandlers {
+  postMessage: (
+    senderWorkerId: string,
+    recipient: string,
+    body: string,
+  ) => Promise<PostMessageResult> | PostMessageResult;
+  spawnWorker: (
+    callerWorkerId: string,
+    input: BusSpawnWorkerInput,
+  ) => Promise<SpawnWorkerResult> | SpawnWorkerResult;
+  followUpWorker: (
+    callerWorkerId: string,
+    workerId: string,
+    prompt: string,
+    interrupt?: boolean,
+  ) => Promise<FollowUpWorkerResult> | FollowUpWorkerResult;
+  getWorkerResult: (
+    callerWorkerId: string,
+    workerId: string,
+    tailLines?: number,
+  ) => Promise<WorkerResultPayload> | WorkerResultPayload;
+  listWorkers: (
+    callerWorkerId: string,
+  ) =>
+    | Promise<{ conversation_id: string | null; workers: CompactWorkerSummary[] }>
+    | { conversation_id: string | null; workers: CompactWorkerSummary[] };
+  closeWorker: (
+    callerWorkerId: string,
+    workerId: string,
+  ) => Promise<CloseWorkerResult> | CloseWorkerResult;
+}
+
+export const TETHER_BUS_TOOLS = [
+  {
+    name: "post_message",
+    description:
+      'Send a message to another worker in the current conversation (recipient=worker_id or worker name, with or without leading @) or to the main orchestrator inbox (recipient="main").',
+    inputSchema: {
+      type: "object",
+      properties: {
+        recipient: {
+          type: "string",
+          description: 'Target worker_id, worker name (with or without leading @), or "main"',
+        },
+        body: { type: "string", description: "Message text" },
+      },
+      required: ["recipient", "body"],
+    },
+  },
+  {
+    name: "spawn_worker",
+    description:
+      "Spawn a child agy acp worker session in the same conversation with exact model, thought_level (effort), and mode settings. Non-blocking; returns { worker_id, conversation_id, parent_worker_id, depth, status, warnings }.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        name: { type: "string", description: "Short human-readable worker name." },
+        prompt: { type: "string", description: "Initial task prompt for the worker." },
+        cwd: {
+          type: "string",
+          description: "Working directory for the worker session. Defaults to the caller's cwd.",
+        },
+        model: { type: "string", description: "Model ID (applied first)." },
+        thought_level: {
+          type: "string",
+          description: "Reasoning effort level (applied second, e.g. low, medium, high).",
+        },
+        mode: {
+          type: "string",
+          enum: [...VALID_MODES],
+          description:
+            "Execution mode (applied third). Defaults to the caller's mode and cannot be more permissive than the caller's mode.",
+        },
+      },
+      required: ["prompt"],
+    },
+  },
+  {
+    name: "follow_up_worker",
+    description:
+      "Send a follow-up prompt to an existing worker in the current conversation. Non-blocking immediate ACK. If the worker is running and interrupt is false, steers mid-turn; if interrupt is true, cancels the active turn first.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        worker_id: { type: "string" },
+        prompt: { type: "string" },
+        interrupt: { type: "boolean", default: false },
+      },
+      required: ["worker_id", "prompt"],
+    },
+  },
+  {
+    name: "get_worker_result",
+    description:
+      "Fetch a worker's final assistant message, modified files/tool summary, and error/warning state without dumping raw streaming logs.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        worker_id: { type: "string" },
+        tail_lines: {
+          type: "number",
+          description: "Optional maximum trailing lines of final_message to return.",
+        },
+      },
+      required: ["worker_id"],
+    },
+  },
+  {
+    name: "list_workers",
+    description:
+      "List compact status summaries for active and recent worker sessions in the current conversation.",
+    inputSchema: {
+      type: "object",
+      properties: {},
+    },
+  },
+  {
+    name: "close_worker",
+    description: "Cancel and close/archive a worker session in the current conversation.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        worker_id: { type: "string" },
+      },
+      required: ["worker_id"],
+    },
+  },
+];
+
+function sendJsonRpcResult(
+  res: http.ServerResponse,
+  id: string | number | null,
+  result: unknown,
+): void {
+  res.writeHead(200, { "Content-Type": "application/json" });
+  res.end(JSON.stringify({ jsonrpc: "2.0", id, result }));
+}
+
+function sendStructuredToolError(
+  res: http.ServerResponse,
+  id: string | number | null,
+  code: string,
+  message: string,
+  details?: Record<string, unknown>,
+): void {
+  const payload = {
+    error: {
+      code,
+      message,
+      ...(details ? { details } : {}),
+    },
+  };
+  sendJsonRpcResult(res, id, {
+    isError: true,
+    content: [{ type: "text", text: JSON.stringify(payload) }],
+    structuredContent: payload,
+  });
+}
 
 export class LoopbackMcpServer {
   private server: http.Server | null = null;
   private tokens = new Map<string, string>(); // token -> workerId
   private port = 0;
-  private onPostMessage: PostMessageHandler;
+  private handlers: LoopbackMcpHandlers;
 
-  constructor(onPostMessage: PostMessageHandler) {
-    this.onPostMessage = onPostMessage;
+  constructor(handlers: LoopbackMcpHandlers) {
+    this.handlers = handlers;
   }
 
   get url(): string {
@@ -36,6 +201,139 @@ export class LoopbackMcpServer {
     }
   }
 
+  private async handleToolCall(
+    res: http.ServerResponse,
+    id: string | number | null,
+    callerWorkerId: string,
+    name: string,
+    args: Record<string, unknown>,
+  ): Promise<void> {
+    try {
+      switch (name) {
+        case "post_message": {
+          const recipient = String(args.recipient ?? "").trim();
+          const body = String(args.body ?? "");
+          if (!recipient || !body) {
+            sendStructuredToolError(res, id, "INVALID_INPUT", "recipient and body are required");
+            return;
+          }
+          const outcome = await this.handlers.postMessage(callerWorkerId, recipient, body);
+          sendJsonRpcResult(res, id, {
+            ...(outcome.ok ? {} : { isError: true }),
+            content: [{ type: "text", text: JSON.stringify(outcome) }],
+            structuredContent: outcome,
+          });
+          return;
+        }
+
+        case "spawn_worker": {
+          const prompt = typeof args.prompt === "string" ? args.prompt : "";
+          if (!prompt.trim()) {
+            sendStructuredToolError(res, id, "INVALID_INPUT", "prompt is required");
+            return;
+          }
+          const input: BusSpawnWorkerInput = {
+            prompt,
+            ...(typeof args.name === "string" ? { name: args.name } : {}),
+            ...(typeof args.cwd === "string" ? { cwd: args.cwd } : {}),
+            ...(typeof args.model === "string" ? { model: args.model } : {}),
+            ...(typeof args.thought_level === "string"
+              ? { thought_level: args.thought_level }
+              : {}),
+            ...(typeof args.mode === "string" ? { mode: args.mode } : {}),
+          };
+          const outcome = await this.handlers.spawnWorker(callerWorkerId, input);
+          sendJsonRpcResult(res, id, {
+            content: [{ type: "text", text: JSON.stringify(outcome) }],
+            structuredContent: outcome,
+          });
+          return;
+        }
+
+        case "follow_up_worker": {
+          const workerId = typeof args.worker_id === "string" ? args.worker_id.trim() : "";
+          const prompt = typeof args.prompt === "string" ? args.prompt : "";
+          if (!workerId || !prompt.trim()) {
+            sendStructuredToolError(res, id, "INVALID_INPUT", "worker_id and prompt are required");
+            return;
+          }
+          const interrupt = Boolean(args.interrupt);
+          const outcome = await this.handlers.followUpWorker(
+            callerWorkerId,
+            workerId,
+            prompt,
+            interrupt,
+          );
+          sendJsonRpcResult(res, id, {
+            content: [{ type: "text", text: JSON.stringify(outcome) }],
+            structuredContent: outcome,
+          });
+          return;
+        }
+
+        case "get_worker_result": {
+          const workerId = typeof args.worker_id === "string" ? args.worker_id.trim() : "";
+          if (!workerId) {
+            sendStructuredToolError(res, id, "INVALID_INPUT", "worker_id is required");
+            return;
+          }
+          const tailLines =
+            typeof args.tail_lines === "number" &&
+            Number.isFinite(args.tail_lines) &&
+            args.tail_lines > 0
+              ? Math.floor(args.tail_lines)
+              : undefined;
+          const outcome = await this.handlers.getWorkerResult(callerWorkerId, workerId, tailLines);
+          sendJsonRpcResult(res, id, {
+            content: [{ type: "text", text: JSON.stringify(outcome) }],
+            structuredContent: outcome,
+          });
+          return;
+        }
+
+        case "list_workers": {
+          const outcome = await this.handlers.listWorkers(callerWorkerId);
+          sendJsonRpcResult(res, id, {
+            content: [{ type: "text", text: JSON.stringify(outcome.workers) }],
+            structuredContent: outcome,
+          });
+          return;
+        }
+
+        case "close_worker": {
+          const workerId = typeof args.worker_id === "string" ? args.worker_id.trim() : "";
+          if (!workerId) {
+            sendStructuredToolError(res, id, "INVALID_INPUT", "worker_id is required");
+            return;
+          }
+          const outcome = await this.handlers.closeWorker(callerWorkerId, workerId);
+          sendJsonRpcResult(res, id, {
+            content: [{ type: "text", text: JSON.stringify(outcome) }],
+            structuredContent: outcome,
+          });
+          return;
+        }
+
+        default: {
+          sendStructuredToolError(res, id, "UNKNOWN_TOOL", `Unknown tool: ${name}`);
+          return;
+        }
+      }
+    } catch (err) {
+      if (err instanceof WorkerError) {
+        const payload = err.toJSON();
+        sendJsonRpcResult(res, id, {
+          isError: true,
+          content: [{ type: "text", text: JSON.stringify(payload) }],
+          structuredContent: payload,
+        });
+        return;
+      }
+      const message = err instanceof Error ? err.message : String(err);
+      sendStructuredToolError(res, id, "INTERNAL_ERROR", message);
+    }
+  }
+
   async start(): Promise<string> {
     if (this.server) return this.url;
 
@@ -48,8 +346,8 @@ export class LoopbackMcpServer {
 
       const authHeader = req.headers.authorization ?? "";
       const token = authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
-      const senderWorkerId = this.tokens.get(token);
-      if (!senderWorkerId) {
+      const callerWorkerId = this.tokens.get(token);
+      if (!callerWorkerId) {
         res.writeHead(401, { "Content-Type": "application/json" });
         res.end(JSON.stringify({ error: "Unauthorized" }));
         return;
@@ -82,18 +380,11 @@ export class LoopbackMcpServer {
       const id = msg.id ?? null;
 
       if (msg.method === "initialize") {
-        res.writeHead(200, { "Content-Type": "application/json" });
-        res.end(
-          JSON.stringify({
-            jsonrpc: "2.0",
-            id,
-            result: {
-              protocolVersion: "2024-11-05",
-              capabilities: { tools: {} },
-              serverInfo: { name: "tether_bus", version: "0.1.0" },
-            },
-          }),
-        );
+        sendJsonRpcResult(res, id, {
+          protocolVersion: "2024-11-05",
+          capabilities: { tools: {} },
+          serverInfo: { name: "tether_bus", version: "0.1.0" },
+        });
         return;
       }
 
@@ -104,34 +395,7 @@ export class LoopbackMcpServer {
       }
 
       if (msg.method === "tools/list") {
-        res.writeHead(200, { "Content-Type": "application/json" });
-        res.end(
-          JSON.stringify({
-            jsonrpc: "2.0",
-            id,
-            result: {
-              tools: [
-                {
-                  name: "post_message",
-                  description:
-                    'Send a message to another worker (recipient=worker_id or worker name, with or without leading @) or to the main orchestrator inbox (recipient="main").',
-                  inputSchema: {
-                    type: "object",
-                    properties: {
-                      recipient: {
-                        type: "string",
-                        description:
-                          'Target worker_id, worker name (with or without leading @), or "main"',
-                      },
-                      body: { type: "string", description: "Message text" },
-                    },
-                    required: ["recipient", "body"],
-                  },
-                },
-              ],
-            },
-          }),
-        );
+        sendJsonRpcResult(res, id, { tools: TETHER_BUS_TOOLS });
         return;
       }
 
@@ -139,64 +403,7 @@ export class LoopbackMcpServer {
         const params = msg.params ?? {};
         const name = String(params.name ?? "");
         const args = (params.arguments ?? {}) as Record<string, unknown>;
-        if (name !== "post_message") {
-          res.writeHead(200, { "Content-Type": "application/json" });
-          res.end(
-            JSON.stringify({
-              jsonrpc: "2.0",
-              id,
-              result: {
-                isError: true,
-                content: [{ type: "text", text: `Unknown tool: ${name}` }],
-              },
-            }),
-          );
-          return;
-        }
-        const recipient = String(args.recipient ?? "").trim();
-        const body = String(args.body ?? "");
-        if (!recipient || !body) {
-          res.writeHead(200, { "Content-Type": "application/json" });
-          res.end(
-            JSON.stringify({
-              jsonrpc: "2.0",
-              id,
-              result: {
-                isError: true,
-                content: [{ type: "text", text: "recipient and body are required" }],
-              },
-            }),
-          );
-          return;
-        }
-
-        try {
-          const outcome = await this.onPostMessage(senderWorkerId, recipient, body);
-          res.writeHead(200, { "Content-Type": "application/json" });
-          res.end(
-            JSON.stringify({
-              jsonrpc: "2.0",
-              id,
-              result: {
-                ...(outcome.ok ? {} : { isError: true }),
-                content: [{ type: "text", text: JSON.stringify(outcome) }],
-                structuredContent: outcome,
-              },
-            }),
-          );
-        } catch (err) {
-          res.writeHead(200, { "Content-Type": "application/json" });
-          res.end(
-            JSON.stringify({
-              jsonrpc: "2.0",
-              id,
-              result: {
-                isError: true,
-                content: [{ type: "text", text: err instanceof Error ? err.message : String(err) }],
-              },
-            }),
-          );
-        }
+        await this.handleToolCall(res, id, callerWorkerId, name, args);
         return;
       }
 

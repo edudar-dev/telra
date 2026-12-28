@@ -4,17 +4,22 @@ import { AcpClient, pickPermissionOption, type AcpMcpServerHttp } from "./acp-cl
 import { LoopbackMcpServer } from "./loopback-mcp.ts";
 import { applySessionUpdate } from "./session-updates.ts";
 import {
+  DEFAULT_MAX_SPAWN_DEPTH,
   extractOrderedConfigEntries,
   normalizeConversationId,
   WorkerError,
+  type CloseWorkerResult,
   type ConversationSummary,
+  type FollowUpWorkerResult,
   type MainInboxMessage,
   type PermissionOption,
   type PollEventsResult,
   type PostMessageResult,
   type SpawnWorkerInput,
+  type SpawnWorkerResult,
   type WorkerConfigInput,
   type WorkerEvent,
+  type WorkerMode,
   type WorkerResultPayload,
   type WorkerStatus,
   type WorkerSummary,
@@ -30,6 +35,7 @@ import {
   buildConversationSummaries,
   buildPollEventsResult,
   buildWorkerResult,
+  toCompactWorkerSummaries,
   toWorkerSummary,
 } from "./worker-views.ts";
 
@@ -44,7 +50,27 @@ export interface WorkerManagerOptions {
   enableLoopbackMcp?: boolean;
   enableAutoMentionHandoff?: boolean;
   maxAutoMentionHops?: number;
+  maxSpawnDepth?: number;
   cancelSettleTimeoutMs?: number;
+}
+
+const MODE_PERMISSIVENESS: Record<WorkerMode, number> = {
+  plan: 0,
+  default: 1,
+  "accept-edits": 2,
+  auto: 3,
+  "always-proceed": 4,
+};
+
+function getModePermissiveness(mode: string): number | undefined {
+  return MODE_PERMISSIVENESS[mode as WorkerMode];
+}
+
+function resolveMaxSpawnDepth(value: number | undefined): number {
+  if (typeof value === "number" && Number.isInteger(value) && value >= 0) {
+    return value;
+  }
+  return DEFAULT_MAX_SPAWN_DEPTH;
 }
 
 export class WorkerManager extends EventEmitter {
@@ -89,9 +115,46 @@ export class WorkerManager extends EventEmitter {
   async start(): Promise<void> {
     if (this.started) return;
     if (this.options.enableLoopbackMcp !== false) {
-      this.loopbackMcp = new LoopbackMcpServer((senderId, recipient, body) =>
-        this.handlePostMessage(senderId, recipient, body),
-      );
+      this.loopbackMcp = new LoopbackMcpServer({
+        postMessage: (senderId, recipient, body) =>
+          this.handlePostMessage(senderId, recipient, body),
+        spawnWorker: (callerId, input) => {
+          const caller = this.getBusCallerOrThrow(callerId);
+          return this.spawnWorker({
+            ...input,
+            conversation_id: caller.conversationId,
+            parent_worker_id: caller.workerId,
+          });
+        },
+        followUpWorker: (callerId, workerId, prompt, interrupt) => {
+          const caller = this.getBusCallerOrThrow(callerId);
+          if (workerId === caller.workerId) {
+            throw new WorkerError(
+              "INVALID_INPUT",
+              "A worker cannot follow up on itself",
+              undefined,
+              400,
+            );
+          }
+          return this.followUpWorker(workerId, prompt, Boolean(interrupt), caller.conversationId);
+        },
+        getWorkerResult: (callerId, workerId, tailLines) => {
+          const caller = this.getBusCallerOrThrow(callerId);
+          return this.getWorkerResult(workerId, tailLines, caller.conversationId);
+        },
+        listWorkers: (callerId) => {
+          const caller = this.getBusCallerOrThrow(callerId);
+          const workers = this.listWorkers(caller.conversationId, { strict: true });
+          return {
+            conversation_id: caller.conversationId || null,
+            workers: toCompactWorkerSummaries(workers),
+          };
+        },
+        closeWorker: (callerId, workerId) => {
+          const caller = this.getBusCallerOrThrow(callerId);
+          return this.closeWorker(workerId, caller.conversationId);
+        },
+      });
       await this.loopbackMcp.start();
     }
     this.started = true;
@@ -134,6 +197,20 @@ export class WorkerManager extends EventEmitter {
       }
     }
     return worker;
+  }
+
+  private getBusCallerOrThrow(callerWorkerId: string): WorkerRecord {
+    const caller = this.workers.get(callerWorkerId);
+    if (!caller) {
+      throw new WorkerError(
+        "WORKER_NOT_FOUND",
+        `Caller worker not found: ${callerWorkerId}`,
+        undefined,
+        404,
+      );
+    }
+    this.assertWorkerOpen(caller);
+    return caller;
   }
 
   private assertWorkerOpen(worker: WorkerRecord): void {
@@ -416,18 +493,69 @@ export class WorkerManager extends EventEmitter {
     });
   }
 
-  async spawnWorker(input: SpawnWorkerInput): Promise<{
-    worker_id: string;
-    conversation_id: string;
-    status: WorkerStatus;
-    warnings: string[];
-  }> {
+  async spawnWorker(input: SpawnWorkerInput): Promise<SpawnWorkerResult> {
+    let parentWorkerId: string | undefined;
+    let depth = 0;
+    let conversationId = normalizeConversationId(input.conversation_id);
+    let cwd = input.cwd?.trim() || process.cwd();
+    let effectiveMode = input.mode?.trim() || "auto";
+
+    const rawParentId =
+      typeof input.parent_worker_id === "string" ? input.parent_worker_id.trim() : "";
+    if (rawParentId) {
+      const parent = this.getWorkerOrThrow(
+        rawParentId,
+        input.conversation_id !== undefined ? conversationId : undefined,
+      );
+      this.assertWorkerOpen(parent);
+      const maxSpawnDepth = resolveMaxSpawnDepth(this.options.maxSpawnDepth);
+      depth = parent.depth + 1;
+      if (depth > maxSpawnDepth) {
+        throw new WorkerError(
+          "MAX_SPAWN_DEPTH_EXCEEDED",
+          `Cannot spawn child worker: depth ${depth} exceeds maxSpawnDepth (${maxSpawnDepth})`,
+          {
+            max_spawn_depth: maxSpawnDepth,
+            current_depth: parent.depth,
+            requested_depth: depth,
+            parent_worker_id: parent.workerId,
+          },
+          409,
+        );
+      }
+      const parentMode = parent.mode || "auto";
+      effectiveMode = input.mode?.trim() || parentMode;
+      const requestedRank = getModePermissiveness(effectiveMode);
+      if (requestedRank === undefined) {
+        throw new WorkerError(
+          "INVALID_INPUT",
+          `Invalid worker mode: ${effectiveMode}`,
+          undefined,
+          400,
+        );
+      }
+      const parentRank = getModePermissiveness(parentMode);
+      if (parentRank !== undefined && requestedRank > parentRank) {
+        throw new WorkerError(
+          "MODE_ESCALATION_DENIED",
+          `Cannot spawn child worker with mode "${effectiveMode}": exceeds parent mode "${parentMode}"`,
+          {
+            parent_worker_id: parent.workerId,
+            parent_mode: parentMode,
+            requested_mode: effectiveMode,
+          },
+          403,
+        );
+      }
+      parentWorkerId = parent.workerId;
+      conversationId = parent.conversationId;
+      cwd = input.cwd?.trim() || parent.cwd || process.cwd();
+    }
+
     await this.start();
     await this.acp.ensureStarted();
 
     const workerId = `w-${crypto.randomUUID().slice(0, 8)}`;
-    const conversationId = normalizeConversationId(input.conversation_id);
-    const cwd = input.cwd?.trim() || process.cwd();
     const mcpServers: AcpMcpServerHttp[] = [];
     if (this.loopbackMcp) {
       const token = this.loopbackMcp.registerWorker(workerId);
@@ -449,12 +577,14 @@ export class WorkerManager extends EventEmitter {
     const worker: WorkerRecord = {
       workerId,
       conversationId,
+      ...(parentWorkerId ? { parentWorkerId } : {}),
+      depth,
       name: input.name?.trim() || workerId,
       cwd,
       sessionId,
       model: "",
       thoughtLevel: "",
-      mode: "auto",
+      mode: effectiveMode,
       status: "starting",
       inFlightPrompts: 0,
       nextSeq: 1,
@@ -482,7 +612,7 @@ export class WorkerManager extends EventEmitter {
     const warnings = await this.applyOrderedConfig(worker, {
       model: input.model,
       thought_level: input.thought_level,
-      mode: input.mode ?? "auto",
+      mode: effectiveMode,
     });
 
     const promptId = `p-${crypto.randomUUID().slice(0, 8)}`;
@@ -496,6 +626,8 @@ export class WorkerManager extends EventEmitter {
     return {
       worker_id: workerId,
       conversation_id: conversationId,
+      ...(parentWorkerId ? { parent_worker_id: parentWorkerId } : {}),
+      depth,
       status: worker.status,
       warnings,
     };
@@ -645,12 +777,7 @@ export class WorkerManager extends EventEmitter {
     prompt: string,
     interrupt = false,
     conversationId?: string,
-  ): Promise<{
-    worker_id: string;
-    status: WorkerStatus;
-    mode: "interrupt" | "steer" | "prompt";
-    seq: number;
-  }> {
+  ): Promise<FollowUpWorkerResult> {
     if (interrupt) {
       const res = await this.interruptWorker(workerId, prompt, conversationId);
       return { worker_id: res.worker_id, status: res.status, mode: "interrupt", seq: res.seq };
@@ -709,10 +836,7 @@ export class WorkerManager extends EventEmitter {
     };
   }
 
-  async closeWorker(
-    workerId: string,
-    conversationId?: string,
-  ): Promise<{ worker_id: string; status: WorkerStatus }> {
+  async closeWorker(workerId: string, conversationId?: string): Promise<CloseWorkerResult> {
     const worker = this.getWorkerOrThrow(workerId, conversationId);
     for (const [key, perm] of Array.from(worker.pendingPermissions.entries())) {
       worker.pendingPermissions.delete(key);

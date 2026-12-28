@@ -9,6 +9,8 @@ export type ConfigOptionKey = (typeof CONFIG_OPTION_ORDER)[number];
 export const VALID_MODES = ["default", "accept-edits", "auto", "always-proceed", "plan"] as const;
 export type WorkerMode = (typeof VALID_MODES)[number];
 
+export const DEFAULT_MAX_SPAWN_DEPTH = 2;
+
 export type WorkerStatus =
   "starting" | "running" | "steering" | "needs_permission" | "idle" | "error" | "closed";
 
@@ -77,6 +79,8 @@ export interface ContextUsage {
 export interface WorkerSummary {
   worker_id: string;
   conversation_id: string;
+  parent_worker_id?: string;
+  depth: number;
   name: string;
   cwd: string;
   session_id: string;
@@ -95,6 +99,20 @@ export interface WorkerSummary {
   updated_at: string;
 }
 
+export interface CompactWorkerSummary {
+  worker_id: string;
+  conversation_id: string;
+  parent_worker_id?: string;
+  depth: number;
+  name: string;
+  model: string;
+  thought_level: string;
+  mode: string;
+  status: WorkerStatus;
+  pending_permissions: number;
+  last_seq: number;
+}
+
 export interface WorkerConfigInput {
   model?: string;
   thought_level?: string;
@@ -103,9 +121,31 @@ export interface WorkerConfigInput {
 
 export interface SpawnWorkerInput extends WorkerConfigInput {
   conversation_id?: string;
+  parent_worker_id?: string;
   name?: string;
   prompt: string;
   cwd?: string;
+}
+
+export interface SpawnWorkerResult {
+  worker_id: string;
+  conversation_id: string;
+  parent_worker_id?: string;
+  depth: number;
+  status: WorkerStatus;
+  warnings: string[];
+}
+
+export interface FollowUpWorkerResult {
+  worker_id: string;
+  status: WorkerStatus;
+  mode: "interrupt" | "steer" | "prompt";
+  seq: number;
+}
+
+export interface CloseWorkerResult {
+  worker_id: string;
+  status: WorkerStatus;
 }
 
 export interface MainInboxMessage {
@@ -156,6 +196,8 @@ export interface PollEventsResult {
 export interface WorkerResultPayload {
   worker_id: string;
   conversation_id: string;
+  parent_worker_id?: string;
+  depth: number;
   name: string;
   status: WorkerStatus;
   model: string;

@@ -44,29 +44,38 @@ function emitChunk(sessionId: string, text: string): void {
   });
 }
 
-async function callLoopbackPostMessage(
+async function callLoopbackMcp(
   session: MockSession,
-  recipient: string,
-  body: string,
-): Promise<void> {
+  method: string,
+  params?: Record<string, unknown>,
+): Promise<unknown> {
   const bus = session.mcpServers.find((s) => s.name === "tether_bus");
-  if (!bus?.url) return;
+  if (!bus?.url) return null;
   const headers: Record<string, string> = { "Content-Type": "application/json" };
   for (const h of bus.headers ?? []) {
     headers[h.name] = h.value;
   }
-  await fetch(bus.url, {
+  const res = await fetch(bus.url, {
     method: "POST",
     headers,
     body: JSON.stringify({
       jsonrpc: "2.0",
       id: 9001,
-      method: "tools/call",
-      params: {
-        name: "post_message",
-        arguments: { recipient, body },
-      },
+      method,
+      ...(params ? { params } : {}),
     }),
+  });
+  return res.json();
+}
+
+async function callLoopbackPostMessage(
+  session: MockSession,
+  recipient: string,
+  body: string,
+): Promise<void> {
+  await callLoopbackMcp(session, "tools/call", {
+    name: "post_message",
+    arguments: { recipient, body },
   });
 }
 
@@ -198,6 +207,29 @@ rl.on("line", async (line) => {
       ? (params.prompt as Array<{ text?: string }>)
       : [];
     const text = promptArr.map((p) => p.text ?? "").join("");
+
+    // List tools exposed by tether_bus over HTTP MCP
+    if (text.trim() === "[BUS_LIST_TOOLS]") {
+      const rpc = await callLoopbackMcp(session, "tools/list");
+      emitChunk(sessionId, JSON.stringify(rpc));
+      send({ jsonrpc: "2.0", id, result: { stopReason: "end_turn" } });
+      return;
+    }
+
+    // Invoke any tether_bus tool over HTTP MCP: [BUS_CALL:<toolName>:<jsonArgs>]
+    const busCallMatch = text.match(/^\[BUS_CALL:([^:]+):([\s\S]*)\]$/);
+    if (busCallMatch) {
+      const toolName = busCallMatch[1] ?? "";
+      const rawArgs = busCallMatch[2] ?? "{}";
+      const parsedArgs = JSON.parse(rawArgs) as Record<string, unknown>;
+      const rpc = await callLoopbackMcp(session, "tools/call", {
+        name: toolName,
+        arguments: parsedArgs,
+      });
+      emitChunk(sessionId, JSON.stringify(rpc));
+      send({ jsonrpc: "2.0", id, result: { stopReason: "end_turn" } });
+      return;
+    }
 
     // Emit recorded configOrder when asked
     if (text.includes("[REPORT_CONFIG_ORDER]")) {
