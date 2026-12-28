@@ -71,7 +71,7 @@ async function callLoopbackPostMessage(
 }
 
 const rl = readline.createInterface({ input: process.stdin, crlfDelay: Infinity });
-rl.on("line", (line) => {
+rl.on("line", async (line) => {
   const trimmed = line.trim();
   if (!trimmed) return;
   let msg: { id?: string | number; method?: string; params?: Record<string, unknown> };
@@ -289,6 +289,30 @@ rl.on("line", (line) => {
       return;
     }
 
+    // Emit chunk containing a mention then wait so cancellation can be verified to suppress handoff
+    const slowMentionMatch = text.match(/\[SLOW_MENTION:([^\]]+)\]/);
+    if (slowMentionMatch) {
+      const p: ActivePrompt = { id, text };
+      session.activePrompts.push(p);
+      emitChunk(sessionId, `${slowMentionMatch[1] ?? ""} working...`);
+      p.timer = setTimeout(() => {
+        if (p.cancelled) return;
+        const idx = session.activePrompts.indexOf(p);
+        if (idx >= 0) session.activePrompts.splice(idx, 1);
+        emitChunk(sessionId, "slow-done");
+        send({ jsonrpc: "2.0", id: p.id, result: { stopReason: "end_turn" } });
+      }, 5000);
+      return;
+    }
+
+    // Emit partial text then fail with JSON-RPC error
+    const errorAfterMatch = text.match(/\[ERROR_AFTER_CHUNK:([^\]]+)\]/);
+    if (errorAfterMatch) {
+      emitChunk(sessionId, errorAfterMatch[1] ?? "");
+      send({ jsonrpc: "2.0", id, error: { code: -32000, message: "simulated turn failure" } });
+      return;
+    }
+
     // Slow cancelable task
     if (text.includes("[SLOW_TASK]")) {
       const p: ActivePrompt = { id, text };
@@ -301,6 +325,39 @@ rl.on("line", (line) => {
         emitChunk(sessionId, "slow-done");
         send({ jsonrpc: "2.0", id: p.id, result: { stopReason: "end_turn" } });
       }, 5000);
+      return;
+    }
+
+    // Post message to peer via loopback HTTP MCP server: [POST_PEER:<recipient>:<message>]
+    const postPeerMatch = text.match(/\[POST_PEER:([^:\]]+):([^\]]*)\]/);
+    if (postPeerMatch) {
+      const recipient = postPeerMatch[1] ?? "";
+      const body = postPeerMatch[2] ?? "";
+      await callLoopbackPostMessage(session, recipient, body).catch(() => {});
+      const trailingReply = text.match(/\[REPLY:([\s\S]*)\]/);
+      emitChunk(sessionId, trailingReply?.[1] ?? `posted:${recipient}`);
+      send({ jsonrpc: "2.0", id, result: { stopReason: "end_turn" } });
+      return;
+    }
+
+    // Bounce test helper for bidirectional peer handoffs
+    if (text.startsWith("[Message from ") && text.includes("PING_PONG")) {
+      const senderMatch = text.match(/^\[Message from ([^\s(]+)/);
+      const senderName = senderMatch?.[1] ?? "";
+      if (senderName) {
+        emitChunk(sessionId, `@${senderName} PING_PONG`);
+      } else {
+        emitChunk(sessionId, "PING_PONG");
+      }
+      send({ jsonrpc: "2.0", id, result: { stopReason: "end_turn" } });
+      return;
+    }
+
+    // Direct reply text hook (useful for auto-mention tests): [REPLY:<text>]
+    const replyMatch = text.match(/^\[REPLY:([\s\S]*)\]$/);
+    if (replyMatch) {
+      emitChunk(sessionId, replyMatch[1] ?? "");
+      send({ jsonrpc: "2.0", id, result: { stopReason: "end_turn" } });
       return;
     }
 

@@ -4,6 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
+import vm from "node:vm";
 import { startDaemon } from "../src/daemon.ts";
 import { buildHookOutput } from "../src/hook.ts";
 import {
@@ -13,20 +14,21 @@ import {
   writeRuntimeInfo,
 } from "../src/runtime.ts";
 import { WorkerError } from "../src/types.ts";
-import { WorkerManager } from "../src/worker-manager.ts";
+import { extractMentionTokens, WorkerManager } from "../src/worker-manager.ts";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const MOCK_ACP = path.join(__dirname, "mock-acp-server.ts");
 const WORKER_CTL = path.resolve(__dirname, "..", "bin", "worker-ctl");
 const MCP_BIN = path.resolve(__dirname, "..", "bin", "tether-mcp");
 
-function createManager() {
+function createManager(overrides: Partial<ConstructorParameters<typeof WorkerManager>[0]> = {}) {
   return new WorkerManager({
     acpCommand: process.execPath,
     acpArgs: [MOCK_ACP],
     sandbox: false,
     enableLoopbackMcp: true,
     cancelSettleTimeoutMs: 2_000,
+    ...overrides,
   });
 }
 
@@ -712,6 +714,638 @@ describe("MCP server metadata & visibility split", () => {
     } finally {
       fs.rmSync(runtimeDir, { recursive: true, force: true });
     }
+  });
+});
+
+describe("tether_bus name resolution and @mention auto-handoff", () => {
+  it("extracts mention tokens while ignoring code blocks, inline code, emails, and scoped packages", () => {
+    const text = [
+      "Hey @reviewer please check (@tester) and >@main.",
+      "Duplicate @Reviewer should be deduped.",
+      "Email foo@bar.com and package @scope/pkg must be ignored.",
+      "Inline `@inline_ignored` must be ignored.",
+      "```ts",
+      "// @fenced_ignored",
+      "const x = '@also_ignored';",
+      "```",
+    ].join("\n");
+
+    assert.deepEqual(extractMentionTokens(text), ["reviewer", "tester", "main"]);
+  });
+
+  it("resolves post_message recipients by id, exact name, case-insensitive name, and @name with ambiguous/closed guards", async () => {
+    const manager = createManager();
+    try {
+      const impl = await manager.spawnWorker({
+        conversation_id: "conv-bus",
+        name: "implementer",
+        prompt: "ready",
+      });
+      const rev = await manager.spawnWorker({
+        conversation_id: "conv-bus",
+        name: "Reviewer",
+        prompt: "ready",
+      });
+      const helperA = await manager.spawnWorker({
+        conversation_id: "conv-bus",
+        name: "helper",
+        prompt: "ready",
+      });
+      const helperB = await manager.spawnWorker({
+        conversation_id: "conv-bus",
+        name: "helper",
+        prompt: "ready",
+      });
+      const closedWorker = await manager.spawnWorker({
+        conversation_id: "conv-bus",
+        name: "archived",
+        prompt: "ready",
+      });
+      await Promise.all([
+        waitForStatus(manager, impl.worker_id, "idle"),
+        waitForStatus(manager, rev.worker_id, "idle"),
+        waitForStatus(manager, helperA.worker_id, "idle"),
+        waitForStatus(manager, helperB.worker_id, "idle"),
+        waitForStatus(manager, closedWorker.worker_id, "idle"),
+      ]);
+
+      await manager.closeWorker(closedWorker.worker_id, "conv-bus");
+
+      // Exact name
+      const byExact = await manager.handlePostMessage(impl.worker_id, "Reviewer", "msg-exact");
+      assert.equal(byExact.ok, true);
+      assert.equal(byExact.delivered, "immediate");
+      assert.equal(byExact.resolved_worker_id, rev.worker_id);
+      assert.equal(byExact.resolved_name, "Reviewer");
+      await waitForStatus(manager, rev.worker_id, "idle");
+
+      // Case-insensitive + leading @
+      const byAtCi = await manager.handlePostMessage(impl.worker_id, "@reviewer", "msg-at-ci");
+      assert.equal(byAtCi.ok, true);
+      assert.equal(byAtCi.delivered, "immediate");
+      assert.equal(byAtCi.resolved_worker_id, rev.worker_id);
+      await waitForStatus(manager, rev.worker_id, "idle");
+
+      // Queued while busy
+      await manager.followUpWorker(rev.worker_id, "[SLOW_TASK]", false, "conv-bus");
+      await delay(50);
+      const queued = await manager.handlePostMessage(impl.worker_id, "reviewer", "msg-queued");
+      assert.equal(queued.ok, true);
+      assert.equal(queued.delivered, "queued");
+      assert.equal(queued.resolved_worker_id, rev.worker_id);
+
+      // Ambiguous duplicate names
+      const ambig = await manager.handlePostMessage(impl.worker_id, "helper", "which-one");
+      assert.equal(ambig.ok, false);
+      assert.equal(ambig.delivered, "ambiguous_recipient");
+      assert.equal(ambig.candidates?.length, 2);
+      assert.deepEqual(
+        ambig.candidates?.map((c) => c.worker_id).sort(),
+        [helperA.worker_id, helperB.worker_id].sort(),
+      );
+
+      // Closed target by name and by id
+      const closedByName = await manager.handlePostMessage(impl.worker_id, "archived", "hi");
+      assert.equal(closedByName.ok, false);
+      assert.equal(closedByName.delivered, "recipient_closed");
+
+      const closedById = await manager.handlePostMessage(
+        impl.worker_id,
+        closedWorker.worker_id,
+        "hi",
+      );
+      assert.equal(closedById.ok, false);
+      assert.equal(closedById.delivered, "recipient_closed");
+
+      // Main inbox
+      const toMain = await manager.handlePostMessage(impl.worker_id, "@main", "status");
+      assert.equal(toMain.ok, true);
+      assert.equal(toMain.delivered, "main_inbox");
+      assert.equal(toMain.resolved_worker_id, "main");
+      assert.equal(toMain.resolved_name, "main");
+
+      // Prompt delivered to reviewer includes friendly sender name and worker id
+      const revResult = manager.getWorkerResult(rev.worker_id, undefined, "conv-bus");
+      assert.match(revResult.final_message, new RegExp(`implementer \\(${impl.worker_id}\\)`));
+    } finally {
+      await manager.shutdown();
+    }
+  });
+
+  it("auto-hands off @mentions bidirectionally, deduplicates same-turn post_message, ignores cancelled turns, and enforces hop limit", async () => {
+    const manager = createManager({ maxAutoMentionHops: 2 });
+    try {
+      const impl = await manager.spawnWorker({
+        conversation_id: "conv-handoff",
+        name: "implementer",
+        prompt: "ready",
+      });
+      const rev = await manager.spawnWorker({
+        conversation_id: "conv-handoff",
+        name: "reviewer",
+        prompt: "ready",
+      });
+      await Promise.all([
+        waitForStatus(manager, impl.worker_id, "idle"),
+        waitForStatus(manager, rev.worker_id, "idle"),
+      ]);
+
+      // 1) Same-turn explicit post_message dedup: reviewer must only receive ONE delivered peer_message
+      const revDeliveredBefore = manager
+        .pollEvents(rev.worker_id, 0, "conv-handoff")
+        .events.filter((e) => e.type === "peer_message" && e.status === "delivered").length;
+
+      await manager.followUpWorker(
+        impl.worker_id,
+        "[POST_PEER:reviewer:explicit-only] [REPLY:@reviewer duplicate-mention]",
+        false,
+        "conv-handoff",
+      );
+      await waitForStatus(manager, impl.worker_id, "idle");
+      await delay(100);
+      await waitForStatus(manager, rev.worker_id, "idle");
+
+      const revDeliveredAfter = manager
+        .pollEvents(rev.worker_id, 0, "conv-handoff")
+        .events.filter((e) => e.type === "peer_message" && e.status === "delivered").length;
+      assert.equal(revDeliveredAfter - revDeliveredBefore, 1);
+
+      // 2) Bidirectional ping-pong stops at maxAutoMentionHops (2) and emits a warning
+      await manager.followUpWorker(
+        impl.worker_id,
+        "[REPLY:@reviewer PING_PONG]",
+        false,
+        "conv-handoff",
+      );
+      await delay(250);
+      await Promise.all([
+        waitForStatus(manager, impl.worker_id, "idle"),
+        waitForStatus(manager, rev.worker_id, "idle"),
+      ]);
+
+      const implEvents = manager.pollEvents(impl.worker_id, 0, "conv-handoff").events;
+      assert.ok(
+        implEvents.some(
+          (e) => e.type === "warning" && (e.text ?? "").includes("Auto-mention hop limit (2)"),
+        ),
+        "expected hop limit warning event on implementer",
+      );
+
+      // 3) User follow-up resets hop counter and delivers again
+      const revBeforeReset = manager
+        .pollEvents(rev.worker_id, 0, "conv-handoff")
+        .events.filter((e) => e.type === "peer_message" && e.status === "delivered").length;
+
+      await manager.followUpWorker(
+        impl.worker_id,
+        "[REPLY:@reviewer post-reset-handoff]",
+        false,
+        "conv-handoff",
+      );
+      await waitForStatus(manager, impl.worker_id, "idle");
+      await delay(100);
+      await waitForStatus(manager, rev.worker_id, "idle");
+
+      const revAfterReset = manager
+        .pollEvents(rev.worker_id, 0, "conv-handoff")
+        .events.filter((e) => e.type === "peer_message" && e.status === "delivered").length;
+      assert.equal(revAfterReset - revBeforeReset, 1);
+
+      // 4) Cancelled turn does not auto-handoff (even after emitting @reviewer)
+      const revBeforeCancel = revAfterReset;
+      await manager.followUpWorker(
+        impl.worker_id,
+        "[SLOW_MENTION:@reviewer]",
+        false,
+        "conv-handoff",
+      );
+      await delay(60);
+      await manager.interruptWorker(impl.worker_id, undefined, "conv-handoff");
+      await delay(80);
+      const revAfterCancel = manager
+        .pollEvents(rev.worker_id, 0, "conv-handoff")
+        .events.filter((e) => e.type === "peer_message" && e.status === "delivered").length;
+      assert.equal(revAfterCancel, revBeforeCancel);
+
+      // 5) Errored turn clears currentTurnText so stale @reviewer does not bleed into the next turn
+      await manager.followUpWorker(
+        impl.worker_id,
+        "[ERROR_AFTER_CHUNK:@reviewer stale-error-mention]",
+        false,
+        "conv-handoff",
+      );
+      await waitForStatus(manager, impl.worker_id, "error");
+      await manager.followUpWorker(
+        impl.worker_id,
+        "[REPLY:clean follow-up]",
+        false,
+        "conv-handoff",
+      );
+      await waitForStatus(manager, impl.worker_id, "idle");
+      await delay(80);
+      const revAfterErrorAndClean = manager
+        .pollEvents(rev.worker_id, 0, "conv-handoff")
+        .events.filter((e) => e.type === "peer_message" && e.status === "delivered").length;
+      assert.equal(revAfterErrorAndClean, revBeforeCancel);
+    } finally {
+      await manager.shutdown();
+    }
+  });
+
+  it("forwards enableAutoMentionHandoff and maxAutoMentionHops through startDaemon", async () => {
+    const runtimeDir = fs.mkdtempSync("/tmp/tether-daemon-opts-");
+    const daemon = await startDaemon({
+      runtimeDir,
+      transport: "unix",
+      acpCommand: process.execPath,
+      acpArgs: [MOCK_ACP],
+      sandbox: false,
+      enableLoopbackMcp: true,
+      enableAutoMentionHandoff: false,
+    });
+    try {
+      const impl = await daemon.manager.spawnWorker({
+        conversation_id: "conv-no-auto",
+        name: "implementer",
+        prompt: "ready",
+      });
+      const rev = await daemon.manager.spawnWorker({
+        conversation_id: "conv-no-auto",
+        name: "reviewer",
+        prompt: "ready",
+      });
+      await Promise.all([
+        waitForStatus(daemon.manager, impl.worker_id, "idle"),
+        waitForStatus(daemon.manager, rev.worker_id, "idle"),
+      ]);
+      await daemon.manager.followUpWorker(
+        impl.worker_id,
+        "[REPLY:@reviewer should-not-handoff]",
+        false,
+        "conv-no-auto",
+      );
+      await waitForStatus(daemon.manager, impl.worker_id, "idle");
+      await delay(80);
+      const revDelivered = daemon.manager
+        .pollEvents(rev.worker_id, 0, "conv-no-auto")
+        .events.filter((e) => e.type === "peer_message" && e.status === "delivered").length;
+      assert.equal(revDelivered, 0);
+    } finally {
+      await daemon.close();
+      fs.rmSync(runtimeDir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("sidebar @mention routing", () => {
+  function createSidebarHarness(opts: { canMessage?: boolean } = {}) {
+    const html = fs.readFileSync(path.resolve(__dirname, "..", "ui", "sidebar.html"), "utf8");
+    const scriptMatch = html.match(/<script>([\s\S]*?)<\/script>/);
+    const scriptSource = scriptMatch?.[1];
+    assert.ok(scriptSource, "expected inline <script> in ui/sidebar.html");
+
+    const messageListeners: Array<(event: { source: unknown; data: unknown }) => void> = [];
+    const postedMessages: Array<{
+      id?: number;
+      method?: string;
+      params?: Record<string, unknown>;
+    }> = [];
+    const elementsById = new Map<string, Record<string, unknown>>();
+
+    const makeEl = (tag = "div") => {
+      const classSet = new Set<string>();
+      const listeners = new Map<string, Array<(...args: unknown[]) => void>>();
+      const children: Array<Record<string, unknown>> = [];
+      const el: Record<string, unknown> = {
+        tagName: tag.toUpperCase(),
+        id: "",
+        textContent: "",
+        innerHTML: "",
+        value: "",
+        placeholder: "",
+        disabled: false,
+        className: "",
+        selectionStart: 0,
+        scrollHeight: 0,
+        scrollTop: 0,
+        clientHeight: 0,
+        style: {},
+        dataset: {},
+        children,
+        listeners,
+        classList: {
+          add: (...names: string[]) => {
+            for (const n of names) classSet.add(n);
+          },
+          remove: (...names: string[]) => {
+            for (const n of names) classSet.delete(n);
+          },
+          contains: (name: string) => classSet.has(name),
+        },
+        addEventListener: (type: string, fn: (...args: unknown[]) => void) => {
+          const list = listeners.get(type) ?? [];
+          list.push(fn);
+          listeners.set(type, list);
+        },
+        dispatch: (type: string, event: Record<string, unknown> = {}) => {
+          const list = listeners.get(type) ?? [];
+          for (const fn of list) fn(event);
+        },
+        setAttribute: () => {},
+        removeAttribute: () => {},
+        getAttribute: () => null,
+        setSelectionRange: () => {},
+        appendChild: (child: Record<string, unknown>) => {
+          children.push(child);
+          return child;
+        },
+        querySelector: () => null,
+        querySelectorAll: () => [],
+        closest: () => null,
+        focus: () => {},
+        remove: () => {},
+      };
+      return el;
+    };
+
+    const parentObj = {
+      postMessage: (msg: { id?: number; method?: string; params?: Record<string, unknown> }) => {
+        postedMessages.push(msg);
+      },
+    };
+
+    const docEl = {
+      setAttribute: () => {},
+      removeAttribute: () => {},
+      getAttribute: () => null,
+      style: { colorScheme: "", setProperty: () => {}, removeProperty: () => {} },
+    };
+
+    const documentObj = {
+      documentElement: docEl,
+      head: { appendChild: () => {} },
+      getElementById: (id: string) => {
+        if (!elementsById.has(id)) elementsById.set(id, makeEl());
+        return elementsById.get(id);
+      },
+      createElement: (tag: string) => makeEl(tag),
+      createDocumentFragment: () => makeEl("fragment"),
+      addEventListener: () => {},
+      querySelectorAll: () => [],
+    };
+
+    const windowObj: Record<string, unknown> = {
+      parent: parentObj,
+      addEventListener: (type: string, fn: (event: { source: unknown; data: unknown }) => void) => {
+        if (type === "message") messageListeners.push(fn);
+      },
+      matchMedia: () => ({ matches: true, addEventListener: () => {} }),
+    };
+
+    const context = vm.createContext({
+      window: windowObj,
+      document: documentObj,
+      console,
+      setTimeout: () => 1,
+      clearTimeout: () => {},
+      setInterval: () => 1,
+      clearInterval: () => {},
+      Date,
+      Math,
+      Map,
+      Set,
+      Array,
+      Object,
+      String,
+      Number,
+      Boolean,
+      JSON,
+      RegExp,
+      Promise,
+    });
+
+    vm.runInContext(scriptSource, context);
+
+    const respond = (id: number, result: unknown) => {
+      for (const fn of messageListeners) {
+        fn({ source: parentObj, data: { jsonrpc: "2.0", id, result } });
+      }
+    };
+
+    const flush = () => new Promise<void>((r) => setImmediate(r));
+
+    const initMsg = postedMessages.find((m) => m.method === "ui/initialize");
+    assert.ok(initMsg?.id, "expected ui/initialize request");
+    respond(initMsg.id, {
+      hostCapabilities: { message: opts.canMessage ?? true },
+      hostContext: { conversationId: "conv-ui" },
+    });
+
+    return {
+      postedMessages,
+      elementsById,
+      respond,
+      flush,
+      getEl: (id: string) => documentObj.getElementById(id) as Record<string, unknown>,
+    };
+  }
+
+  it("handles composer previews, !hostCapabilities.message guard, direct @worker/@main routing, PERMISSION_PENDING restore, duplicate/closed mention candidates, and peer_message labels", async () => {
+    const workers = [
+      {
+        worker_id: "w-1",
+        conversation_id: "conv-ui",
+        name: "implementer",
+        status: "idle",
+        last_seq: 2,
+      },
+      {
+        worker_id: "w-2",
+        conversation_id: "conv-ui",
+        name: "reviewer",
+        status: "running",
+        last_seq: 3,
+      },
+      { worker_id: "w-3", conversation_id: "conv-ui", name: "dup", status: "idle", last_seq: 1 },
+      { worker_id: "w-4", conversation_id: "conv-ui", name: "dup", status: "idle", last_seq: 1 },
+      {
+        worker_id: "w-5",
+        conversation_id: "conv-ui",
+        name: "closed-one",
+        status: "closed",
+        last_seq: 1,
+      },
+    ];
+
+    const harness = createSidebarHarness({ canMessage: true });
+    await harness.flush();
+
+    const pollMsg = harness.postedMessages.find(
+      (m) => m.method === "tools/call" && (m.params as { name?: string })?.name === "poll_events",
+    );
+    assert.ok(pollMsg?.id, "expected initial poll_events");
+    harness.respond(pollMsg.id, {
+      structuredContent: {
+        conversation_id: "conv-ui",
+        workers,
+        active_worker_id: "w-1",
+        events: [
+          {
+            seq: 1,
+            ts: new Date().toISOString(),
+            type: "peer_message",
+            sender: "w-1",
+            recipient: "w-2",
+            text: "ready for review",
+            status: "sent",
+          },
+        ],
+        pending_permissions: [],
+        next_seq: 1,
+      },
+    });
+    await harness.flush();
+
+    const promptInput = harness.getEl("promptInput") as {
+      value: string;
+      selectionStart: number;
+      dispatch: (type: string, ev?: Record<string, unknown>) => void;
+    };
+    const steerBtn = harness.getEl("steerBtn") as { textContent: string; disabled: boolean };
+    const toast = harness.getEl("toast") as { textContent: string };
+    const stream = harness.getEl("stream") as {
+      children: Array<{ children: Array<{ innerHTML: string }> }>;
+    };
+    const mentionPopover = harness.getEl("mentionPopover") as {
+      children: Array<{ innerHTML: string }>;
+    };
+
+    // 1) peer_message card uses human-readable @name labels
+    const renderedHtml = JSON.stringify(stream.children);
+    assert.ok(renderedHtml.includes("@implementer → @reviewer (sent)"), renderedHtml);
+
+    // 2) getMentionCandidates filters closed workers and shows duplicate active workers
+    promptInput.value = "@";
+    promptInput.selectionStart = 1;
+    promptInput.dispatch("input");
+    const mentionHtml = mentionPopover.children.map((c) => c.innerHTML).join("\n");
+    assert.ok(mentionHtml.includes("@main"));
+    assert.ok(mentionHtml.includes("@reviewer"));
+    assert.ok(mentionHtml.includes("w-3") && mentionHtml.includes("w-4"));
+    assert.ok(!mentionHtml.includes("closed-one"));
+
+    // 3) Composer previews update dynamically
+    promptInput.value = "@reviewer please check";
+    promptInput.selectionStart = promptInput.value.length;
+    promptInput.dispatch("input");
+    assert.equal(steerBtn.textContent, "Steer → @reviewer");
+
+    promptInput.value = "@main status update";
+    promptInput.selectionStart = promptInput.value.length;
+    promptInput.dispatch("input");
+    assert.equal(steerBtn.textContent, "Send → @main");
+
+    promptInput.value = "@dup ambiguous";
+    promptInput.selectionStart = promptInput.value.length;
+    promptInput.dispatch("input");
+    assert.equal(steerBtn.textContent, "Ambiguous @");
+
+    // 4) @main routes via ui/message
+    promptInput.value = "@main status update";
+    promptInput.dispatch("keydown", { key: "Enter", shiftKey: false, preventDefault: () => {} });
+    await harness.flush();
+    const uiMsg = harness.postedMessages.find((m) => m.method === "ui/message");
+    assert.ok(uiMsg, "expected ui/message RPC for @main");
+    assert.equal(
+      (uiMsg.params as { content?: Array<{ text?: string }> })?.content?.[0]?.text ?? "",
+      "status update",
+    );
+    harness.respond(uiMsg.id ?? 0, {});
+    await harness.flush();
+    assert.equal(toast.textContent, "Sent to @main");
+
+    // 5) @reviewer Enter routes via follow_up_worker while staying on active tab (w-1)
+    promptInput.value = "@reviewer ping";
+    promptInput.dispatch("keydown", { key: "Enter", shiftKey: false, preventDefault: () => {} });
+    await harness.flush();
+    const followUp = harness.postedMessages.find(
+      (m) =>
+        m.method === "tools/call" && (m.params as { name?: string })?.name === "follow_up_worker",
+    );
+    assert.ok(followUp?.id, "expected follow_up_worker RPC");
+    assert.deepEqual(
+      { ...((followUp.params as { arguments?: Record<string, unknown> })?.arguments ?? {}) },
+      {
+        worker_id: "w-2",
+        prompt: "ping",
+        interrupt: false,
+        conversation_id: "conv-ui",
+      },
+    );
+    // Simulate PERMISSION_PENDING rejection -> restores input and shows toast
+    harness.respond(followUp.id, {
+      isError: true,
+      content: [{ type: "text", text: "PERMISSION_PENDING: open permission" }],
+    });
+    await harness.flush();
+    assert.equal(promptInput.value, "@reviewer ping");
+    assert.equal(toast.textContent, "@reviewer has a pending permission");
+
+    // 6) @reviewer Cmd+Shift+Enter routes via interrupt_worker
+    promptInput.value = "@reviewer urgent";
+    promptInput.dispatch("keydown", {
+      key: "Enter",
+      metaKey: true,
+      shiftKey: true,
+      preventDefault: () => {},
+    });
+    await harness.flush();
+    const interruptCall = harness.postedMessages.find(
+      (m) =>
+        m.method === "tools/call" && (m.params as { name?: string })?.name === "interrupt_worker",
+    );
+    assert.ok(interruptCall?.id, "expected interrupt_worker RPC");
+    assert.deepEqual(
+      { ...((interruptCall.params as { arguments?: Record<string, unknown> })?.arguments ?? {}) },
+      {
+        worker_id: "w-2",
+        prompt: "urgent",
+        conversation_id: "conv-ui",
+      },
+    );
+
+    // 7) @main Enter / Cmd+Shift+Enter is blocked when !hostCapabilities.message
+    const noMsgHarness = createSidebarHarness({ canMessage: false });
+    await noMsgHarness.flush();
+    const noMsgPoll = noMsgHarness.postedMessages.find(
+      (m) => m.method === "tools/call" && (m.params as { name?: string })?.name === "poll_events",
+    );
+    assert.ok(noMsgPoll?.id);
+    noMsgHarness.respond(noMsgPoll.id, {
+      structuredContent: {
+        conversation_id: "conv-ui",
+        workers,
+        active_worker_id: "w-1",
+        events: [],
+        pending_permissions: [],
+        next_seq: 0,
+      },
+    });
+    await noMsgHarness.flush();
+    const noMsgInput = noMsgHarness.getEl("promptInput") as {
+      value: string;
+      dispatch: (type: string, ev?: Record<string, unknown>) => void;
+    };
+    const noMsgToast = noMsgHarness.getEl("toast") as { textContent: string };
+    noMsgInput.value = "@main should-stay";
+    noMsgInput.dispatch("keydown", { key: "Enter", shiftKey: false, preventDefault: () => {} });
+    await noMsgHarness.flush();
+    assert.equal(noMsgInput.value, "@main should-stay");
+    assert.equal(noMsgToast.textContent, "Main chat messaging is unavailable");
+    assert.equal(
+      noMsgHarness.postedMessages.some((m) => m.method === "ui/message"),
+      false,
+    );
   });
 });
 

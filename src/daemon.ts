@@ -74,6 +74,8 @@ export async function startDaemon(options: DaemonServerOptions = {}): Promise<Ru
     sandbox: options.sandbox ?? true,
     processPerSession,
     enableLoopbackMcp: options.enableLoopbackMcp ?? true,
+    enableAutoMentionHandoff: options.enableAutoMentionHandoff,
+    maxAutoMentionHops: options.maxAutoMentionHops,
     cancelSettleTimeoutMs: options.cancelSettleTimeoutMs,
   });
   await manager.start();

@@ -110,6 +110,23 @@ export interface MainInboxMessage {
   ts: string;
 }
 
+export type PostMessageDelivery =
+  | "main_inbox"
+  | "immediate"
+  | "queued"
+  | "recipient_not_found"
+  | "ambiguous_recipient"
+  | "recipient_closed";
+
+export interface PostMessageResult {
+  ok: boolean;
+  delivered: PostMessageDelivery;
+  message_id: string;
+  resolved_worker_id?: string;
+  resolved_name?: string;
+  candidates?: Array<{ worker_id: string; name: string }>;
+}
+
 export interface ConversationSummary {
   conversation_id: string;
   worker_count: number;
