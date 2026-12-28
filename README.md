@@ -32,7 +32,8 @@ token burn.
 ## Architecture
 
 1. **Local Worker Daemon (`src/daemon.ts`):** Auto-started on demand, listening on a
-   per-user Unix domain socket (`0600` runtime file at `/tmp/telra-<uid>/runtime.json`;
+   per-user Unix domain socket (`0600` runtime file at `/tmp/telra-<uid>/runtime.json`, in a
+   directory that is refused if another user owns it;
    falls back to `127.0.0.1` + ephemeral Bearer token when `TELRA_TRANSPORT=tcp` or
    socket paths exceed 100 bytes). Owns the warm `agy acp --sandbox` process (set
    `TELRA_PROCESS_PER_SESSION=1` or pass `--process-per-session` for crash isolation),

@@ -23,8 +23,26 @@ export function getSocketPath(runtimeDir = getRuntimeDir()): string {
   return path.join(runtimeDir, "d.sock");
 }
 
+/**
+ * The default runtime directory has a predictable name in a temp folder that other users
+ * may share, so one of them could create it first and plant their own daemon address.
+ * Checks both the entry and what it links to; a missing directory passes.
+ */
+function assertOwnedByCurrentUser(dir: string): void {
+  const uid = process.getuid?.();
+  if (uid === undefined) return;
+  const targetPath = dir.replace(/\/+$/, "") || dir;
+  const entry = fs.lstatSync(targetPath, { throwIfNoEntry: false });
+  if (!entry) return;
+  const target = fs.statSync(targetPath, { throwIfNoEntry: false });
+  if (entry.uid !== uid || (target && target.uid !== uid)) {
+    throw new Error(`Refusing to use ${dir}: it is owned by another user`);
+  }
+}
+
 export function ensurePrivateDir(dir: string): void {
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  assertOwnedByCurrentUser(dir);
   try {
     fs.chmodSync(dir, 0o700);
   } catch {
@@ -33,6 +51,7 @@ export function ensurePrivateDir(dir: string): void {
 }
 
 export function readRuntimeInfo(runtimeDir = getRuntimeDir()): RuntimeInfo | null {
+  assertOwnedByCurrentUser(runtimeDir);
   const filePath = getRuntimeFilePath(runtimeDir);
   if (!fs.existsSync(filePath)) return null;
   try {
