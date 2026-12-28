@@ -62,10 +62,19 @@ describe("release version", () => {
     assert.deepEqual(findVersionMismatches(root, "v1.2.3"), []);
   });
 
+  it("reports a lockfile missing either version field", () => {
+    const root = makeRoot({ pkg: "1.2.3", plugin: "1.2.3", lock: "1.2.3" });
+    const lock = path.join(root, "package-lock.json");
+    for (const contents of [{ version: "1.2.3" }, { packages: { "": { version: "1.2.3" } } }]) {
+      fs.writeFileSync(lock, JSON.stringify(contents));
+      assert.match(findVersionMismatches(root).join("\n"), /package-lock\.json.*undefined/);
+    }
+  });
+
   it("reports each file and tag that disagrees", () => {
     const root = makeRoot({ pkg: "1.2.3", plugin: "1.2.2", lock: "1.2.1" });
     const mismatches = findVersionMismatches(root, "v1.3.0");
-    assert.equal(mismatches.length, 3);
+    assert.equal(mismatches.length, 4);
     assert.match(mismatches.join("\n"), /plugin\.json.*1\.2\.2/);
     assert.match(mismatches.join("\n"), /package-lock\.json.*1\.2\.1/);
     assert.match(mismatches.join("\n"), /v1\.3\.0/);
