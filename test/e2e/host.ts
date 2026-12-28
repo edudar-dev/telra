@@ -39,6 +39,9 @@ export interface MountSidebarOptions {
 declare global {
   interface Window {
     __hostLog: RecordedHostMessage[];
+    __pollReplies: number;
+    __pendingPolls: number;
+    __lastPollNeedsRepoll: boolean;
     __sendToSidebar: (msg: Record<string, unknown>) => void;
     __bridgeToolCall?: (name: string, args: Record<string, unknown>) => Promise<ToolCallResponse>;
     __hostConfig: {
@@ -80,6 +83,9 @@ function buildHostHtml(
   <iframe id="sidebar-frame" src="${SIDEBAR_URL}"></iframe>
   <script>
     window.__hostLog = [];
+    window.__pollReplies = 0;
+    window.__pendingPolls = 0;
+    window.__lastPollNeedsRepoll = false;
     window.__hostConfig = ${safeCfg};
     const frame = document.getElementById("sidebar-frame");
 
@@ -109,15 +115,27 @@ function buildHostHtml(
       if (msg.method === "tools/call" && msg.id !== undefined) {
         const name = msg.params && msg.params.name;
         const args = (msg.params && msg.params.arguments) || {};
+        const isPoll = name === "poll_events";
+        if (isPoll) window.__pendingPolls += 1;
         try {
           const result = await window.__bridgeToolCall(name, args);
+          if (isPoll) {
+            const reqConv = typeof args.conversation_id === "string" ? args.conversation_id : "";
+            const sc = result && result.structuredContent;
+            const respConv = sc && typeof sc.conversation_id === "string" ? sc.conversation_id : "";
+            window.__lastPollNeedsRepoll = Boolean(respConv && respConv !== reqConv);
+          }
           window.__sendToSidebar({ jsonrpc: "2.0", id: msg.id, result: result || {} });
+          if (isPoll) window.__pollReplies += 1;
         } catch (err) {
           window.__sendToSidebar({
             jsonrpc: "2.0",
             id: msg.id,
             error: { code: -32000, message: err && err.message ? err.message : String(err) },
           });
+          if (isPoll) window.__pollReplies += 1;
+        } finally {
+          if (isPoll) window.__pendingPolls = Math.max(0, window.__pendingPolls - 1);
         }
         return;
       }
@@ -218,19 +236,13 @@ export async function mountSidebar(
   await page.waitForFunction(() =>
     window.__hostLog.some((m) => m.method === "ui/notifications/initialized"),
   );
-  await page.waitForFunction(() =>
-    window.__hostLog.some(
-      (m) => m.method === "tools/call" && (m.params as { name?: string })?.name === "poll_events",
-    ),
+  await page.waitForFunction(
+    () => window.__pollReplies >= 1 && window.__pendingPolls === 0 && !window.__lastPollNeedsRepoll,
   );
 
   const waitForPollCount = async (minCount: number): Promise<void> => {
     await page.waitForFunction(
-      (n) =>
-        window.__hostLog.filter(
-          (m) =>
-            m.method === "tools/call" && (m.params as { name?: string })?.name === "poll_events",
-        ).length >= n,
+      (n) => window.__pollReplies >= n && window.__pendingPolls === 0,
       minCount,
     );
   };

@@ -71,6 +71,7 @@ test.describe("Tether sidebar visuals", () => {
       }),
     });
     await expect(harness.frame.locator("html")).toHaveAttribute("data-contrast", "strong");
+    await expect(harness.frame.locator(".msg-assistant h3")).toBeVisible();
     await expect(page).toHaveScreenshot("active-stream-strong-contrast.png");
     harness.assertHealthy();
   });
@@ -104,6 +105,7 @@ test.describe("Tether sidebar visuals", () => {
     });
     await expect(harness.frame.locator("html")).toHaveAttribute("data-theme", "light");
     await expect(harness.frame.locator("html")).toHaveCSS("--color-background-primary", "#fdf6e3");
+    await expect(harness.frame.locator(".msg-assistant h3")).toBeVisible();
     await expect(page).toHaveScreenshot("active-stream-solarized-light.png");
     harness.assertHealthy();
   });
@@ -186,8 +188,9 @@ test.describe("Tether sidebar visuals", () => {
         next_seq: 10,
       }),
     });
+    await expect(harness.frame.locator("#switcher .pill")).toHaveCount(2);
     await harness.frame.locator("#promptInput").fill("@");
-    await expect(harness.frame.locator("#mentionPopover.open")).toBeVisible();
+    await expect(harness.frame.locator("#mentionPopover.open .mention-item")).toHaveCount(2);
     await expect(page).toHaveScreenshot("mention-popover-open.png");
     harness.assertHealthy();
   });

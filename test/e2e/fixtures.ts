@@ -11,7 +11,7 @@ export interface MockWorker {
   status: "starting" | "running" | "steering" | "idle" | "needs_permission" | "error" | "closed";
   model: string;
   thought_level: string;
-  mode: "default" | "auto" | "accept-edits" | "plan";
+  mode: "default" | "auto" | "accept-edits" | "always-proceed" | "plan";
   last_seq: number;
   warnings?: string[];
 }

@@ -172,11 +172,25 @@ test.describe("Tether sidebar behavior", () => {
 
     await harness.frame.locator(".perm-card .btn-allow").click();
     await expect(harness.frame.locator("#toast")).toContainText("Permission allow");
+    await expect
+      .poll(async () => (await harness.getToolCalls("resolve_permission")).length)
+      .toBe(1);
+
+    await harness.frame.locator(".perm-card .btn-danger").click();
+    await expect(harness.frame.locator("#toast")).toContainText("Permission deny");
+    await expect
+      .poll(async () => (await harness.getToolCalls("resolve_permission")).length)
+      .toBe(2);
     const permCalls = await harness.getToolCalls("resolve_permission");
     expect(permCalls[0]?.args).toMatchObject({
       worker_id: WORKER_DB.worker_id,
       request_id: "perm-req-1",
       decision: "allow",
+    });
+    expect(permCalls[1]?.args).toMatchObject({
+      worker_id: WORKER_DB.worker_id,
+      request_id: "perm-req-1",
+      decision: "deny",
     });
 
     // Submitting a prompt while permission is open passes deny_pending_and_steer: true
