@@ -38,12 +38,21 @@ export const TOOLS = [
     name: "spawn_worker",
     title: "Spawn Worker",
     description:
-      "Spawn an isolated agy acp worker session tied to the current conversation with exact model, thought_level (effort), and mode settings. Non-blocking; returns { worker_id, conversation_id, status, warnings } and opens/refreshes the Tether aux_pane sidebar.",
+      "Spawn an isolated agy acp worker session tied to the current conversation with optional agent role loading and exact model, thought_level (effort), and mode settings. Non-blocking; returns { worker_id, name, conversation_id, status, warnings } and opens/refreshes the Tether aux_pane sidebar.",
     inputSchema: {
       type: "object",
       properties: {
         conversation_id: CONVERSATION_ID_PROP,
-        name: { type: "string", description: "Short human-readable worker name." },
+        agent: {
+          type: "string",
+          description:
+            "Optional agent role name resolved from <TETHER_AGENTS_DIR|~/.gemini/config/agents>/<agent>.md (frontmatter stripped and prepended to the initial prompt).",
+        },
+        name: {
+          type: "string",
+          description:
+            "Short human-readable worker name (auto-disambiguated with -2, -3, ... if an active worker in the same conversation already uses it; defaults to agent when omitted).",
+        },
         prompt: { type: "string", description: "Initial task prompt for the worker." },
         cwd: { type: "string", description: "Working directory for the worker session." },
         model: { type: "string", description: "Model ID (applied first)." },
