@@ -358,7 +358,7 @@ function renderWarningsBar(worker) {
     els.warningsBar.style.display = "block";
     els.warningsBar.classList.add("error");
     els.warningsBar.setAttribute("role", "alert");
-    els.warningsBar.textContent = state.initError;
+    els.warningsBar.textContent = formatInitErrorWarning(state.initError);
   } else if (state.pollStale) {
     els.warningsBar.style.display = "block";
     els.warningsBar.classList.remove("error");

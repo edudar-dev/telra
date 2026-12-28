@@ -104,3 +104,37 @@ export function extractConversationId(obj, depth = 0) {
   }
   return "";
 }
+
+const INIT_ERROR_COPY = {
+  init: {
+    title: "Telra couldn't start",
+    guidance:
+      "Try reloading the panel. If this persists, restart Antigravity or update the Telra plugin.",
+  },
+  connect: {
+    title: "Couldn't connect to Antigravity",
+    guidance:
+      "Try reloading the panel. If this persists, restart Antigravity or update the Telra plugin.",
+  },
+};
+
+export function createInitError(kind, err) {
+  const normalizedKind = kind === "connect" ? "connect" : "init";
+  const copy = INIT_ERROR_COPY[normalizedKind];
+  const rawMessage =
+    err && typeof err.message === "string" ? err.message.trim() : err ? String(err).trim() : "";
+  return {
+    kind: normalizedKind,
+    title: copy.title,
+    guidance: copy.guidance,
+    detail: rawMessage,
+  };
+}
+
+export function formatInitErrorWarning(initError) {
+  if (!initError) return "";
+  if (typeof initError === "string") return initError;
+  const title = initError.title || INIT_ERROR_COPY.init.title;
+  const detail = typeof initError.detail === "string" ? initError.detail.trim() : "";
+  return detail ? `${title}: ${detail}` : title;
+}
