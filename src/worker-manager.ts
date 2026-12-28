@@ -10,6 +10,7 @@ import {
   extractOrderedConfigEntries,
   normalizeConversationId,
   WorkerError,
+  type CloseConversationResult,
   type CloseWorkerResult,
   type ConversationSummary,
   type FollowUpWorkerResult,
@@ -355,6 +356,10 @@ export class WorkerManager extends EventEmitter {
     });
   }
 
+  private isWorkerActive(worker: WorkerRecord): boolean {
+    return this.workers.has(worker.workerId) && worker.status !== "closed";
+  }
+
   private async applyOrderedConfig(
     worker: WorkerRecord,
     config: WorkerConfigInput,
@@ -363,12 +368,18 @@ export class WorkerManager extends EventEmitter {
     const warnings: string[] = [];
 
     for (const [key, value] of ordered) {
+      if (!this.isWorkerActive(worker)) {
+        break;
+      }
       try {
         await this.acp.setConfigOption({
           sessionId: worker.sessionId,
           configId: key,
           value,
         });
+        if (!this.isWorkerActive(worker)) {
+          break;
+        }
         if (key === "model") worker.model = value;
         if (key === "thought_level") worker.thoughtLevel = value;
         if (key === "mode") worker.mode = value;
@@ -378,6 +389,9 @@ export class WorkerManager extends EventEmitter {
           config_value: value,
         });
       } catch (err) {
+        if (!this.isWorkerActive(worker)) {
+          break;
+        }
         const msg = err instanceof Error ? err.message : String(err);
         const warning =
           key === "thought_level"
@@ -403,6 +417,9 @@ export class WorkerManager extends EventEmitter {
     promptId: string,
     options?: { isPeerDelivery?: boolean; autoMentionHopCount?: number },
   ): void {
+    if (!this.isWorkerActive(worker)) {
+      return;
+    }
     if (options?.isPeerDelivery) {
       if (typeof options.autoMentionHopCount === "number") {
         worker.autoMentionHopCount = options.autoMentionHopCount;
@@ -418,6 +435,10 @@ export class WorkerManager extends EventEmitter {
     this.acp
       .prompt({ sessionId: worker.sessionId, text })
       .then((res) => {
+        if (!this.isWorkerActive(worker)) {
+          worker.inFlightPrompts = 0;
+          return;
+        }
         const stopReason = typeof res?.stopReason === "string" ? res.stopReason : "end_turn";
         worker.inFlightPrompts = Math.max(0, worker.inFlightPrompts - 1);
         if (worker.inFlightPrompts === 0) {
@@ -429,11 +450,7 @@ export class WorkerManager extends EventEmitter {
           }
           worker.currentTurnText = "";
           this.resolveAllWaiters(worker);
-          if (
-            stopReason !== "cancelled" &&
-            worker.status !== "closed" &&
-            this.options.enableAutoMentionHandoff !== false
-          ) {
+          if (stopReason !== "cancelled" && this.options.enableAutoMentionHandoff !== false) {
             dispatchAutoMentions({
               workers: this.workers,
               worker,
@@ -451,6 +468,10 @@ export class WorkerManager extends EventEmitter {
         this.emit("prompt_settled", worker.workerId, promptId, stopReason, worker.inFlightPrompts);
       })
       .catch((err: unknown) => {
+        if (!this.isWorkerActive(worker)) {
+          worker.inFlightPrompts = 0;
+          return;
+        }
         worker.inFlightPrompts = Math.max(0, worker.inFlightPrompts - 1);
         const message = err instanceof Error ? err.message : String(err);
         this.appendEvent(worker, {
@@ -592,8 +613,21 @@ export class WorkerManager extends EventEmitter {
     }
 
     const sessionRes = await this.acp.newSession({ cwd, mcpServers });
+    if (parentWorkerId) {
+      const currentParent = this.workers.get(parentWorkerId);
+      if (!currentParent || currentParent.status === "closed") {
+        this.loopbackMcp?.unregisterWorker(workerId);
+        throw new WorkerError(
+          "WORKER_CLOSED",
+          `Parent worker was closed while spawning child: ${parentWorkerId}`,
+          undefined,
+          409,
+        );
+      }
+    }
     const sessionId = sessionRes.sessionId;
     if (!sessionId) {
+      this.loopbackMcp?.unregisterWorker(workerId);
       throw new Error("ACP session/new did not return sessionId");
     }
 
@@ -644,6 +678,14 @@ export class WorkerManager extends EventEmitter {
       thought_level: input.thought_level,
       mode: effectiveMode,
     });
+    if (!this.isWorkerActive(worker)) {
+      throw new WorkerError(
+        "WORKER_CLOSED",
+        `Worker was closed during spawn: ${workerId}`,
+        undefined,
+        409,
+      );
+    }
 
     const promptId = `p-${crypto.randomUUID().slice(0, 8)}`;
     this.appendEvent(worker, {
@@ -867,8 +909,7 @@ export class WorkerManager extends EventEmitter {
     };
   }
 
-  async closeWorker(workerId: string, conversationId?: string): Promise<CloseWorkerResult> {
-    const worker = this.getWorkerOrThrow(workerId, conversationId);
+  private closeWorkerRecord(worker: WorkerRecord): void {
     for (const [key, perm] of Array.from(worker.pendingPermissions.entries())) {
       worker.pendingPermissions.delete(key);
       perm.resolve({ outcome: { outcome: "cancelled" } });
@@ -876,11 +917,86 @@ export class WorkerManager extends EventEmitter {
     if (worker.inFlightPrompts > 0) {
       this.acp.cancel(worker.sessionId);
     }
-    this.loopbackMcp?.unregisterWorker(workerId);
+    this.loopbackMcp?.unregisterWorker(worker.workerId);
+    worker.peerQueue.length = 0;
     worker.inFlightPrompts = 0;
     this.resolveAllWaiters(worker);
     this.setWorkerStatus(worker, "closed");
+  }
+
+  async closeWorker(workerId: string, conversationId?: string): Promise<CloseWorkerResult> {
+    const worker = this.getWorkerOrThrow(workerId, conversationId);
+    this.closeWorkerRecord(worker);
     return { worker_id: workerId, status: worker.status };
+  }
+
+  listTrackedConversationIds(): string[] {
+    const ids = new Set<string>();
+    for (const worker of this.workers.values()) {
+      if (worker.conversationId) {
+        ids.add(worker.conversationId);
+      }
+    }
+    for (const msg of this.mainInbox) {
+      if (msg.conversation_id) {
+        ids.add(msg.conversation_id);
+      }
+    }
+    return Array.from(ids);
+  }
+
+  closeConversation(conversationId: string): CloseConversationResult {
+    const scope = normalizeConversationId(conversationId);
+    if (!scope) {
+      return {
+        conversation_id: "",
+        closed_worker_ids: [],
+        removed_messages: 0,
+      };
+    }
+
+    const targets = new Map<string, WorkerRecord>();
+    const queue: string[] = [];
+    for (const worker of this.workers.values()) {
+      if (worker.conversationId === scope) {
+        targets.set(worker.workerId, worker);
+        queue.push(worker.workerId);
+      }
+    }
+
+    while (queue.length > 0) {
+      const parentId = queue.shift();
+      if (!parentId) continue;
+      for (const worker of this.workers.values()) {
+        if (worker.parentWorkerId === parentId && !targets.has(worker.workerId)) {
+          targets.set(worker.workerId, worker);
+          queue.push(worker.workerId);
+        }
+      }
+    }
+
+    const closedWorkerIds: string[] = [];
+    for (const worker of targets.values()) {
+      this.workers.delete(worker.workerId);
+      this.sessionToWorker.delete(worker.sessionId);
+      closedWorkerIds.push(worker.workerId);
+    }
+
+    this.activeWorkerByConversation.delete(scope);
+
+    const prevInboxLength = this.mainInbox.length;
+    this.mainInbox = this.mainInbox.filter((m) => m.conversation_id !== scope);
+    const removedMessages = prevInboxLength - this.mainInbox.length;
+
+    for (const worker of targets.values()) {
+      this.closeWorkerRecord(worker);
+    }
+
+    return {
+      conversation_id: scope,
+      closed_worker_ids: closedWorkerIds,
+      removed_messages: removedMessages,
+    };
   }
 
   listWorkers(conversationId?: string, options?: { strict?: boolean }): WorkerSummary[] {
