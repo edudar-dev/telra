@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 import {
   AUTH_EVENTS,
   ERROR_EVENTS,
+  type MockEvent,
   MULTI_CONVERSATIONS,
   makePollPayload,
   PENDING_PERMISSIONS,
@@ -174,12 +175,14 @@ test.describe("Tether sidebar behavior", () => {
     await expect(stream.locator(".steer-divider:not(.applied) .steer-tag")).toHaveText("pending");
     await expect(stream.locator(".msg-card.peer")).toContainText("ui-polisher → auth-auditor");
 
-    // Expand work group to verify thought, tool call, and inline diff rendering
+    // Expand work group to verify thought, tool call (deduped), and inline diff rendering
     await stream.locator(".work-group > summary").click();
     await expect(stream.locator("details.thought summary")).toContainText("Thought");
+    await expect(stream.locator("details.tool")).toHaveCount(2);
     await expect(stream.locator("details.tool .tool-title").first()).toHaveText(
       "grep_search src/auth",
     );
+    await expect(stream.locator("details.tool .tool-status").first()).toHaveText("completed");
     await expect(stream.locator(".diff-del")).toContainText("refreshToken(session.id)");
     await expect(stream.locator(".diff-add")).toContainText("singleFlight");
 
@@ -735,6 +738,86 @@ test.describe("Tether sidebar behavior", () => {
     expect(restoredBox).not.toBeNull();
     if (restoredBox) expect(Math.round(restoredBox.width)).toBe(1280);
 
+    harness.assertHealthy();
+  });
+
+  test("updates interleaved tool action rows in place without duplicating", async ({ page }) => {
+    const baseEvents: MockEvent[] = [
+      {
+        seq: 1,
+        ts: "2026-12-27T11:59:55.000Z",
+        type: "tool_call",
+        tool_call_id: "tc-review-1",
+        title: "rolane as reviewer submit-review --dry-run --head 702d45d --event REQUEST_CHANGES",
+        status: "in_progress",
+        raw_input: { dryRun: true },
+      },
+      {
+        seq: 2,
+        ts: "2026-12-27T11:59:56.000Z",
+        type: "tool_call",
+        tool_call_id: "tc-status-2",
+        title: "rolane status",
+        status: "completed",
+      },
+    ];
+    let currentEvents: MockEvent[] = [...baseEvents];
+    let nextSeq = 2;
+
+    const harness = await mountSidebar(page, {
+      initialPoll: () =>
+        makePollPayload({
+          workers: [{ ...WORKER_AUTH, status: "running", last_seq: nextSeq }],
+          active_worker_id: WORKER_AUTH.worker_id,
+          events: currentEvents,
+          next_seq: nextSeq,
+        }),
+    });
+
+    const stream = harness.frame.locator("#stream");
+    await stream.locator(".work-group > summary").click();
+    const tools = stream.locator("details.tool");
+    await expect(tools).toHaveCount(2);
+    await expect(tools.nth(0).locator(".tool-status")).toHaveText("in_progress");
+    await expect(tools.nth(1).locator(".tool-title")).toHaveText("rolane status");
+
+    // Expand the first row before its completion update arrives
+    await tools.nth(0).locator("summary").click();
+    await expect(tools.nth(0)).toHaveAttribute("open", "");
+
+    currentEvents = [
+      ...baseEvents,
+      {
+        seq: 3,
+        ts: "2026-12-27T11:59:57.000Z",
+        type: "tool_call_update",
+        tool_call_id: "tc-review-1",
+        title: "rolane as reviewer submit-review --dry-run --head 702d45d --event REQUEST_CHANGES",
+        status: "completed",
+        raw_output: { submitted: false, dryRun: true },
+      },
+    ];
+    nextSeq = 3;
+
+    await harness.sendNotification("ui/notifications/tool-result", {
+      structuredContent: makePollPayload({
+        workers: [{ ...WORKER_AUTH, status: "idle", last_seq: nextSeq }],
+        active_worker_id: WORKER_AUTH.worker_id,
+        events: currentEvents,
+        next_seq: nextSeq,
+      }),
+    });
+
+    await expect(tools).toHaveCount(2);
+    await expect(tools.nth(0).locator(".tool-title")).toContainText(
+      "rolane as reviewer submit-review --dry-run",
+    );
+    await expect(tools.nth(0).locator(".tool-status")).toHaveText("completed");
+    await expect(tools.nth(0).locator(".tool-timer")).toHaveText("2s");
+    await expect(tools.nth(0)).toHaveAttribute("open", "");
+    await expect(tools.nth(0).locator(".tool-body")).toContainText("submitted");
+    await expect(tools.nth(1).locator(".tool-title")).toHaveText("rolane status");
+    await harness.assertNoHorizontalOverflow();
     harness.assertHealthy();
   });
 });
