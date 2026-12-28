@@ -5,6 +5,7 @@ import { loadAgentRole } from "./agent-roles.ts";
 import { LoopbackMcpServer } from "./loopback-mcp.ts";
 import { applySessionUpdate } from "./session-updates.ts";
 import {
+  DEFAULT_MAX_AUTO_MENTION_HOPS,
   DEFAULT_MAX_SPAWN_DEPTH,
   extractOrderedConfigEntries,
   normalizeConversationId,
@@ -18,6 +19,7 @@ import {
   type PostMessageResult,
   type SpawnWorkerInput,
   type SpawnWorkerResult,
+  type WaitMode,
   type WorkerConfigInput,
   type WorkerEvent,
   type WorkerMode,
@@ -437,7 +439,7 @@ export class WorkerManager extends EventEmitter {
               worker,
               turnText: completedTurnText,
               messagedThisTurn,
-              maxHops: this.options.maxAutoMentionHops ?? 6,
+              maxHops: this.options.maxAutoMentionHops ?? DEFAULT_MAX_AUTO_MENTION_HOPS,
               appendEvent: (w, ev) => this.appendEvent(w, ev),
               postMessage: (senderId, recipient, body, opts) =>
                 this.handlePostMessage(senderId, recipient, body, opts),
@@ -1053,8 +1055,9 @@ export class WorkerManager extends EventEmitter {
     ids?: string[];
     timeoutSec?: number;
     conversationId?: string;
+    mode?: WaitMode;
   }): Promise<{
-    reason: "worker_idle" | "worker_error" | "main_message" | "timeout";
+    reason: "worker_idle" | "all_idle" | "worker_error" | "main_message" | "timeout";
     worker?: WorkerSummary;
     message?: MainInboxMessage;
     workers: WorkerSummary[];
@@ -1062,20 +1065,32 @@ export class WorkerManager extends EventEmitter {
     const watchIds = options?.ids?.length ? new Set(options.ids) : null;
     const scope = normalizeConversationId(options?.conversationId);
     const hasConvFilter = scope.length > 0;
+    const mode: WaitMode = options?.mode ?? "any";
     const timeoutMs = Math.max(100, (options?.timeoutSec ?? 60) * 1000);
     const listScoped = () =>
       hasConvFilter ? this.listWorkers(scope, { strict: true }) : this.listWorkers();
 
+    const isWorkerQuiescent = (worker: WorkerRecord): boolean =>
+      worker.status === "idle" &&
+      worker.inFlightPrompts === 0 &&
+      worker.peerQueue.length === 0 &&
+      worker.pendingPermissions.size === 0;
+
+    const areAllWatchedIdle = (): boolean => {
+      let watchedActiveCount = 0;
+      for (const worker of this.workers.values()) {
+        if (hasConvFilter && worker.conversationId !== scope) continue;
+        if (watchIds && !watchIds.has(worker.workerId)) continue;
+        if (worker.status === "closed") continue;
+        watchedActiveCount += 1;
+        if (!isWorkerQuiescent(worker)) return false;
+      }
+      return watchedActiveCount > 0;
+    };
+
     for (const worker of this.workers.values()) {
       if (hasConvFilter && worker.conversationId !== scope) continue;
       if (watchIds && !watchIds.has(worker.workerId)) continue;
-      if (worker.status === "idle") {
-        return Promise.resolve({
-          reason: "worker_idle",
-          worker: toWorkerSummary(worker, this.mainInbox),
-          workers: listScoped(),
-        });
-      }
       if (worker.status === "error") {
         return Promise.resolve({
           reason: "worker_error",
@@ -1099,6 +1114,25 @@ export class WorkerManager extends EventEmitter {
       }
     }
 
+    if (mode === "any") {
+      for (const worker of this.workers.values()) {
+        if (hasConvFilter && worker.conversationId !== scope) continue;
+        if (watchIds && !watchIds.has(worker.workerId)) continue;
+        if (worker.status === "idle") {
+          return Promise.resolve({
+            reason: "worker_idle",
+            worker: toWorkerSummary(worker, this.mainInbox),
+            workers: listScoped(),
+          });
+        }
+      }
+    } else if (mode === "all_idle" && areAllWatchedIdle()) {
+      return Promise.resolve({
+        reason: "all_idle",
+        workers: listScoped(),
+      });
+    }
+
     return new Promise((resolve) => {
       let done = false;
 
@@ -1113,12 +1147,19 @@ export class WorkerManager extends EventEmitter {
       const onStatus = (workerId: string, status: WorkerStatus, summary: WorkerSummary) => {
         if (hasConvFilter && summary.conversation_id !== scope) return;
         if (watchIds && !watchIds.has(workerId)) return;
-        if (status === "idle") {
-          cleanup();
-          resolve({ reason: "worker_idle", worker: summary, workers: listScoped() });
-        } else if (status === "error") {
+        if (status === "error") {
           cleanup();
           resolve({ reason: "worker_error", worker: summary, workers: listScoped() });
+        } else if (mode === "any" && status === "idle") {
+          cleanup();
+          resolve({ reason: "worker_idle", worker: summary, workers: listScoped() });
+        } else if (
+          mode === "all_idle" &&
+          (status === "idle" || status === "closed") &&
+          areAllWatchedIdle()
+        ) {
+          cleanup();
+          resolve({ reason: "all_idle", worker: summary, workers: listScoped() });
         }
       };
 
