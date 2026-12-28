@@ -10,6 +10,10 @@ export const VALID_MODES = ["default", "accept-edits", "auto", "always-proceed",
 export type WorkerMode = (typeof VALID_MODES)[number];
 
 export const DEFAULT_MAX_SPAWN_DEPTH = 2;
+export const DEFAULT_MAX_AUTO_MENTION_HOPS = 10;
+
+export const VALID_WAIT_MODES = ["any", "until_message", "all_idle"] as const;
+export type WaitMode = (typeof VALID_WAIT_MODES)[number];
 
 export type WorkerStatus =
   "starting" | "running" | "steering" | "needs_permission" | "idle" | "error" | "closed";
