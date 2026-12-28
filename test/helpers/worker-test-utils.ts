@@ -1,0 +1,101 @@
+import { spawn } from "node:child_process";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { WorkerManager } from "../../src/worker-manager.ts";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+export const MOCK_ACP = path.resolve(__dirname, "..", "mock-acp-server.ts");
+export const WORKER_CTL = path.resolve(__dirname, "..", "..", "bin", "worker-ctl");
+export const MCP_BIN = path.resolve(__dirname, "..", "..", "bin", "tether-mcp");
+
+export function createManager(
+  overrides: Partial<ConstructorParameters<typeof WorkerManager>[0]> = {},
+): WorkerManager {
+  return new WorkerManager({
+    acpCommand: process.execPath,
+    acpArgs: [MOCK_ACP],
+    sandbox: false,
+    enableLoopbackMcp: true,
+    cancelSettleTimeoutMs: 2_000,
+    ...overrides,
+  });
+}
+
+export function waitForStatus(
+  manager: WorkerManager,
+  workerId: string,
+  target: string,
+  timeoutMs = 3_000,
+): Promise<void> {
+  const existing = manager.listWorkers().find((w) => w.worker_id === workerId);
+  if (existing?.status === target) return Promise.resolve();
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      manager.off("worker_status", onStatus);
+      reject(new Error(`Timed out waiting for worker ${workerId} -> ${target}`));
+    }, timeoutMs);
+    const onStatus = (id: string, status: string) => {
+      if (id === workerId && status === target) {
+        clearTimeout(timer);
+        manager.off("worker_status", onStatus);
+        resolve();
+      }
+    };
+    manager.on("worker_status", onStatus);
+  });
+}
+
+export function delay(ms: number): Promise<void> {
+  return new Promise((r) => setTimeout(r, ms));
+}
+
+export function runCtl(
+  runtimeDir: string,
+  args: string[],
+  extraEnv?: Record<string, string>,
+): Promise<{ code: number | null; stdout: string; stderr: string }> {
+  return new Promise((resolve) => {
+    const env: NodeJS.ProcessEnv = { ...process.env, TETHER_RUNTIME_DIR: runtimeDir, ...extraEnv };
+    if (!extraEnv || !("ANTIGRAVITY_CONVERSATION_ID" in extraEnv)) {
+      delete env.ANTIGRAVITY_CONVERSATION_ID;
+    }
+    const child = spawn(WORKER_CTL, args, { env });
+    let stdout = "";
+    let stderr = "";
+    child.stdout.on("data", (d) => (stdout += d.toString()));
+    child.stderr.on("data", (d) => (stderr += d.toString()));
+    child.on("close", (code) => resolve({ code, stdout, stderr }));
+  });
+}
+
+export function runMcpSession(
+  requests: unknown[],
+  extraEnv?: Record<string, string>,
+): Promise<Array<{ id?: number; result?: unknown }>> {
+  return new Promise((resolve, reject) => {
+    const env = { ...process.env, ...extraEnv };
+    if (!extraEnv || !("ANTIGRAVITY_CONVERSATION_ID" in extraEnv)) {
+      delete env.ANTIGRAVITY_CONVERSATION_ID;
+    }
+    const child = spawn(MCP_BIN, [], { env });
+    const out: Array<{ id?: number; result?: unknown }> = [];
+    let buf = "";
+    child.stdout.on("data", (chunk) => {
+      buf += chunk.toString();
+      const lines = buf.split("\n");
+      buf = lines.pop() ?? "";
+      for (const line of lines) {
+        if (!line.trim()) continue;
+        out.push(JSON.parse(line));
+        if (out.length >= requests.length) {
+          child.stdin.end();
+        }
+      }
+    });
+    child.on("error", reject);
+    child.on("close", () => resolve(out));
+    for (const r of requests) {
+      child.stdin.write(`${JSON.stringify(r)}\n`);
+    }
+  });
+}

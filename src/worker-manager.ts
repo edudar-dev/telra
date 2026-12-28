@@ -2,14 +2,13 @@ import crypto from "node:crypto";
 import { EventEmitter } from "node:events";
 import { AcpClient, pickPermissionOption, type AcpMcpServerHttp } from "./acp-client.ts";
 import { LoopbackMcpServer } from "./loopback-mcp.ts";
+import { applySessionUpdate } from "./session-updates.ts";
 import {
   extractOrderedConfigEntries,
   normalizeConversationId,
   WorkerError,
   type ConversationSummary,
-  type ContextUsage,
   type MainInboxMessage,
-  type PendingPermissionSummary,
   type PermissionOption,
   type PollEventsResult,
   type PostMessageResult,
@@ -20,80 +19,21 @@ import {
   type WorkerStatus,
   type WorkerSummary,
 } from "./types.ts";
+import {
+  dispatchAutoMentions,
+  extractMentionTokens,
+  formatPeerSender,
+  resolvePeerRecipient,
+} from "./worker-mentions.ts";
+import type { WorkerRecord } from "./worker-record.ts";
+import {
+  buildConversationSummaries,
+  buildPollEventsResult,
+  buildWorkerResult,
+  toWorkerSummary,
+} from "./worker-views.ts";
 
-interface PendingPermissionInternal {
-  requestId: string | number;
-  toolCallId?: string;
-  title?: string;
-  options: PermissionOption[];
-  ts: string;
-  resolve: (result: {
-    outcome: { outcome: "selected"; optionId: string } | { outcome: "cancelled" };
-  }) => void;
-}
-
-export function extractMentionTokens(text: string): string[] {
-  if (!text) return [];
-  const stripped = text.replace(/```[\s\S]*?```/g, " ").replace(/`[^`\n]*`/g, " ");
-  const seen = new Set<string>();
-  const tokens: string[] = [];
-  const regex = /(?:^|[\s([>])@([A-Za-z0-9][A-Za-z0-9_-]*)(?![A-Za-z0-9_/-])/g;
-  for (const match of stripped.matchAll(regex)) {
-    const token = match[1];
-    if (!token) continue;
-    const key = token.toLowerCase();
-    if (seen.has(key)) continue;
-    seen.add(key);
-    tokens.push(token);
-  }
-  return tokens;
-}
-
-type ResolvedPeerRecipient =
-  | { kind: "main" }
-  | { kind: "worker"; worker: WorkerRecord }
-  | {
-      kind: "error";
-      code: "recipient_not_found" | "ambiguous_recipient" | "recipient_closed";
-      candidates?: Array<{ worker_id: string; name: string }>;
-    };
-
-interface QueuedPeerMessage {
-  sender: string;
-  body: string;
-  ts: string;
-  autoMentionHopCount?: number;
-}
-
-interface WorkerRecord {
-  workerId: string;
-  conversationId: string;
-  name: string;
-  cwd: string;
-  sessionId: string;
-  model: string;
-  thoughtLevel: string;
-  mode: string;
-  status: WorkerStatus;
-  inFlightPrompts: number;
-  nextSeq: number;
-  events: WorkerEvent[];
-  pendingSteerSeqs: number[];
-  pendingPermissions: Map<string, PendingPermissionInternal>;
-  toolStates: Map<string, { title: string; status: string }>;
-  modifiedFiles: Set<string>;
-  assistantChunks: string[];
-  currentTurnText: string;
-  messagedRecipientsThisTurn: Set<string>;
-  autoMentionHopCount: number;
-  peerQueue: QueuedPeerMessage[];
-  contextUsage?: ContextUsage;
-  warnings: string[];
-  error?: string;
-  createdAt: string;
-  updatedAt: string;
-  promptSettleWaiters: Array<() => void>;
-}
+export { extractMentionTokens };
 
 export interface WorkerManagerOptions {
   acpCommand?: string;
@@ -196,6 +136,17 @@ export class WorkerManager extends EventEmitter {
     return worker;
   }
 
+  private assertWorkerOpen(worker: WorkerRecord): void {
+    if (worker.status === "closed") {
+      throw new WorkerError(
+        "WORKER_CLOSED",
+        `Worker is closed: ${worker.workerId}`,
+        undefined,
+        409,
+      );
+    }
+  }
+
   private appendEvent(worker: WorkerRecord, event: Omit<WorkerEvent, "seq" | "ts">): WorkerEvent {
     const full: WorkerEvent = {
       seq: worker.nextSeq++,
@@ -218,7 +169,7 @@ export class WorkerManager extends EventEmitter {
         worker_status: status,
         text: `${prev} -> ${status}`,
       });
-      this.emit("worker_status", worker.workerId, status, this.toSummary(worker));
+      this.emit("worker_status", worker.workerId, status, toWorkerSummary(worker, this.mainInbox));
     }
   }
 
@@ -248,32 +199,6 @@ export class WorkerManager extends EventEmitter {
     for (const fn of waiters) fn();
   }
 
-  private toSummary(worker: WorkerRecord): WorkerSummary {
-    const unreadMain = this.mainInbox.filter(
-      (m) => m.sender === worker.workerId && m.conversation_id === worker.conversationId,
-    ).length;
-    return {
-      worker_id: worker.workerId,
-      conversation_id: worker.conversationId,
-      name: worker.name,
-      cwd: worker.cwd,
-      session_id: worker.sessionId,
-      model: worker.model,
-      thought_level: worker.thoughtLevel,
-      mode: worker.mode,
-      status: worker.status,
-      in_flight_prompts: worker.inFlightPrompts,
-      pending_permissions: worker.pendingPermissions.size,
-      last_seq: worker.nextSeq - 1,
-      unread_main_messages: unreadMain,
-      ...(worker.contextUsage ? { context_usage: { ...worker.contextUsage } } : {}),
-      warnings: [...worker.warnings],
-      ...(worker.error ? { error: worker.error } : {}),
-      created_at: worker.createdAt,
-      updated_at: worker.updatedAt,
-    };
-  }
-
   private markPendingSteersApplied(worker: WorkerRecord): void {
     if (worker.pendingSteerSeqs.length === 0) return;
     const seqs = worker.pendingSteerSeqs.splice(0, worker.pendingSteerSeqs.length);
@@ -298,85 +223,10 @@ export class WorkerManager extends EventEmitter {
     if (!worker) return;
 
     const update = (params.update ?? params) as Record<string, unknown>;
-    const updateType = String(update.sessionUpdate ?? update.type ?? "");
-
-    if (updateType === "usage_update") {
-      const used = update.used;
-      const size = update.size;
-      if (
-        typeof used === "number" &&
-        Number.isFinite(used) &&
-        used >= 0 &&
-        typeof size === "number" &&
-        Number.isFinite(size) &&
-        size >= 1
-      ) {
-        worker.contextUsage = {
-          used: Math.floor(used),
-          size: Math.floor(size),
-        };
-        worker.updatedAt = new Date().toISOString();
-      }
-      return;
-    }
-
-    if (updateType === "agent_message_chunk") {
-      this.markPendingSteersApplied(worker);
-      const content = update.content as { type?: string; text?: string } | undefined;
-      const text = typeof content?.text === "string" ? content.text : String(update.text ?? "");
-      if (text) {
-        worker.currentTurnText += text;
-        this.appendEvent(worker, { type: "assistant_chunk", text });
-      }
-      return;
-    }
-
-    if (updateType === "agent_thought_chunk") {
-      this.markPendingSteersApplied(worker);
-      const content = update.content as { type?: string; text?: string } | undefined;
-      const text = typeof content?.text === "string" ? content.text : String(update.text ?? "");
-      if (text) {
-        this.appendEvent(worker, { type: "thought_chunk", text });
-      }
-      return;
-    }
-
-    if (updateType === "tool_call" || updateType === "tool_call_update") {
-      this.markPendingSteersApplied(worker);
-      const toolCallId = String(update.toolCallId ?? update.id ?? "");
-      const title = String(update.title ?? update.name ?? toolCallId);
-      const status = String(update.status ?? "in_progress");
-      const kind = typeof update.kind === "string" ? update.kind : undefined;
-      if (toolCallId) {
-        worker.toolStates.set(toolCallId, { title, status });
-      }
-      this.appendEvent(worker, {
-        type: updateType,
-        tool_call_id: toolCallId,
-        title,
-        status,
-        kind,
-        raw_input: update.rawInput ?? update.input,
-        raw_output: update.rawOutput ?? update.output,
-      });
-
-      const contents = Array.isArray(update.content) ? update.content : [];
-      for (const item of contents) {
-        if (item && typeof item === "object" && (item as Record<string, unknown>).type === "diff") {
-          const d = item as Record<string, unknown>;
-          const diffPath = typeof d.path === "string" ? d.path : "";
-          if (diffPath) worker.modifiedFiles.add(diffPath);
-          this.appendEvent(worker, {
-            type: "diff",
-            tool_call_id: toolCallId,
-            path: diffPath,
-            old_text: typeof d.oldText === "string" ? d.oldText : undefined,
-            new_text: typeof d.newText === "string" ? d.newText : undefined,
-          });
-        }
-      }
-      return;
-    }
+    applySessionUpdate(worker, update, {
+      markPendingSteersApplied: (w) => this.markPendingSteersApplied(w),
+      appendEvent: (w, ev) => this.appendEvent(w, ev),
+    });
   }
 
   private async handlePermissionRequest(
@@ -466,123 +316,6 @@ export class WorkerManager extends EventEmitter {
     return warnings;
   }
 
-  private formatPeerSender(senderWorkerId: string): string {
-    const sender = this.workers.get(senderWorkerId);
-    if (!sender?.name || sender.name === sender.workerId) {
-      return senderWorkerId;
-    }
-    return `${sender.name} (${sender.workerId})`;
-  }
-
-  private resolvePeerRecipient(
-    rawRecipient: string,
-    conversationId: string,
-  ): ResolvedPeerRecipient {
-    const cleaned = rawRecipient.trim().replace(/^@/, "").trim();
-    if (!cleaned) {
-      return { kind: "error", code: "recipient_not_found" };
-    }
-    if (cleaned.toLowerCase() === "main") {
-      return { kind: "main" };
-    }
-
-    const byId = this.workers.get(cleaned);
-    if (byId && byId.conversationId === conversationId) {
-      if (byId.status === "closed") {
-        return { kind: "error", code: "recipient_closed" };
-      }
-      return { kind: "worker", worker: byId };
-    }
-
-    const scoped = Array.from(this.workers.values()).filter(
-      (w) => w.conversationId === conversationId,
-    );
-    const active = scoped.filter((w) => w.status !== "closed");
-
-    const exactMatches = active.filter((w) => w.name === cleaned);
-    if (exactMatches.length === 1 && exactMatches[0]) {
-      return { kind: "worker", worker: exactMatches[0] };
-    }
-    if (exactMatches.length > 1) {
-      return {
-        kind: "error",
-        code: "ambiguous_recipient",
-        candidates: exactMatches.map((w) => ({ worker_id: w.workerId, name: w.name })),
-      };
-    }
-
-    const lower = cleaned.toLowerCase();
-    const ciMatches = active.filter((w) => w.name.toLowerCase() === lower);
-    if (ciMatches.length === 1 && ciMatches[0]) {
-      return { kind: "worker", worker: ciMatches[0] };
-    }
-    if (ciMatches.length > 1) {
-      return {
-        kind: "error",
-        code: "ambiguous_recipient",
-        candidates: ciMatches.map((w) => ({ worker_id: w.workerId, name: w.name })),
-      };
-    }
-
-    const closedMatch = scoped.some((w) => w.status === "closed" && w.name.toLowerCase() === lower);
-    if (closedMatch) {
-      return { kind: "error", code: "recipient_closed" };
-    }
-
-    return { kind: "error", code: "recipient_not_found" };
-  }
-
-  private dispatchAutoMentionsIfAny(
-    worker: WorkerRecord,
-    turnText: string,
-    messagedThisTurn: Set<string>,
-  ): void {
-    if (this.options.enableAutoMentionHandoff === false) return;
-    if (worker.status === "closed") return;
-    const tokens = extractMentionTokens(turnText);
-    if (tokens.length === 0) return;
-
-    const maxHops = this.options.maxAutoMentionHops ?? 6;
-    const body = turnText.trim();
-    if (!body) return;
-
-    for (const token of tokens) {
-      const resolved = this.resolvePeerRecipient(token, worker.conversationId);
-      if (resolved.kind === "error") {
-        if (resolved.code === "ambiguous_recipient") {
-          const candidates = (resolved.candidates ?? []).map((c) => c.worker_id).join(", ");
-          const warn = `Auto-mention "@${token}" is ambiguous (${candidates}); skipped handoff.`;
-          worker.warnings.push(warn);
-          this.appendEvent(worker, { type: "warning", text: warn });
-        }
-        continue;
-      }
-
-      if (resolved.kind === "worker" && resolved.worker.workerId === worker.workerId) {
-        continue;
-      }
-
-      const canonicalId = resolved.kind === "main" ? "main" : resolved.worker.workerId;
-      if (messagedThisTurn.has(canonicalId)) {
-        continue;
-      }
-
-      if (worker.autoMentionHopCount >= maxHops) {
-        const targetLabel = resolved.kind === "main" ? "main" : resolved.worker.name;
-        const warn = `Auto-mention hop limit (${maxHops}) reached; skipped handoff to @${targetLabel}.`;
-        worker.warnings.push(warn);
-        this.appendEvent(worker, { type: "warning", text: warn });
-        break;
-      }
-
-      messagedThisTurn.add(canonicalId);
-      void this.handlePostMessage(worker.workerId, canonicalId, body, {
-        isAutoMention: true,
-        autoMentionHopCount: worker.autoMentionHopCount + 1,
-      });
-    }
-  }
-
   private dispatchPrompt(
     worker: WorkerRecord,
     text: string,
@@ -615,8 +348,21 @@ export class WorkerManager extends EventEmitter {
           }
           worker.currentTurnText = "";
           this.resolveAllWaiters(worker);
-          if (stopReason !== "cancelled" && worker.status !== "closed") {
-            this.dispatchAutoMentionsIfAny(worker, completedTurnText, messagedThisTurn);
+          if (
+            stopReason !== "cancelled" &&
+            worker.status !== "closed" &&
+            this.options.enableAutoMentionHandoff !== false
+          ) {
+            dispatchAutoMentions({
+              workers: this.workers,
+              worker,
+              turnText: completedTurnText,
+              messagedThisTurn,
+              maxHops: this.options.maxAutoMentionHops ?? 6,
+              appendEvent: (w, ev) => this.appendEvent(w, ev),
+              postMessage: (senderId, recipient, body, opts) =>
+                this.handlePostMessage(senderId, recipient, body, opts),
+            });
           }
           this.drainPeerQueueIfIdle(worker);
         }
@@ -656,7 +402,7 @@ export class WorkerManager extends EventEmitter {
     const next = worker.peerQueue.shift();
     if (!next) return;
     const promptId = `peer-${crypto.randomUUID().slice(0, 8)}`;
-    const text = `[Message from ${this.formatPeerSender(next.sender)}]\n${next.body}`;
+    const text = `[Message from ${formatPeerSender(this.workers, next.sender)}]\n${next.body}`;
     this.appendEvent(worker, {
       type: "peer_message",
       sender: next.sender,
@@ -755,17 +501,6 @@ export class WorkerManager extends EventEmitter {
     };
   }
 
-  private assertWorkerOpen(worker: WorkerRecord): void {
-    if (worker.status === "closed") {
-      throw new WorkerError(
-        "WORKER_CLOSED",
-        `Worker is closed: ${worker.workerId}`,
-        undefined,
-        409,
-      );
-    }
-  }
-
   async setWorkerConfig(
     workerId: string,
     config: WorkerConfigInput,
@@ -775,7 +510,7 @@ export class WorkerManager extends EventEmitter {
     this.assertWorkerOpen(worker);
     const warnings = await this.applyOrderedConfig(worker, config);
     return {
-      worker: this.toSummary(worker),
+      worker: toWorkerSummary(worker, this.mainInbox),
       warnings,
     };
   }
@@ -998,127 +733,22 @@ export class WorkerManager extends EventEmitter {
     const filterStrict = Boolean(options?.strict) || scope.length > 0;
     const all = Array.from(this.workers.values());
     const filtered = filterStrict ? all.filter((w) => w.conversationId === scope) : all;
-    return filtered.map((w) => this.toSummary(w));
+    return filtered.map((w) => toWorkerSummary(w, this.mainInbox));
   }
 
   listConversations(): ConversationSummary[] {
-    const grouped = new Map<string, WorkerRecord[]>();
-    for (const worker of this.workers.values()) {
-      if (!worker.conversationId || worker.status === "closed") continue;
-      const list = grouped.get(worker.conversationId);
-      if (list) {
-        list.push(worker);
-      } else {
-        grouped.set(worker.conversationId, [worker]);
-      }
-    }
-
-    const activeStatuses = new Set<WorkerStatus>([
-      "starting",
-      "running",
-      "steering",
-      "needs_permission",
-    ]);
-
-    const summaries: ConversationSummary[] = [];
-    for (const [conversationId, workers] of grouped.entries()) {
-      let activeCount = 0;
-      let pendingPermissions = 0;
-      let lastActivityAt = "";
-      const workerNames: string[] = [];
-
-      for (const w of workers) {
-        if (activeStatuses.has(w.status)) activeCount += 1;
-        pendingPermissions += w.pendingPermissions.size;
-        workerNames.push(w.name);
-        if (w.updatedAt > lastActivityAt) {
-          lastActivityAt = w.updatedAt;
-        }
-      }
-
-      summaries.push({
-        conversation_id: conversationId,
-        worker_count: workers.length,
-        active_count: activeCount,
-        pending_permissions: pendingPermissions,
-        worker_names: workerNames,
-        last_activity_at: lastActivityAt,
-      });
-    }
-
-    summaries.sort(
-      (a, b) =>
-        b.last_activity_at.localeCompare(a.last_activity_at) ||
-        a.conversation_id.localeCompare(b.conversation_id),
-    );
-    return summaries;
+    return buildConversationSummaries(this.workers.values());
   }
 
   pollEvents(workerId?: string, sinceSeq = 0, conversationId?: string): PollEventsResult {
-    const scope = normalizeConversationId(conversationId);
-    const availableConversations = scope ? undefined : this.listConversations();
-    const workers = this.listWorkers(scope, { strict: true });
-    const scopedMessages = this.mainInbox.filter((m) => m.conversation_id === scope);
-    const requested = workerId ? this.workers.get(workerId) : undefined;
-    const rememberedId = this.activeWorkerByConversation.get(scope);
-    const remembered = rememberedId ? this.workers.get(rememberedId) : undefined;
-
-    const chosenId =
-      requested && requested.conversationId === scope
-        ? requested.workerId
-        : remembered && remembered.conversationId === scope
-          ? remembered.workerId
-          : (workers[0]?.worker_id ?? null);
-
-    if (!chosenId) {
-      return {
-        conversation_id: scope || null,
-        workers,
-        active_worker_id: null,
-        events: [],
-        pending_permissions: [],
-        next_seq: 0,
-        main_messages: scopedMessages,
-        ...(availableConversations ? { available_conversations: availableConversations } : {}),
-      };
-    }
-
-    const worker = this.workers.get(chosenId);
-    if (!worker) {
-      return {
-        conversation_id: scope || null,
-        workers,
-        active_worker_id: null,
-        events: [],
-        pending_permissions: [],
-        next_seq: 0,
-        main_messages: scopedMessages,
-        ...(availableConversations ? { available_conversations: availableConversations } : {}),
-      };
-    }
-    this.activeWorkerByConversation.set(scope, chosenId);
-    const effectiveSinceSeq = workerId && chosenId === workerId ? sinceSeq : 0;
-    const events = worker.events.filter((e) => e.seq > effectiveSinceSeq);
-    const pendingPermissions: PendingPermissionSummary[] = Array.from(
-      worker.pendingPermissions.values(),
-    ).map((p) => ({
-      request_id: p.requestId,
-      tool_call_id: p.toolCallId,
-      title: p.title,
-      options: p.options,
-      ts: p.ts,
-    }));
-
-    return {
-      conversation_id: scope || null,
-      workers,
-      active_worker_id: chosenId,
-      events,
-      pending_permissions: pendingPermissions,
-      next_seq: worker.nextSeq - 1,
-      main_messages: scopedMessages,
-      ...(availableConversations ? { available_conversations: availableConversations } : {}),
-    };
+    return buildPollEventsResult({
+      workers: this.workers,
+      mainInbox: this.mainInbox,
+      activeWorkerByConversation: this.activeWorkerByConversation,
+      workerId,
+      sinceSeq,
+      conversationId,
+    });
   }
 
   getWorkerResult(
@@ -1127,43 +757,7 @@ export class WorkerManager extends EventEmitter {
     conversationId?: string,
   ): WorkerResultPayload {
     const worker = this.getWorkerOrThrow(workerId, conversationId);
-    const combined =
-      worker.currentTurnText.trim().length > 0
-        ? [...worker.assistantChunks, worker.currentTurnText].join("\n\n")
-        : worker.assistantChunks.join("\n\n");
-
-    let finalMessage = combined;
-    if (typeof tailLines === "number" && tailLines > 0) {
-      const lines = combined.split("\n");
-      if (lines.length > tailLines) {
-        finalMessage = lines.slice(lines.length - tailLines).join("\n");
-      }
-    }
-
-    const toolSummary = Array.from(worker.toolStates.entries()).map(([id, state]) => ({
-      tool_call_id: id,
-      title: state.title,
-      status: state.status,
-    }));
-
-    return {
-      worker_id: worker.workerId,
-      conversation_id: worker.conversationId,
-      name: worker.name,
-      status: worker.status,
-      model: worker.model,
-      thought_level: worker.thoughtLevel,
-      mode: worker.mode,
-      final_message: finalMessage,
-      modified_files: Array.from(worker.modifiedFiles),
-      tool_summary: toolSummary,
-      warnings: [...worker.warnings],
-      ...(worker.error ? { error: worker.error } : {}),
-      last_seq: worker.nextSeq - 1,
-      main_messages: this.mainInbox.filter(
-        (m) => m.sender === worker.workerId && m.conversation_id === worker.conversationId,
-      ),
-    };
+    return buildWorkerResult(worker, this.mainInbox, tailLines);
   }
 
   async handlePostMessage(
@@ -1177,7 +771,7 @@ export class WorkerManager extends EventEmitter {
 
     const sender = this.workers.get(senderWorkerId);
     const senderConv = sender?.conversationId ?? "";
-    const resolved = this.resolvePeerRecipient(recipient, senderConv);
+    const resolved = resolvePeerRecipient(this.workers, recipient, senderConv);
 
     if (resolved.kind === "error") {
       return {
@@ -1248,7 +842,7 @@ export class WorkerManager extends EventEmitter {
       });
       this.dispatchPrompt(
         target,
-        `[Message from ${this.formatPeerSender(senderWorkerId)}]\n${body}`,
+        `[Message from ${formatPeerSender(this.workers, senderWorkerId)}]\n${body}`,
         promptId,
         {
           isPeerDelivery: true,
@@ -1319,21 +913,20 @@ export class WorkerManager extends EventEmitter {
     const listScoped = () =>
       hasConvFilter ? this.listWorkers(scope, { strict: true }) : this.listWorkers();
 
-    // Immediate check: already idle watched worker or existing main message?
     for (const worker of this.workers.values()) {
       if (hasConvFilter && worker.conversationId !== scope) continue;
       if (watchIds && !watchIds.has(worker.workerId)) continue;
       if (worker.status === "idle") {
         return Promise.resolve({
           reason: "worker_idle",
-          worker: this.toSummary(worker),
+          worker: toWorkerSummary(worker, this.mainInbox),
           workers: listScoped(),
         });
       }
       if (worker.status === "error") {
         return Promise.resolve({
           reason: "worker_error",
-          worker: this.toSummary(worker),
+          worker: toWorkerSummary(worker, this.mainInbox),
           workers: listScoped(),
         });
       }

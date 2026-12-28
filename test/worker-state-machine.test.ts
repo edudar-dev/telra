@@ -1,0 +1,501 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import { WorkerError } from "../src/types.ts";
+import { createManager, delay, waitForStatus } from "./helpers/worker-test-utils.ts";
+
+describe("tether state machine", () => {
+  it("applies config strictly in model -> thought_level -> mode order and warns on unsupported effort", async () => {
+    const manager = createManager();
+    try {
+      const spawned = await manager.spawnWorker({
+        name: "cfg-test",
+        prompt: "[REPORT_CONFIG_ORDER]",
+        model: "gemini-2.5-pro",
+        thought_level: "high",
+        mode: "accept-edits",
+      });
+      await waitForStatus(manager, spawned.worker_id, "idle");
+      const result = manager.getWorkerResult(spawned.worker_id);
+      assert.equal(
+        result.final_message,
+        "ORDER:model=gemini-2.5-pro,thought_level=high,mode=accept-edits",
+      );
+      assert.equal(spawned.warnings.length, 0);
+
+      // Unsupported thought_level should warn without crashing
+      const updated = await manager.setWorkerConfig(spawned.worker_id, {
+        mode: "plan",
+        thought_level: "unsupported-effort",
+        model: "claude-sonnet",
+      });
+      assert.equal(updated.warnings.length, 1);
+      assert.match(updated.warnings[0] ?? "", /Unsupported thought_level/);
+      assert.equal(updated.worker.model, "claude-sonnet");
+      assert.equal(updated.worker.mode, "plan");
+    } finally {
+      await manager.shutdown();
+    }
+  });
+
+  it("keeps inFlightPrompts > 0 when P1 resolves early on concurrent P2 steer and flips user_steer pending -> applied", async () => {
+    const manager = createManager();
+    try {
+      const spawned = await manager.spawnWorker({
+        name: "steer-test",
+        prompt: "[SLOW_STEER_P1]",
+      });
+      await delay(60);
+
+      const steerAck = await manager.steerWorker(spawned.worker_id, "[STEER_P2]");
+      assert.equal(steerAck.in_flight_prompts, 2);
+      assert.equal(steerAck.status, "steering");
+
+      // Immediately after steer ACK, marker must be pending
+      const pollImmediate = manager.pollEvents(spawned.worker_id, 0);
+      const steerEv = pollImmediate.events.find((e) => e.seq === steerAck.seq);
+      assert.ok(steerEv);
+      assert.equal(steerEv.type, "user_steer");
+      assert.equal(steerEv.status, "pending");
+
+      // Wait ~90ms: P1 already resolved early with end_turn, trailing P1 chunk arrived,
+      // worker MUST NOT be idle yet because P2 is still running!
+      await delay(90);
+      const mid = manager.listWorkers().find((w) => w.worker_id === spawned.worker_id);
+      assert.ok(mid, "expected spawned worker in listWorkers");
+      assert.equal(mid.in_flight_prompts, 1);
+      assert.equal(mid.status, "running");
+
+      // And trailing chunk should have flipped the steer marker to applied
+      const pollMid = manager.pollEvents(spawned.worker_id, 0);
+      const steerEvMid = pollMid.events.find((e) => e.seq === steerAck.seq);
+      assert.equal(steerEvMid?.status, "applied");
+      assert.ok(
+        pollMid.events.some(
+          (e) => e.type === "user_steer_applied" && e.target_seq === steerAck.seq,
+        ),
+      );
+
+      // Now wait for P2 to finish
+      await waitForStatus(manager, spawned.worker_id, "idle");
+      const finalRes = manager.getWorkerResult(spawned.worker_id);
+      assert.match(finalRes.final_message, /P2-applied-done/);
+    } finally {
+      await manager.shutdown();
+    }
+  });
+
+  it("guards against -32603 with PERMISSION_PENDING and supports denyPendingAndSteer", async () => {
+    const manager = createManager();
+    try {
+      const spawned = await manager.spawnWorker({
+        name: "perm-test",
+        prompt: "[ASK_PERMISSION]",
+      });
+      await waitForStatus(manager, spawned.worker_id, "needs_permission");
+
+      // Plain steer must reject with PERMISSION_PENDING
+      await assert.rejects(
+        () => manager.steerWorker(spawned.worker_id, "redirect"),
+        (err: unknown) => {
+          assert.ok(err instanceof WorkerError);
+          assert.equal(err.code, "PERMISSION_PENDING");
+          return true;
+        },
+      );
+
+      // denyPendingAndSteer resolves open permission as denied and dispatches P2 without -32603
+      const ack = await manager.steerWorker(spawned.worker_id, "redirect-now", {
+        denyPendingAndSteer: true,
+      });
+      assert.equal(ack.denied_permission_ids.length, 1);
+
+      await waitForStatus(manager, spawned.worker_id, "idle");
+      const res = manager.getWorkerResult(spawned.worker_id);
+      assert.equal(res.error, undefined);
+      assert.match(res.final_message, /echo:redirect-now/);
+    } finally {
+      await manager.shutdown();
+    }
+  });
+
+  it("interrupt_worker sends session/cancel, awaits settlement, then dispatches replacement prompt", async () => {
+    const manager = createManager();
+    try {
+      const spawned = await manager.spawnWorker({
+        name: "int-test",
+        prompt: "[SLOW_TASK]",
+      });
+      await delay(80);
+
+      const intAck = await manager.interruptWorker(spawned.worker_id, "replacement-task");
+      assert.equal(intAck.cancelled, true);
+
+      await waitForStatus(manager, spawned.worker_id, "idle");
+      const res = manager.getWorkerResult(spawned.worker_id);
+      assert.match(res.final_message, /\[cancelled\]/);
+      assert.match(res.final_message, /echo:replacement-task/);
+    } finally {
+      await manager.shutdown();
+    }
+  });
+
+  it("isolates workers, active selection, events, results, and messaging per conversation", async () => {
+    const manager = createManager();
+    try {
+      const wA1 = await manager.spawnWorker({
+        conversation_id: "conv-a",
+        name: "alpha-1",
+        prompt: "task-a1",
+      });
+      const wA2 = await manager.spawnWorker({
+        conversation_id: "conv-a",
+        name: "alpha-2",
+        prompt: "task-a2",
+      });
+      const wB1 = await manager.spawnWorker({
+        conversation_id: "conv-b",
+        name: "beta-1",
+        prompt: "task-b1",
+      });
+
+      await Promise.all([
+        waitForStatus(manager, wA1.worker_id, "idle"),
+        waitForStatus(manager, wA2.worker_id, "idle"),
+        waitForStatus(manager, wB1.worker_id, "idle"),
+      ]);
+
+      // Strict per-conversation listing
+      const listA = manager.listWorkers("conv-a");
+      const listB = manager.listWorkers("conv-b");
+      const listC = manager.listWorkers("conv-c");
+      const listUnscopedStrict = manager.listWorkers("", { strict: true });
+
+      assert.deepEqual(listA.map((w) => w.worker_id).sort(), [wA1.worker_id, wA2.worker_id].sort());
+      assert.deepEqual(
+        listB.map((w) => w.worker_id),
+        [wB1.worker_id],
+      );
+      assert.deepEqual(listC, []);
+      assert.deepEqual(listUnscopedStrict, []);
+
+      // Independent active worker tracking + no cross-conversation leak via pollEvents
+      const pollA = manager.pollEvents(wA1.worker_id, 0, "conv-a");
+      assert.equal(pollA.conversation_id, "conv-a");
+      assert.equal(pollA.active_worker_id, wA1.worker_id);
+      assert.equal(pollA.workers.length, 2);
+
+      // Polling conv-b while passing a conv-a worker_id and non-zero sinceSeq must NOT expose
+      // conv-a's worker and must return conv-b's fallback worker events from seq 0
+      const pollB = manager.pollEvents(wA1.worker_id, 999, "conv-b");
+      assert.equal(pollB.conversation_id, "conv-b");
+      assert.equal(pollB.active_worker_id, wB1.worker_id);
+      assert.equal(pollB.workers.length, 1);
+      assert.ok(pollB.events.length > 0);
+
+      // Polling conv-c (new conversation with no workers) returns empty
+      const pollC = manager.pollEvents(undefined, 0, "conv-c");
+      assert.equal(pollC.conversation_id, "conv-c");
+      assert.equal(pollC.active_worker_id, null);
+      assert.deepEqual(pollC.workers, []);
+      assert.deepEqual(pollC.events, []);
+
+      // Polling unscoped ("") does not leak conv-a or conv-b workers
+      const pollUnscoped = manager.pollEvents(undefined, 0, "");
+      assert.equal(pollUnscoped.active_worker_id, null);
+      assert.deepEqual(pollUnscoped.workers, []);
+
+      // Cross-conversation access guards (both mismatched ID and empty unscoped "")
+      assert.throws(
+        () => manager.getWorkerResult(wA1.worker_id, undefined, "conv-b"),
+        (err: unknown) => err instanceof WorkerError && err.code === "WORKER_NOT_FOUND",
+      );
+      assert.throws(
+        () => manager.getWorkerResult(wA1.worker_id, undefined, ""),
+        (err: unknown) => err instanceof WorkerError && err.code === "WORKER_NOT_FOUND",
+      );
+      await assert.rejects(
+        () => manager.followUpWorker(wA1.worker_id, "hijack", false, "conv-b"),
+        (err: unknown) => err instanceof WorkerError && err.code === "WORKER_NOT_FOUND",
+      );
+      await assert.rejects(
+        () => manager.followUpWorker(wA1.worker_id, "hijack-unscoped", false, ""),
+        (err: unknown) => err instanceof WorkerError && err.code === "WORKER_NOT_FOUND",
+      );
+      await assert.rejects(
+        () => manager.closeWorker(wA1.worker_id, "conv-b"),
+        (err: unknown) => err instanceof WorkerError && err.code === "WORKER_NOT_FOUND",
+      );
+      await assert.rejects(
+        () => manager.closeWorker(wA1.worker_id, ""),
+        (err: unknown) => err instanceof WorkerError && err.code === "WORKER_NOT_FOUND",
+      );
+
+      // Peer messaging across conversations is blocked; main inbox is scoped
+      const crossPeer = await manager.handlePostMessage(wA1.worker_id, wB1.worker_id, "cross");
+      assert.equal(crossPeer.ok, false);
+      assert.equal(crossPeer.delivered, "recipient_not_found");
+
+      const mainMsg = await manager.handlePostMessage(wA1.worker_id, "main", "only-for-a");
+      assert.equal(mainMsg.ok, true);
+      assert.equal(manager.pollEvents(undefined, 0, "conv-a").main_messages.length, 1);
+      assert.equal(manager.pollEvents(undefined, 0, "conv-b").main_messages.length, 0);
+    } finally {
+      await manager.shutdown();
+    }
+  });
+
+  it("surfaces available_conversations on unscoped polls while keeping scoped polls isolated and excluding closed workers", async () => {
+    const manager = createManager();
+    try {
+      const wA1 = await manager.spawnWorker({
+        conversation_id: "conv-alpha",
+        name: "auditor",
+        prompt: "task-a1",
+      });
+      const wA2 = await manager.spawnWorker({
+        conversation_id: "conv-alpha",
+        name: "tester",
+        prompt: "task-a2",
+      });
+      const wB1 = await manager.spawnWorker({
+        conversation_id: "conv-beta",
+        name: "perm-worker",
+        prompt: "[ASK_PERMISSION]",
+      });
+
+      await Promise.all([
+        waitForStatus(manager, wA1.worker_id, "idle"),
+        waitForStatus(manager, wA2.worker_id, "idle"),
+        waitForStatus(manager, wB1.worker_id, "needs_permission"),
+      ]);
+
+      // Unscoped poll keeps workers/events empty but includes available_conversations
+      const unscoped = manager.pollEvents(undefined, 0, "");
+      assert.equal(unscoped.conversation_id, null);
+      assert.deepEqual(unscoped.workers, []);
+      assert.equal(unscoped.active_worker_id, null);
+      assert.ok(Array.isArray(unscoped.available_conversations));
+      assert.equal(unscoped.available_conversations.length, 2);
+
+      const byConv = new Map(unscoped.available_conversations.map((c) => [c.conversation_id, c]));
+      const alpha = byConv.get("conv-alpha");
+      const beta = byConv.get("conv-beta");
+      assert.ok(alpha);
+      assert.equal(alpha.worker_count, 2);
+      assert.equal(alpha.active_count, 0);
+      assert.equal(alpha.pending_permissions, 0);
+      assert.deepEqual([...alpha.worker_names].sort(), ["auditor", "tester"]);
+
+      assert.ok(beta);
+      assert.equal(beta.worker_count, 1);
+      assert.equal(beta.active_count, 1);
+      assert.equal(beta.pending_permissions, 1);
+      assert.deepEqual(beta.worker_names, ["perm-worker"]);
+
+      // Scoped polls (both populated and empty) never expose available_conversations
+      assert.equal(
+        manager.pollEvents(undefined, 0, "conv-alpha").available_conversations,
+        undefined,
+      );
+      assert.equal(
+        manager.pollEvents(undefined, 0, "conv-empty").available_conversations,
+        undefined,
+      );
+
+      // Closing all workers in conv-beta removes it from available_conversations
+      await manager.closeWorker(wB1.worker_id, "conv-beta");
+      await delay(20);
+      const afterClose = manager.pollEvents(undefined, 0, "");
+      assert.equal(afterClose.available_conversations?.length, 1);
+      assert.equal(afterClose.available_conversations?.[0]?.conversation_id, "conv-alpha");
+    } finally {
+      await manager.shutdown();
+    }
+  });
+
+  it("rejects followUpWorker with WORKER_CLOSED when worker is closed and idle", async () => {
+    const manager = createManager();
+    try {
+      const spawned = await manager.spawnWorker({
+        name: "close-followup-test",
+        prompt: "initial-task",
+      });
+      await waitForStatus(manager, spawned.worker_id, "idle");
+      await manager.closeWorker(spawned.worker_id);
+
+      const beforePoll = manager.pollEvents(spawned.worker_id, 0);
+      const seqBefore = beforePoll.next_seq;
+      const summaryBefore = manager.listWorkers().find((w) => w.worker_id === spawned.worker_id);
+      assert.equal(summaryBefore?.status, "closed");
+      assert.equal(summaryBefore?.in_flight_prompts, 0);
+
+      await assert.rejects(
+        () => manager.followUpWorker(spawned.worker_id, "after-close", false),
+        (err: unknown) =>
+          err instanceof WorkerError && err.code === "WORKER_CLOSED" && err.statusCode === 409,
+      );
+
+      const afterPoll = manager.pollEvents(spawned.worker_id, seqBefore);
+      assert.equal(afterPoll.events.length, 0);
+      assert.equal(
+        manager.listWorkers().find((w) => w.worker_id === spawned.worker_id)?.status,
+        "closed",
+      );
+    } finally {
+      await manager.shutdown();
+    }
+  });
+
+  it("rejects setWorkerConfig with WORKER_CLOSED when worker is closed", async () => {
+    const manager = createManager();
+    try {
+      const spawned = await manager.spawnWorker({
+        name: "close-config-test",
+        prompt: "initial-task",
+      });
+      await waitForStatus(manager, spawned.worker_id, "idle");
+      await manager.closeWorker(spawned.worker_id);
+
+      const beforePoll = manager.pollEvents(spawned.worker_id, 0);
+      const seqBefore = beforePoll.next_seq;
+      const summaryBefore = manager.listWorkers().find((w) => w.worker_id === spawned.worker_id);
+      assert.equal(summaryBefore?.status, "closed");
+
+      await assert.rejects(
+        () => manager.setWorkerConfig(spawned.worker_id, { model: "claude-sonnet", mode: "plan" }),
+        (err: unknown) =>
+          err instanceof WorkerError && err.code === "WORKER_CLOSED" && err.statusCode === 409,
+      );
+
+      const afterPoll = manager.pollEvents(spawned.worker_id, seqBefore);
+      assert.equal(afterPoll.events.length, 0);
+      assert.equal(
+        manager.listWorkers().find((w) => w.worker_id === spawned.worker_id)?.status,
+        "closed",
+      );
+    } finally {
+      await manager.shutdown();
+    }
+  });
+
+  it("rejects interruptWorker with WORKER_CLOSED when worker closes while awaiting cancel settlement", async () => {
+    const manager = createManager();
+    try {
+      const spawned = await manager.spawnWorker({
+        name: "close-during-interrupt",
+        prompt: "[SLOW_TASK]",
+      });
+      await delay(60);
+
+      const interruptPromise = manager.interruptWorker(spawned.worker_id, "should-not-dispatch");
+      const closePromise = manager.closeWorker(spawned.worker_id);
+
+      await Promise.all([
+        closePromise,
+        assert.rejects(
+          () => interruptPromise,
+          (err: unknown) =>
+            err instanceof WorkerError && err.code === "WORKER_CLOSED" && err.statusCode === 409,
+        ),
+      ]);
+
+      const summary = manager.listWorkers().find((w) => w.worker_id === spawned.worker_id);
+      assert.equal(summary?.status, "closed");
+      assert.equal(summary?.in_flight_prompts, 0);
+      const events = manager.pollEvents(spawned.worker_id, 0).events;
+      assert.equal(
+        events.some((e) => e.type === "user_prompt" && e.text === "should-not-dispatch"),
+        false,
+      );
+    } finally {
+      await manager.shutdown();
+    }
+  });
+
+  it("rejects steerWorker with WORKER_CLOSED when worker closes while flushing denied permissions", async () => {
+    const manager = createManager();
+    try {
+      const spawned = await manager.spawnWorker({
+        name: "close-during-steer",
+        prompt: "[ASK_PERMISSION]",
+      });
+      await waitForStatus(manager, spawned.worker_id, "needs_permission");
+
+      const steerPromise = manager.steerWorker(spawned.worker_id, "should-not-dispatch", {
+        denyPendingAndSteer: true,
+      });
+      const closePromise = manager.closeWorker(spawned.worker_id);
+
+      await Promise.all([
+        closePromise,
+        assert.rejects(
+          () => steerPromise,
+          (err: unknown) =>
+            err instanceof WorkerError && err.code === "WORKER_CLOSED" && err.statusCode === 409,
+        ),
+      ]);
+
+      const summary = manager.listWorkers().find((w) => w.worker_id === spawned.worker_id);
+      assert.equal(summary?.status, "closed");
+      assert.equal(summary?.in_flight_prompts, 0);
+      const events = manager.pollEvents(spawned.worker_id, 0).events;
+      assert.equal(
+        events.some((e) => e.type === "user_steer"),
+        false,
+      );
+    } finally {
+      await manager.shutdown();
+    }
+  });
+});
+
+describe("context usage indicator", () => {
+  it("tracks valid usage_update notifications, updates across turns, and ignores invalid payloads", async () => {
+    const manager = createManager();
+    try {
+      const worker = await manager.spawnWorker({
+        conversation_id: "conv-usage",
+        name: "usage-worker",
+        prompt: "initial without usage",
+      });
+      await waitForStatus(manager, worker.worker_id, "idle");
+
+      const initialPoll = manager.pollEvents(worker.worker_id, 0, "conv-usage");
+      const initialSummary = initialPoll.workers.find((w) => w.worker_id === worker.worker_id);
+      assert.equal(initialSummary?.context_usage, undefined);
+
+      await manager.followUpWorker(
+        worker.worker_id,
+        "[EMIT_USAGE:53000:200000]",
+        false,
+        "conv-usage",
+      );
+      await waitForStatus(manager, worker.worker_id, "idle");
+
+      const afterFirst = manager.pollEvents(worker.worker_id, 0, "conv-usage");
+      const firstSummary = afterFirst.workers.find((w) => w.worker_id === worker.worker_id);
+      assert.deepEqual(firstSummary?.context_usage, { used: 53000, size: 200000 });
+
+      await manager.followUpWorker(worker.worker_id, "[EMIT_INVALID_USAGE]", false, "conv-usage");
+      await waitForStatus(manager, worker.worker_id, "idle");
+
+      const afterInvalid = manager.pollEvents(worker.worker_id, 0, "conv-usage");
+      const invalidSummary = afterInvalid.workers.find((w) => w.worker_id === worker.worker_id);
+      assert.deepEqual(invalidSummary?.context_usage, { used: 53000, size: 200000 });
+
+      await manager.followUpWorker(
+        worker.worker_id,
+        "[EMIT_USAGE:184000:200000]",
+        false,
+        "conv-usage",
+      );
+      await waitForStatus(manager, worker.worker_id, "idle");
+
+      const afterSecond = manager.pollEvents(worker.worker_id, 0, "conv-usage");
+      const secondSummary = afterSecond.workers.find((w) => w.worker_id === worker.worker_id);
+      assert.deepEqual(secondSummary?.context_usage, { used: 184000, size: 200000 });
+    } finally {
+      await manager.shutdown();
+    }
+  });
+});

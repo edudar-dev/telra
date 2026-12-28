@@ -1,0 +1,179 @@
+/* ---- Antigravity-style Floating Composer Card ---- */
+.composer-wrap {
+  padding: 6px 12px 4px;
+  flex-shrink: 0;
+  background: var(--bg-primary);
+}
+
+.composer {
+  border: 1px solid var(--border-secondary);
+  background: var(--bg-secondary);
+  border-radius: var(--radius-lg);
+  padding: 8px 10px 7px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  transition: border-color 140ms ease, box-shadow 140ms ease;
+}
+.composer:focus-within {
+  border-color: color-mix(in oklab, var(--ring-primary) 45%, var(--border-primary));
+  box-shadow: 0 0 0 1px color-mix(in oklab, var(--ring-primary) 18%, transparent);
+}
+
+.composer textarea {
+  width: 100%;
+  min-height: 44px;
+  max-height: 140px;
+  resize: none;
+  background: transparent;
+  color: var(--text-primary);
+  border: none;
+  padding: 0;
+  font-family: var(--font);
+  font-size: var(--text-md);
+  line-height: 1.45;
+  outline: none;
+}
+.composer textarea::placeholder {
+  color: var(--text-tertiary);
+}
+
+.composer-actions {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-width: 0;
+}
+
+.composer-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+.composer-icon-btn {
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border-radius: 999px;
+  flex-shrink: 0;
+}
+.composer-icon-btn svg {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+}
+.composer-icon-btn.btn-subtle {
+  background: var(--bg-tertiary);
+  border-color: var(--border-secondary);
+  color: var(--text-secondary);
+}
+.composer-icon-btn.btn-subtle:hover:not(:disabled) {
+  background: color-mix(in oklab, var(--bg-tertiary) 82%, var(--text-primary));
+  border-color: var(--border-primary);
+  color: var(--text-primary);
+}
+
+.footer-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 10.5px;
+  color: var(--text-tertiary);
+  font-family: var(--mono);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+.context-usage {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 10.5px;
+  line-height: 1;
+  color: var(--text-tertiary);
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.context-usage[data-level="warn"] {
+  color: var(--warning);
+}
+.context-usage[data-level="high"] {
+  color: var(--danger);
+}
+.context-usage-track {
+  width: 28px;
+  height: 4px;
+  border-radius: 999px;
+  background: var(--bg-tertiary);
+  border: 1px solid var(--border-secondary);
+  overflow: hidden;
+  flex-shrink: 0;
+}
+.context-usage-fill {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--accent);
+  transition: width 160ms ease;
+}
+.context-usage[data-level="warn"] .context-usage-fill {
+  background: var(--warning);
+}
+.context-usage[data-level="high"] .context-usage-fill {
+  background: var(--danger);
+}
+/* ---- Footer ---- */
+.footer {
+  background: var(--bg-primary);
+  padding: 4px 12px 8px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+/* ---- Toast ---- */
+.toast {
+  position: fixed;
+  bottom: 16px;
+  left: 50%;
+  transform: translateX(-50%) translateY(4px);
+  background: var(--bg-inverse);
+  color: var(--text-inverse);
+  border-radius: var(--radius-sm);
+  padding: 5px 11px;
+  font-size: 11.5px;
+  font-weight: 500;
+  box-shadow: var(--surface-shadow-md);
+  z-index: 50;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 150ms ease, transform 150ms ease;
+}
+.toast.show {
+  opacity: 1;
+  transform: translateX(-50%) translateY(0);
+}
+
+@media (forced-colors: active) {
+  .pill.active,
+  .composer,
+  .perm-popover,
+  .model-popover,
+  .effort-flyout,
+  .mention-popover,
+  .toast {
+    border: 1px solid CanvasText;
+  }
+  button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, summary:focus-visible {
+    outline: 2px solid Highlight;
+  }
+}

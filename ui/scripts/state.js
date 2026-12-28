@@ -1,0 +1,101 @@
+export const state = {
+  conversationId: null,
+  scopeSource: null,
+  availableConversations: [],
+  userDetached: false,
+  workers: [],
+  activeWorkerId: null,
+  eventsByWorker: new Map(),
+  cursorByWorker: new Map(),
+  pendingPermissions: [],
+  pollInFlight: false,
+  pendingRepoll: false,
+  pollTimer: null,
+  lastConfigWorkerId: null,
+  lastStreamKey: "",
+  lastModelPopoverKey: "",
+  pickerOpen: false,
+  pickerModelId: null,
+  permOpen: false,
+  openGroups: new Set(),
+  openTools: new Set(),
+  mentionOpen: false,
+  mentionQuery: "",
+  mentionStart: -1,
+  mentionIndex: 0,
+  mentionItems: [],
+};
+
+export function getOpenWorkers(workers = state.workers) {
+  return workers.filter((w) => w.status !== "closed");
+}
+
+export function getActiveWorker() {
+  const open = getOpenWorkers();
+  return open.find((w) => w.worker_id === state.activeWorkerId) || null;
+}
+
+export function getActiveEvents() {
+  if (!state.activeWorkerId) return [];
+  return state.eventsByWorker.get(state.activeWorkerId) || [];
+}
+
+export function applyWorkerEvents(eventsByWorker, cursorByWorker, targetId, events, nextSeq) {
+  if (targetId && Array.isArray(events) && events.length > 0) {
+    const existing = eventsByWorker.get(targetId) || [];
+    const seenSeq = new Set(existing.map((e) => e.seq));
+    for (const ev of events) {
+      if (ev.type === "user_steer_applied" && ev.target_seq) {
+        const marker = existing.find((x) => x.seq === ev.target_seq);
+        if (marker) marker.status = "applied";
+      }
+      if (!seenSeq.has(ev.seq)) {
+        existing.push(ev);
+        seenSeq.add(ev.seq);
+      }
+    }
+    eventsByWorker.set(targetId, existing);
+  }
+  if (targetId && typeof nextSeq === "number") {
+    const prev = cursorByWorker.get(targetId) || 0;
+    if (nextSeq > prev) {
+      cursorByWorker.set(targetId, nextSeq);
+    }
+  }
+}
+
+export function clearConversationCache() {
+  state.workers = [];
+  state.activeWorkerId = null;
+  state.eventsByWorker.clear();
+  state.cursorByWorker.clear();
+  state.pendingPermissions = [];
+  state.lastConfigWorkerId = null;
+  state.lastStreamKey = "";
+  if (typeof els !== "undefined" && els.promptInput) {
+    els.promptInput.value = "";
+  }
+  if (typeof closePicker === "function") closePicker();
+  if (typeof closePermPicker === "function") closePermPicker();
+  if (typeof closeMention === "function") closeMention();
+}
+
+export function setConversationScope(nextConvId, source = "host") {
+  const normalized = typeof nextConvId === "string" ? nextConvId.trim() : "";
+  if (!normalized) return false;
+  if (normalized === state.conversationId) {
+    if (source === "host") {
+      state.scopeSource = "host";
+      state.userDetached = false;
+    }
+    return false;
+  }
+  state.conversationId = normalized;
+  state.scopeSource = source;
+  if (source === "host") {
+    state.userDetached = false;
+  }
+  state.availableConversations = [];
+  clearConversationCache();
+  return true;
+}

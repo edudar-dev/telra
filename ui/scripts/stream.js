@@ -1,0 +1,360 @@
+function updateLiveTimers() {
+  const now = Date.now();
+  const nodes = els.stream.querySelectorAll("[data-live-start]");
+  for (const node of nodes) {
+    const startMs = Number(node.getAttribute("data-live-start"));
+    if (!Number.isFinite(startMs) || startMs <= 0) continue;
+    const prefix = node.getAttribute("data-live-prefix") || "";
+    const compact = node.getAttribute("data-live-compact") === "1";
+    node.textContent = `${prefix}${formatDuration(now - startMs, compact)}`;
+  }
+  const relNodes = els.stream.querySelectorAll("[data-rel-ts]");
+  for (const node of relNodes) {
+    const iso = node.getAttribute("data-rel-ts");
+    if (iso) node.textContent = formatRelativeTime(iso);
+  }
+}
+
+function renderStream(worker) {
+  if (!worker) {
+    if (!state.conversationId && state.availableConversations.length > 0) {
+      const pickerKey =
+        "__picker__:" +
+        state.availableConversations
+          .map(
+            (c) =>
+              `${c.conversation_id}:${c.worker_count}:${c.active_count}:${c.pending_permissions}:${(c.worker_names || []).join(",")}:${c.last_activity_at}:${formatRelativeTime(c.last_activity_at)}`,
+          )
+          .join("|");
+      if (state.lastStreamKey === pickerKey) return;
+      state.lastStreamKey = pickerKey;
+
+      const wrap = document.createElement("div");
+      wrap.className = "empty-picker";
+      wrap.innerHTML = `
+        <div class="empty-picker-header">
+          <div class="empty-picker-title">Select a conversation</div>
+          <div class="empty-picker-desc">Opened without a conversation scope. Choose a session with workers to attach.</div>
+        </div>
+      `;
+      const list = document.createElement("div");
+      list.className = "conv-list";
+      for (const conv of state.availableConversations) {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "conv-item";
+        const dotClass =
+          conv.pending_permissions > 0
+            ? "needs_permission"
+            : conv.active_count > 0
+              ? "running"
+              : "idle";
+        const names =
+          Array.isArray(conv.worker_names) && conv.worker_names.length > 0
+            ? conv.worker_names.join(", ")
+            : formatShortConvId(conv.conversation_id);
+        const countLabel = `${conv.worker_count} ${conv.worker_count === 1 ? "worker" : "workers"}`;
+        const activeLabel = conv.active_count > 0 ? `${conv.active_count} active` : "idle";
+        const relTime = formatRelativeTime(conv.last_activity_at);
+        const permBadge =
+          conv.pending_permissions > 0
+            ? `<span class="conv-item-perm">${conv.pending_permissions} permission${conv.pending_permissions === 1 ? "" : "s"}</span>`
+            : "";
+        btn.innerHTML = `
+          <span class="conv-item-main">
+            <span class="conv-item-top">
+              <span class="dot ${dotClass}"></span>
+              <span class="conv-item-names">${escapeHtml(names)}</span>
+              ${relTime ? `<span class="conv-item-time" data-rel-ts="${escapeHtml(conv.last_activity_at)}">${escapeHtml(relTime)}</span>` : ""}
+            </span>
+            <span class="conv-item-meta">
+              <span class="conv-item-id">${escapeHtml(formatShortConvId(conv.conversation_id))}</span>
+              <span>${escapeHtml(countLabel)}</span>
+              <span>${escapeHtml(activeLabel)}</span>
+              ${permBadge}
+            </span>
+          </span>
+          <span class="conv-item-chevron">${CHEVRON_SVG}</span>
+        `;
+        btn.onclick = () => {
+          state.userDetached = false;
+          if (setConversationScope(conv.conversation_id, "manual")) {
+            render();
+            if (connected) void pollOnce(true);
+          }
+        };
+        list.appendChild(btn);
+      }
+      wrap.appendChild(list);
+      els.stream.innerHTML = "";
+      els.stream.appendChild(wrap);
+      return;
+    }
+
+    if (state.lastStreamKey === "__empty__") return;
+    state.lastStreamKey = "__empty__";
+    els.stream.innerHTML = `<div class="empty">No workers in this conversation yet. Ask the main agent to call <code>spawn_worker</code>, and workers will stream live here.</div>`;
+    return;
+  }
+
+  const events = getActiveEvents();
+  const lastEv = events.length > 0 ? events[events.length - 1] : null;
+  const appliedCount = events.reduce((acc, e) => acc + (e.status === "applied" ? 1 : 0), 0);
+  const permKey = state.pendingPermissions.map((p) => p.request_id).join(",");
+  const isActiveWorker =
+    worker.status === "running" ||
+    worker.status === "steering" ||
+    worker.status === "needs_permission" ||
+    worker.status === "starting";
+  const workersKey = state.workers.map((w) => `${w.worker_id}:${w.name || ""}`).join(",");
+  const streamKey = `${worker.worker_id}|${worker.status}|${events.length}|${lastEv ? lastEv.seq : 0}|${appliedCount}|${permKey}|${workersKey}`;
+  if (streamKey === state.lastStreamKey) {
+    return;
+  }
+  state.lastStreamKey = streamKey;
+
+  // Build per-tool-call start/end timestamps from event stream
+  const toolTiming = new Map();
+  for (const ev of events) {
+    if ((ev.type === "tool_call" || ev.type === "tool_call_update") && ev.tool_call_id) {
+      const ms = parseTs(ev.ts);
+      const rec = toolTiming.get(ev.tool_call_id) || { startMs: ms, endMs: ms, done: false };
+      if (ms > 0 && (rec.startMs === 0 || ms < rec.startMs)) rec.startMs = ms;
+      if (ms > 0 && ms > rec.endMs) rec.endMs = ms;
+      const st = String(ev.status || "").toLowerCase();
+      if (st === "completed" || st === "failed" || st === "cancelled" || st === "error") {
+        rec.done = true;
+      }
+      toolTiming.set(ev.tool_call_id, rec);
+    }
+  }
+
+  const stickToBottom =
+    els.stream.scrollHeight - els.stream.scrollTop - els.stream.clientHeight < 60;
+  const frag = document.createDocumentFragment();
+  let assistantBuf = "";
+  let thoughtBuf = "";
+  let workGroup = null;
+
+  const flushThought = () => {
+    if (!thoughtBuf) return;
+    if (!workGroup) startWorkGroup(0);
+    const details = document.createElement("details");
+    details.className = "thought";
+    details.innerHTML = `<summary>${CHEVRON_SVG}<span>Thought</span></summary><div class="thought-body">${escapeHtml(thoughtBuf)}</div>`;
+    workGroup.body.appendChild(details);
+    thoughtBuf = "";
+  };
+
+  const startWorkGroup = (seq, ts) => {
+    if (workGroup) return workGroup;
+    const body = document.createElement("div");
+    body.className = "work-group-body";
+    workGroup = {
+      key: `${worker.worker_id}:g:${seq}`,
+      startMs: parseTs(ts),
+      endMs: parseTs(ts),
+      body,
+    };
+    return workGroup;
+  };
+
+  const touchWorkGroup = (ev) => {
+    const grp = startWorkGroup(ev.seq, ev.ts);
+    const ms = parseTs(ev.ts);
+    if (ms > 0 && (grp.startMs === 0 || ms < grp.startMs)) grp.startMs = ms;
+    if (ms > 0 && ms > grp.endMs) grp.endMs = ms;
+  };
+
+  const flushWorkGroup = (isFinalGroup) => {
+    flushThought();
+    if (!workGroup) return;
+    const grp = workGroup;
+    workGroup = null;
+    const details = document.createElement("details");
+    details.className = "work-group";
+    if (state.openGroups.has(grp.key)) details.open = true;
+    details.addEventListener("toggle", () => {
+      if (details.open) state.openGroups.add(grp.key);
+      else state.openGroups.delete(grp.key);
+    });
+
+    const isLive = isFinalGroup && isActiveWorker && grp.startMs > 0;
+    const elapsed =
+      grp.startMs > 0 ? Math.max(0, (isLive ? Date.now() : grp.endMs) - grp.startMs) : 0;
+    const prefix = isLive ? "Working for " : "Worked for ";
+    const timerAttrs = isLive
+      ? ` data-live-start="${grp.startMs}" data-live-prefix="${prefix}"`
+      : "";
+
+    const summary = document.createElement("summary");
+    summary.innerHTML = `<span class="live-timer"${timerAttrs}>${prefix}${formatDuration(elapsed)}</span>${CHEVRON_SVG}`;
+    details.appendChild(summary);
+    details.appendChild(grp.body);
+    frag.appendChild(details);
+  };
+
+  const flushAssistant = () => {
+    if (!assistantBuf) return;
+    flushWorkGroup(false);
+    const div = document.createElement("div");
+    div.className = "msg-assistant md";
+    div.innerHTML = renderMarkdown(assistantBuf, worker.cwd);
+    frag.appendChild(div);
+    assistantBuf = "";
+  };
+
+  for (const ev of events) {
+    if (ev.type === "assistant_chunk") {
+      flushThought();
+      flushWorkGroup(false);
+      assistantBuf += ev.text || "";
+      continue;
+    }
+    if (ev.type === "thought_chunk") {
+      flushAssistant();
+      touchWorkGroup(ev);
+      thoughtBuf += ev.text || "";
+      continue;
+    }
+    flushAssistant();
+    flushThought();
+
+    if (ev.type === "user_prompt") {
+      flushWorkGroup(false);
+      const div = document.createElement("div");
+      div.className = "msg-card user";
+      div.textContent = ev.text || "";
+      frag.appendChild(div);
+    } else if (ev.type === "user_steer") {
+      flushWorkGroup(false);
+      const div = document.createElement("div");
+      const applied = ev.status === "applied";
+      div.className = "steer-divider" + (applied ? " applied" : "");
+      div.innerHTML = `<span class="steer-tag">${applied ? "applied" : "pending"}</span><span>${escapeHtml(ev.text || "")}</span>`;
+      frag.appendChild(div);
+    } else if (ev.type === "tool_call" || ev.type === "tool_call_update") {
+      touchWorkGroup(ev);
+      const details = document.createElement("details");
+      details.className = "tool";
+      const toolKey = `${worker.worker_id}:t:${ev.tool_call_id || ev.seq}`;
+      if (state.openTools.has(toolKey)) details.open = true;
+      details.addEventListener("toggle", () => {
+        if (details.open) state.openTools.add(toolKey);
+        else state.openTools.delete(toolKey);
+      });
+
+      const timing = ev.tool_call_id ? toolTiming.get(ev.tool_call_id) : null;
+      const toolLive = Boolean(timing && !timing.done && isActiveWorker && timing.startMs > 0);
+      const toolMs =
+        timing && timing.startMs > 0
+          ? Math.max(0, (toolLive ? Date.now() : timing.endMs) - timing.startMs)
+          : 0;
+      const timerHtml =
+        timing && timing.startMs > 0
+          ? `<span class="tool-timer"${toolLive ? ` data-live-start="${timing.startMs}" data-live-compact="1"` : ""}>${formatDuration(toolMs, true)}</span>`
+          : "";
+
+      const bodyData = ev.raw_output ?? ev.raw_input;
+      const bodyText = bodyData !== undefined ? JSON.stringify(bodyData, null, 2) : "";
+      details.innerHTML = `
+        <summary>
+          <span class="tool-left">${CHEVRON_SVG}<span class="tool-title">${escapeHtml(ev.title || ev.tool_call_id || "tool")}</span></span>
+          <span class="tool-meta">${timerHtml}<span class="tool-status">${escapeHtml(ev.status || "")}</span></span>
+        </summary>
+        ${bodyText ? `<div class="tool-body">${escapeHtml(bodyText)}</div>` : ""}
+      `;
+      workGroup.body.appendChild(details);
+    } else if (ev.type === "diff") {
+      touchWorkGroup(ev);
+      const details = document.createElement("details");
+      details.className = "tool";
+      details.open = true;
+      const delLines = (ev.old_text || "")
+        .split("\n")
+        .filter(Boolean)
+        .map((l) => `<span class="diff-del">- ${escapeHtml(l)}</span>`)
+        .join("");
+      const addLines = (ev.new_text || "")
+        .split("\n")
+        .filter(Boolean)
+        .map((l) => `<span class="diff-add">+ ${escapeHtml(l)}</span>`)
+        .join("");
+      details.innerHTML = `
+        <summary><span class="tool-left">${CHEVRON_SVG}<span class="tool-title">${escapeHtml(ev.path || "diff")}</span></span><span class="tool-status">diff</span></summary>
+        <div class="tool-body">${delLines}${addLines}</div>
+      `;
+      workGroup.body.appendChild(details);
+    } else if (ev.type === "peer_message") {
+      flushWorkGroup(false);
+      const formatAgentLabel = (id) => {
+        if (!id) return "?";
+        if (id === "main") return "main";
+        const match = state.workers.find((w) => w.worker_id === id);
+        if (!match) return id;
+        const name = (match.name || "").trim() || match.worker_id;
+        if (name === match.worker_id) return name;
+        const dupCount = state.workers.filter(
+          (w) => ((w.name || "").trim() || w.worker_id) === name,
+        ).length;
+        return dupCount > 1 ? `${name} (${match.worker_id})` : name;
+      };
+      const rawStatus = String(ev.status || "sent").toLowerCase();
+      const statusClass =
+        rawStatus === "delivered"
+          ? "delivered"
+          : rawStatus === "queued" || rawStatus === "pending"
+            ? "queued"
+            : rawStatus === "failed" || rawStatus === "error"
+              ? "failed"
+              : "sent";
+      const div = document.createElement("div");
+      div.className = `msg-card peer peer-${statusClass}`;
+      div.innerHTML = `<div class="peer-header"><span class="peer-route">${escapeHtml(formatAgentLabel(ev.sender))} → ${escapeHtml(formatAgentLabel(ev.recipient))}</span><span class="peer-status">${escapeHtml(ev.status || "sent")}</span></div><div class="peer-body">${escapeHtml(ev.text || "")}</div>`;
+      frag.appendChild(div);
+    } else if (ev.type === "error") {
+      flushWorkGroup(false);
+      const div = document.createElement("div");
+      div.className = "msg-card error";
+      div.textContent = ev.text || "Error";
+      frag.appendChild(div);
+    } else if (ev.type === "status") {
+      continue;
+    }
+  }
+
+  flushAssistant();
+  flushWorkGroup(true);
+
+  // Render live interactive permission cards at bottom of stream
+  for (const perm of state.pendingPermissions) {
+    const card = document.createElement("div");
+    card.className = "perm-card";
+    const actions = document.createElement("div");
+    actions.className = "perm-actions";
+
+    const allowBtn = document.createElement("button");
+    allowBtn.type = "button";
+    allowBtn.className = "btn btn-allow btn-sm";
+    allowBtn.textContent = "Allow";
+    allowBtn.onclick = () => resolvePermission(worker.worker_id, perm.request_id, "allow");
+    actions.appendChild(allowBtn);
+
+    const denyBtn = document.createElement("button");
+    denyBtn.type = "button";
+    denyBtn.className = "btn btn-danger btn-sm";
+    denyBtn.textContent = "Deny";
+    denyBtn.onclick = () => resolvePermission(worker.worker_id, perm.request_id, "deny");
+    actions.appendChild(denyBtn);
+
+    card.innerHTML = `<div class="perm-title">Permission Required</div><div class="perm-detail">${escapeHtml(perm.title || perm.tool_call_id || "Tool approval")}</div>`;
+    card.appendChild(actions);
+    frag.appendChild(card);
+  }
+
+  els.stream.innerHTML = "";
+  els.stream.appendChild(frag);
+  if (stickToBottom) {
+    els.stream.scrollTop = els.stream.scrollHeight;
+  }
+}
