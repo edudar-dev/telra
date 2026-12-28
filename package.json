@@ -3,14 +3,34 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
+  "license": "MIT",
+  "author": "Eduard Dudar",
+  "homepage": "https://github.com/edudar-dev/telra#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/edudar-dev/telra.git"
+  },
   "description": "Antigravity Desktop App MCP App plugin for decoupled agy acp worker orchestration and mid-turn steering.",
   "bin": {
     "telra-mcp": "./bin/telra-mcp",
     "telra-daemon": "./bin/telra-daemon",
     "telra-ctl": "./bin/telra-ctl"
   },
+  "files": [
+    "plugin.json",
+    "mcp_config.json",
+    "hooks.json",
+    "rules/",
+    "assets/",
+    "bin/",
+    "src/",
+    "ui/",
+    "LICENSE",
+    "README.md"
+  ],
   "scripts": {
     "test": "node --test test/*.test.ts",
+    "check:version": "node scripts/check-version.ts",
     "test:e2e": "playwright test",
     "test:e2e:update": "playwright test --update-snapshots",
     "typecheck": "tsc --noEmit",
