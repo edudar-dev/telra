@@ -77,53 +77,51 @@ describe("release version", () => {
     assert.equal(harness.getEl("warningsBar").textContent, "");
   });
 
-  it(
-    "snapshots sidebar HTML at MCP server startup instead of re-reading after updates",
-    { timeout: 10_000 },
-    async () => {
-      const dir = fs.mkdtempSync(path.join(os.tmpdir(), "telra-mcp-snapshot-"));
-      fixtures.push(dir);
-      const sidebarFile = path.join(dir, "sidebar.html");
-      const initialHtml = "<!doctype html><html><body>v1-snapshot</body></html>";
-      fs.writeFileSync(sidebarFile, initialHtml);
+  it("snapshots sidebar HTML at MCP server startup instead of re-reading after updates", {
+    timeout: 10_000,
+  }, async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "telra-mcp-snapshot-"));
+    fixtures.push(dir);
+    const sidebarFile = path.join(dir, "sidebar.html");
+    const initialHtml = "<!doctype html><html><body>v1-snapshot</body></html>";
+    fs.writeFileSync(sidebarFile, initialHtml);
 
-      const child = spawn(process.execPath, [path.join(ROOT, "src/mcp-server.ts")], {
-        env: { ...process.env, TELRA_SIDEBAR_HTML: sidebarFile },
-        stdio: ["pipe", "pipe", "inherit"],
+    const child = spawn(process.execPath, [path.join(ROOT, "src/mcp-server.ts")], {
+      env: { ...process.env, TELRA_SIDEBAR_HTML: sidebarFile },
+      stdio: ["pipe", "pipe", "inherit"],
+    });
+    const rl = readline.createInterface({ input: child.stdout });
+    const nextReply = () =>
+      new Promise<{ id: number; result?: { contents?: Array<{ text?: string }> } }>((resolve) => {
+        rl.once("line", (line) => resolve(JSON.parse(line)));
       });
-      const rl = readline.createInterface({ input: child.stdout });
-      const nextReply = () =>
-        new Promise<{ id: number; result?: { contents?: Array<{ text?: string }> } }>((resolve) => {
-          rl.once("line", (line) => resolve(JSON.parse(line)));
-        });
-      try {
-        const readReq = (id: number) =>
-          `${JSON.stringify({
-            jsonrpc: "2.0",
-            id,
-            method: "resources/read",
-            params: { uri: "ui://telra/sidebar.html" },
-          })}\n`;
+    try {
+      const readReq = (id: number) =>
+        `${JSON.stringify({
+          jsonrpc: "2.0",
+          id,
+          method: "resources/read",
+          params: { uri: "ui://telra/sidebar.html" },
+        })}\n`;
 
-        const firstReply = nextReply();
-        child.stdin.write(readReq(1));
-        assert.equal((await firstReply).result?.contents?.[0]?.text, initialHtml);
+      const firstReply = nextReply();
+      child.stdin.write(readReq(1));
+      assert.equal((await firstReply).result?.contents?.[0]?.text, initialHtml);
 
-        fs.writeFileSync(sidebarFile, "<!doctype html><html><body>v2-updated</body></html>");
+      fs.writeFileSync(sidebarFile, "<!doctype html><html><body>v2-updated</body></html>");
 
-        const secondReply = nextReply();
-        child.stdin.write(readReq(2));
-        assert.equal((await secondReply).result?.contents?.[0]?.text, initialHtml);
-      } finally {
-        rl.close();
-        child.stdin.end();
-        const closed = new Promise<void>((resolve) => child.once("close", () => resolve()));
-        const killer = setTimeout(() => child.kill(), 2000);
-        await closed;
-        clearTimeout(killer);
-      }
-    },
-  );
+      const secondReply = nextReply();
+      child.stdin.write(readReq(2));
+      assert.equal((await secondReply).result?.contents?.[0]?.text, initialHtml);
+    } finally {
+      rl.close();
+      child.stdin.end();
+      const closed = new Promise<void>((resolve) => child.once("close", () => resolve()));
+      const killer = setTimeout(() => child.kill(), 2000);
+      await closed;
+      clearTimeout(killer);
+    }
+  });
 
   it("responds to initialize and errors on resources/read if startup sidebar is missing", () => {
     const missing = path.join(os.tmpdir(), "telra-missing-sidebar", "sidebar.html");
