@@ -887,6 +887,9 @@ export class WorkerManager extends EventEmitter {
       return { worker_id: res.worker_id, status: res.status, mode: "interrupt", seq: res.seq };
     }
     const worker = this.getWorkerOrThrow(workerId, conversationId);
+    if (worker.status === "closed") {
+      throw new WorkerError("WORKER_CLOSED", `Worker is closed: ${workerId}`, undefined, 409);
+    }
     if (worker.inFlightPrompts > 0) {
       const res = await this.steerWorker(workerId, prompt, { conversationId });
       return { worker_id: res.worker_id, status: res.status, mode: "steer", seq: res.seq };

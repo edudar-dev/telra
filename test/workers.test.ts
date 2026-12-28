@@ -369,6 +369,39 @@ describe("tether state machine", () => {
       await manager.shutdown();
     }
   });
+
+  it("rejects followUpWorker with WORKER_CLOSED when worker is closed and idle", async () => {
+    const manager = createManager();
+    try {
+      const spawned = await manager.spawnWorker({
+        name: "close-followup-test",
+        prompt: "initial-task",
+      });
+      await waitForStatus(manager, spawned.worker_id, "idle");
+      await manager.closeWorker(spawned.worker_id);
+
+      const beforePoll = manager.pollEvents(spawned.worker_id, 0);
+      const seqBefore = beforePoll.next_seq;
+      const summaryBefore = manager.listWorkers().find((w) => w.worker_id === spawned.worker_id);
+      assert.equal(summaryBefore?.status, "closed");
+      assert.equal(summaryBefore?.in_flight_prompts, 0);
+
+      await assert.rejects(
+        () => manager.followUpWorker(spawned.worker_id, "after-close", false),
+        (err: unknown) =>
+          err instanceof WorkerError && err.code === "WORKER_CLOSED" && err.statusCode === 409,
+      );
+
+      const afterPoll = manager.pollEvents(spawned.worker_id, seqBefore);
+      assert.equal(afterPoll.events.length, 0);
+      assert.equal(
+        manager.listWorkers().find((w) => w.worker_id === spawned.worker_id)?.status,
+        "closed",
+      );
+    } finally {
+      await manager.shutdown();
+    }
+  });
 });
 
 describe("PreToolUse conversation_id hook", () => {
