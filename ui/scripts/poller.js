@@ -136,8 +136,11 @@ function mergePollResult(data, expectedConvId) {
   const hasFocusSeq = typeof data.focus_seq === "number" && Number.isFinite(data.focus_seq);
   const focusConv = extractConversationId({ conversation_id: data.focus_conversation_id });
   if (hasFocusSeq) {
-    if (state.lastFocusSeq === null) {
-      // Baseline on initial unscoped poll (or after detach) so pre-existing sessions never auto-attach (#53).
+    if (
+      state.lastFocusSeq === null ||
+      (expectedConvId !== undefined && data.focus_seq < state.lastFocusSeq)
+    ) {
+      // Baseline on initial unscoped poll, after detach, or after daemon restart (#53).
       state.lastFocusSeq = data.focus_seq;
     } else if (data.focus_seq > state.lastFocusSeq) {
       state.lastFocusSeq = data.focus_seq;

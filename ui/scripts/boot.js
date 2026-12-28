@@ -161,10 +161,7 @@ handlers.ontoolinput = (params) => {
   const convId = extractToolInputConversationId(params);
   if (!convId) return;
   const prevSource = state.scopeSource;
-  if (setConversationScope(convId, "host")) {
-    render();
-    if (connected) void pollOnce(true);
-  } else if (prevSource !== state.scopeSource) {
+  if (setConversationScope(convId, "host") || prevSource !== state.scopeSource) {
     render();
     if (connected) void pollOnce(true);
   }
@@ -206,17 +203,10 @@ handlers.ontoolresult = (result) => {
 handlers.onhostcontextchanged = (ctx) => {
   const convId = extractConversationId(ctx) || extractConversationId(ctx && ctx.hostContext);
   const prevSource = state.scopeSource;
-  if (convId) {
-    if (setConversationScope(convId, "host")) {
-      render();
-      if (connected) void pollOnce(true);
-      return;
-    }
-    if (prevSource !== state.scopeSource) {
-      render();
-      if (connected) void pollOnce(true);
-      return;
-    }
+  if (convId && (setConversationScope(convId, "host") || prevSource !== state.scopeSource)) {
+    render();
+    if (connected) void pollOnce(true);
+    return;
   }
   render();
 };

@@ -483,8 +483,9 @@ describe("sidebar unscoped conversation discovery & host lock-in", () => {
     assert.equal(mentionPopover.classList.contains("open"), false);
   });
 
-  it("baselines focus_seq on mount, auto-binds on new focus_seq without leaking @main, upgrades to host, and re-baselines on Switch", async () => {
+  it("baselines focus_seq (incl. daemon restart & Switch), auto-binds without @main leak, and upgrades to host", async () => {
     const harness = createSidebarHarness({ canMessage: true });
+    const flush = () => new Promise((r) => setImmediate(r));
     const initReq = harness.postedMessages.find(
       (m): m is { id: number; method: string } =>
         typeof m === "object" &&
@@ -492,7 +493,6 @@ describe("sidebar unscoped conversation discovery & host lock-in", () => {
         (m as { method?: string }).method === "ui/initialize",
     );
     assert.ok(initReq);
-
     harness.sendFromHost({
       jsonrpc: "2.0",
       id: initReq.id,
@@ -501,275 +501,261 @@ describe("sidebar unscoped conversation discovery & host lock-in", () => {
         hostContext: { theme: "dark" },
       },
     });
-    await new Promise((r) => setImmediate(r));
+    await flush();
 
+    type PollMsg = { id: number; params: { name: string; arguments: Record<string, unknown> } };
     const getPolls = () =>
       harness.postedMessages.filter(
-        (
-          m,
-        ): m is {
-          id: number;
-          method: string;
-          params: { name: string; arguments: Record<string, unknown> };
-        } =>
+        (m): m is PollMsg =>
           typeof m === "object" &&
           m !== null &&
           (m as { method?: string }).method === "tools/call" &&
           (m as { params?: { name?: string } }).params?.name === "poll_events",
       );
-
-    const p1 = getPolls().at(-1);
-    assert.ok(p1);
     const nowIso = new Date().toISOString();
-
-    // Initial unscoped poll already has focus_seq=3 pointing at conv-old -> must NOT auto-attach (#53)
-    harness.sendFromHost({
-      jsonrpc: "2.0",
-      id: p1.id,
-      result: {
-        structuredContent: {
-          conversation_id: null,
-          workers: [],
-          active_worker_id: null,
-          events: [],
-          pending_permissions: [],
-          next_seq: 0,
-          main_messages: [],
-          focus_seq: 3,
-          focus_conversation_id: "conv-old",
-          available_conversations: [
-            {
-              conversation_id: "conv-old",
-              worker_count: 1,
-              active_count: 0,
-              pending_permissions: 0,
-              worker_names: ["issue-63-reviewer"],
-              last_activity_at: nowIso,
-            },
-          ],
-        },
+    const conv = (id: string, name: string) => [
+      {
+        conversation_id: id,
+        worker_count: 1,
+        active_count: 1,
+        pending_permissions: 0,
+        worker_names: [name],
+        last_activity_at: nowIso,
       },
+    ];
+    const unscoped = (focusSeq: number, focusConv: string | null, name: string) => ({
+      conversation_id: null,
+      workers: [],
+      active_worker_id: null,
+      events: [],
+      pending_permissions: [],
+      next_seq: 0,
+      main_messages: [],
+      focus_seq: focusSeq,
+      focus_conversation_id: focusConv,
+      available_conversations: focusConv ? conv(focusConv, name) : [],
     });
-    await new Promise((r) => setImmediate(r));
-
+    const scoped = (id: string, mainMessages: Array<Record<string, unknown>> = []) => ({
+      conversation_id: id,
+      workers: [],
+      active_worker_id: null,
+      events: [],
+      pending_permissions: [],
+      next_seq: 0,
+      main_messages: mainMessages,
+    });
+    const mainMsg = [
+      {
+        id: "msg-auto-1",
+        conversation_id: "conv-new",
+        sender: "w-1",
+        sender_name: "rev",
+        body: "done",
+        ts: nowIso,
+      },
+    ];
     const stream = harness.getEl("stream") as { children: Array<{ className?: string }> };
     const switchBtn = harness.getEl("switchConvBtn") as {
       style: Record<string, string>;
       listeners: Map<string, Array<() => void>>;
     };
-    assert.equal(stream.children.at(-1)?.className, "empty");
-    assert.equal(switchBtn.style.display, "none");
 
-    // Next unscoped notification brings focus_seq=4 for conv-new -> binds as "auto", shows Switch, polls scoped
+    // Baseline focus_seq=5 on mount -> must NOT auto-attach (#53)
+    const p1 = getPolls().at(-1);
+    assert.ok(p1);
+    harness.sendFromHost({
+      jsonrpc: "2.0",
+      id: p1.id,
+      result: { structuredContent: unscoped(5, "conv-old", "old") },
+    });
+    await flush();
+    assert.equal(stream.children.at(-1)?.className, "empty");
+
+    // Next unscoped notification brings focus_seq=6 for conv-new -> binds as "auto", shows Switch
     harness.sendFromHost({
       jsonrpc: "2.0",
       method: "ui/notifications/tool-result",
-      params: {
-        structuredContent: {
-          conversation_id: null,
-          workers: [],
-          active_worker_id: null,
-          events: [],
-          pending_permissions: [],
-          next_seq: 0,
-          main_messages: [],
-          focus_seq: 4,
-          focus_conversation_id: "conv-new",
-          available_conversations: [
-            {
-              conversation_id: "conv-new",
-              worker_count: 2,
-              active_count: 1,
-              pending_permissions: 0,
-              worker_names: ["issue-67-visual-1", "issue-67-reviewer"],
-              last_activity_at: nowIso,
-            },
-          ],
-        },
-      },
+      params: { structuredContent: unscoped(6, "conv-new", "new") },
     });
-    await new Promise((r) => setImmediate(r));
-
-    const p2 = getPolls().at(-1);
-    assert.equal(p2?.params.arguments.conversation_id, "conv-new");
+    await flush();
+    const pAuto = getPolls().at(-1);
+    assert.equal(pAuto?.params.arguments.conversation_id, "conv-new");
     assert.equal(switchBtn.style.display, "inline-flex");
 
-    // While scopeSource === "auto", @main messages must NOT be forwarded via ui/message
+    // While "auto", @main messages must NOT be forwarded
     harness.sendFromHost({
       jsonrpc: "2.0",
-      id: p2?.id,
-      result: {
-        structuredContent: {
-          conversation_id: "conv-new",
-          workers: [],
-          active_worker_id: null,
-          events: [],
-          pending_permissions: [],
-          next_seq: 0,
-          main_messages: [
-            {
-              id: "msg-auto-1",
-              conversation_id: "conv-new",
-              sender: "w-1",
-              sender_name: "issue-67-reviewer",
-              body: "review done",
-              ts: nowIso,
-            },
-          ],
-        },
-      },
+      id: pAuto?.id,
+      result: { structuredContent: scoped("conv-new", mainMsg) },
     });
-    await new Promise((r) => setImmediate(r));
-    assert.equal(
+    await flush();
+    const hasUiMsg = () =>
       harness.postedMessages.some(
         (m) =>
           typeof m === "object" && m !== null && (m as { method?: string }).method === "ui/message",
-      ),
-      false,
-    );
+      );
+    assert.equal(hasUiMsg(), false);
 
-    // Wait: confirm switchConvBtn detaches from "auto" and re-baselines focus_seq
-    for (const fn of switchBtn.listeners.get("click") ?? []) fn();
-    await new Promise((r) => setImmediate(r));
-    const p3 = getPolls().at(-1);
-    assert.equal(p3?.params.arguments.conversation_id, undefined);
-    harness.sendFromHost({
-      jsonrpc: "2.0",
-      id: p3?.id,
-      result: {
-        structuredContent: {
-          conversation_id: null,
-          workers: [],
-          active_worker_id: null,
-          events: [],
-          pending_permissions: [],
-          next_seq: 0,
-          main_messages: [],
-          focus_seq: 7,
-          focus_conversation_id: "conv-stale-while-detached",
-          available_conversations: [
-            {
-              conversation_id: "conv-stale-while-detached",
-              worker_count: 1,
-              active_count: 1,
-              pending_permissions: 0,
-              worker_names: ["stale"],
-              last_activity_at: nowIso,
-            },
-          ],
-        },
-      },
-    });
-    await new Promise((r) => setImmediate(r));
-    assert.equal(stream.children.at(-1)?.className, "empty-picker");
-    assert.equal(getPolls().at(-1)?.id, p3?.id);
-
-    // Host notification upgrades scopeSource and hides Switch
+    // Same-conversation upgrade "auto" -> "host" hides Switch, repolls, and forwards @main
     harness.sendFromHost({
       jsonrpc: "2.0",
       method: "ui/notifications/host-context-changed",
       params: { hostContext: { conversationId: "conv-new" } },
     });
-    await new Promise((r) => setImmediate(r));
+    await flush();
     assert.equal(switchBtn.style.display, "none");
-    assert.equal(getPolls().at(-1)?.params.arguments.conversation_id, "conv-new");
+    const pHost = getPolls().at(-1);
+    assert.notEqual(pHost?.id, pAuto?.id);
+    assert.equal(pHost?.params.arguments.conversation_id, "conv-new");
+    harness.sendFromHost({
+      jsonrpc: "2.0",
+      id: pHost?.id,
+      result: { structuredContent: scoped("conv-new", mainMsg) },
+    });
+    await flush();
+    assert.equal(hasUiMsg(), true);
+
+    // Host-detach resets baseline; daemon restart (focus_seq drops 9 -> 0) re-baselines cleanly
+    harness.sendFromHost({
+      jsonrpc: "2.0",
+      method: "ui/notifications/tool-result",
+      params: { structuredContent: unscoped(9, "conv-a", "a") },
+    });
+    await flush();
+    const pAfterHostDetach = getPolls().at(-1);
+    harness.sendFromHost({
+      jsonrpc: "2.0",
+      id: pAfterHostDetach?.id,
+      result: { structuredContent: unscoped(9, "conv-a", "a") },
+    });
+    await flush();
+    assert.equal(stream.children.at(-1)?.className, "empty");
+
+    harness.sendFromHost({
+      jsonrpc: "2.0",
+      method: "ui/notifications/tool-result",
+      params: { structuredContent: unscoped(10, "conv-b", "b") },
+    });
+    await flush();
+    const pB = getPolls().at(-1);
+    assert.equal(pB?.params.arguments.conversation_id, "conv-b");
+    harness.sendFromHost({
+      jsonrpc: "2.0",
+      id: pB?.id,
+      result: { structuredContent: scoped("conv-b") },
+    });
+    await flush();
+
+    // Switch detaches from "auto" and re-baselines even if focus_seq jumped while detached
+    for (const fn of switchBtn.listeners.get("click") ?? []) fn();
+    await flush();
+    const pSw = getPolls().at(-1);
+    assert.equal(pSw?.params.arguments.conversation_id, undefined);
+    harness.sendFromHost({
+      jsonrpc: "2.0",
+      id: pSw?.id,
+      result: { structuredContent: unscoped(12, "conv-stale", "s") },
+    });
+    await flush();
+    assert.equal(stream.children.at(-1)?.className, "empty-picker");
+
+    // Serialized poll with lower focus_seq (daemon restart: 12 -> 0) re-baselines, then 1 binds
+    harness.sendFromHost({
+      jsonrpc: "2.0",
+      method: "ui/notifications/tool-result",
+      params: { structuredContent: unscoped(12, "conv-stale", "s") },
+    });
+    await flush();
+    assert.equal(getPolls().at(-1)?.id, pSw?.id);
+    // Simulate next scheduled poll carrying reset focus_seq=0
+    harness.sendFromHost({
+      jsonrpc: "2.0",
+      method: "ui/notifications/tool-result",
+      params: { structuredContent: unscoped(0, "conv-r", "r") },
+    });
+    await flush();
+    assert.equal(getPolls().at(-1)?.id, pSw?.id); // ignored because expectedConvId is undefined
+    // Real detach + serialized poll response with focus_seq=0 resets baseline to 0
+    for (const fn of switchBtn.listeners.get("click") ?? []) fn();
+    await flush();
+    const pRestart = getPolls().at(-1);
+    assert.ok(pRestart);
+    harness.sendFromHost({
+      jsonrpc: "2.0",
+      id: pRestart.id,
+      result: { structuredContent: unscoped(0, null, "") },
+    });
+    await flush();
+    harness.sendFromHost({
+      jsonrpc: "2.0",
+      method: "ui/notifications/tool-result",
+      params: { structuredContent: unscoped(1, "conv-r", "r") },
+    });
+    await flush();
+    assert.equal(getPolls().at(-1)?.params.arguments.conversation_id, "conv-r");
   });
 
   it("extracts conversation_id from JSON-stringified tool-input args, wrapper Arguments, tool-result _meta, and text content", async () => {
     const harness = createSidebarHarness({ autoInit: true });
+    const flush = () => new Promise((r) => setImmediate(r));
     const getPolls = () =>
       harness.postedMessages.filter(
-        (
-          m,
-        ): m is {
-          id: number;
-          method: string;
-          params: { name: string; arguments: Record<string, unknown> };
-        } =>
+        (m): m is { id: number; params: { name: string; arguments: Record<string, unknown> } } =>
           typeof m === "object" &&
           m !== null &&
           (m as { method?: string }).method === "tools/call" &&
           (m as { params?: { name?: string } }).params?.name === "poll_events",
       );
+    const ack = async (convId: string) => {
+      const p = getPolls().at(-1);
+      assert.ok(p);
+      harness.sendFromHost({
+        jsonrpc: "2.0",
+        id: p.id,
+        result: { structuredContent: { conversation_id: convId, workers: [], events: [] } },
+      });
+      await flush();
+    };
+    await flush();
+    await ack("conv-ui");
 
-    // Finish initial autoInit poll so subsequent notifications trigger immediate scoped polls
-    await new Promise((r) => setImmediate(r));
-    const p0 = getPolls().at(-1);
-    assert.ok(p0);
-    harness.sendFromHost({
-      jsonrpc: "2.0",
-      id: p0.id,
-      result: { structuredContent: { conversation_id: "conv-ui", workers: [], events: [] } },
-    });
-    await new Promise((r) => setImmediate(r));
-
-    harness.sendFromHost({
-      jsonrpc: "2.0",
-      method: "ui/notifications/tool-input",
-      params: { arguments: JSON.stringify({ Arguments: { conversation_id: "conv-str-wrap" } }) },
-    });
-    await new Promise((r) => setImmediate(r));
-    assert.equal(getPolls().at(-1)?.params.arguments.conversation_id, "conv-str-wrap");
-
-    // Clear in-flight poll before next notification
-    const p1 = getPolls().at(-1);
-    harness.sendFromHost({
-      jsonrpc: "2.0",
-      id: p1?.id,
-      result: { structuredContent: { conversation_id: "conv-str-wrap", workers: [], events: [] } },
-    });
-    await new Promise((r) => setImmediate(r));
-
-    harness.sendFromHost({
-      jsonrpc: "2.0",
-      method: "ui/notifications/tool-result",
-      params: {
-        structuredContent: { conversation_id: null, workers: [], events: [] },
-        _meta: { conversationId: "conv-result-meta" },
-      },
-    });
-    await new Promise((r) => setImmediate(r));
-    assert.equal(getPolls().at(-1)?.params.arguments.conversation_id, "conv-result-meta");
-
-    const p2 = getPolls().at(-1);
-    harness.sendFromHost({
-      jsonrpc: "2.0",
-      id: p2?.id,
-      result: {
-        structuredContent: { conversation_id: "conv-result-meta", workers: [], events: [] },
-      },
-    });
-    await new Promise((r) => setImmediate(r));
-
-    harness.sendFromHost({
-      jsonrpc: "2.0",
-      method: "ui/notifications/tool-result",
-      params: {
-        content: [{ type: "text", text: JSON.stringify({ conversation_id: "conv-text-json" }) }],
-      },
-    });
-    await new Promise((r) => setImmediate(r));
-    assert.equal(getPolls().at(-1)?.params.arguments.conversation_id, "conv-text-json");
-
-    const p3 = getPolls().at(-1);
-    harness.sendFromHost({
-      jsonrpc: "2.0",
-      id: p3?.id,
-      result: { structuredContent: { conversation_id: "conv-text-json", workers: [], events: [] } },
-    });
-    await new Promise((r) => setImmediate(r));
-
-    harness.sendFromHost({
-      jsonrpc: "2.0",
-      method: "ui/notifications/tool-result",
-      params: {
-        result: {
-          structuredContent: { conversation_id: "conv-nested-result", workers: [], events: [] },
+    const cases: Array<[string, Record<string, unknown>, string]> = [
+      [
+        "ui/notifications/tool-input",
+        { arguments: JSON.stringify({ Arguments: { conversation_id: "conv-str-wrap" } }) },
+        "conv-str-wrap",
+      ],
+      [
+        "ui/notifications/tool-result",
+        {
+          structuredContent: { conversation_id: null, workers: [], events: [] },
+          _meta: { conversationId: "conv-result-meta" },
         },
-      },
-    });
-    await new Promise((r) => setImmediate(r));
-    assert.equal(getPolls().at(-1)?.params.arguments.conversation_id, "conv-nested-result");
+        "conv-result-meta",
+      ],
+      [
+        "ui/notifications/tool-result",
+        {
+          content: [{ type: "text", text: JSON.stringify({ conversation_id: "conv-text-json" }) }],
+        },
+        "conv-text-json",
+      ],
+      [
+        "ui/notifications/tool-result",
+        {
+          result: {
+            structuredContent: { conversation_id: "conv-nested-result", workers: [], events: [] },
+          },
+        },
+        "conv-nested-result",
+      ],
+    ];
+    for (const [method, params, expected] of cases) {
+      harness.sendFromHost({ jsonrpc: "2.0", method, params });
+      await flush();
+      assert.equal(getPolls().at(-1)?.params.arguments.conversation_id, expected);
+      await ack(expected);
+    }
   });
 
   it("uses unique SVG mask/filter IDs across model selector trigger and popover rows", async () => {
