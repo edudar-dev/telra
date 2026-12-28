@@ -155,7 +155,7 @@ describe("ui/scripts/about.js helpers", () => {
     assert.match(md, /Version: 0\.1\.0 \(build f0b953c, 2026-12-27T11:30:00\.000Z\)/);
     assert.match(md, /mismatch \(UI 0\.1\.0, MCP 0\.2\.0, daemon 0\.1\.0\)/);
     assert.match(md, /Connection: connected/);
-    assert.match(md, /Daemon: healthy \(started 2026-12-27T11:00:00\.000Z\)/);
+    assert.match(md, /Daemon: unknown \(started 2026-12-27T11:00:00\.000Z\)/);
     assert.match(md, /Consecutive poll errors: 2/);
     assert.match(md, /Scope source: host/);
     assert.match(md, /Workers: 2 open \(1 active\)/);
@@ -304,6 +304,7 @@ describe("About dialog sidebar integration", () => {
 
     assert.equal(h.getEl("aboutConnectionBadge").textContent, "disconnected");
     assert.equal(h.getEl("aboutPollErrorsBadge").textContent, "3");
+    assert.equal(h.getEl("aboutDaemonBadge").textContent, "unknown · PID 4242");
     assert.equal(h.getEl("aboutPollErrorDetail").hidden, false);
     assert.match(String(h.getEl("aboutPollErrorDetail").textContent), /Bearer \[redacted\]/);
     assert.ok(!String(h.getEl("aboutPollErrorDetail").textContent).includes("secret-3"));

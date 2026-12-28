@@ -70,8 +70,11 @@ export function buildDiagnosticsSnapshot(input) {
   const daemonStartedRel = serverDiag.daemonStartedAt
     ? formatRelativeTime(serverDiag.daemonStartedAt, input.nowMs) || "just now"
     : null;
-  const daemonStatus =
-    serverDiag.daemonOk === true
+  // Health is only ever reported by a successful poll, so it goes stale once polling fails.
+  const fresh = connectionState === "connected" && pollErrorCount === 0;
+  const daemonStatus = !fresh
+    ? "unknown"
+    : serverDiag.daemonOk === true
       ? "healthy"
       : serverDiag.daemonOk === false
         ? "unhealthy"
