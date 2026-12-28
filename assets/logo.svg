@@ -13,36 +13,19 @@
   <!-- Straight-cornered tile -->
   <rect width="128" height="128" fill="#282105" />
 
-  <!-- Peer-to-peer tether arc along R=36 orbit (top to bottom-right sub-agent) -->
-  <path
-    d="M 64 37
-       A 36 36 0 0 1 95.18 91"
-    stroke="#bdaa62"
-    stroke-width="6.5"
-    stroke-linecap="round"
-  />
-
-  <!-- Radial tethers from main session hub (64, 73) to sub-agents (120deg triad) -->
-  <g stroke="#edebe2" stroke-width="7.5" stroke-linecap="round">
-    <line x1="64" y1="58" x2="64" y2="37" />
-    <line x1="51.01" y1="80.5" x2="32.82" y2="91" />
-    <line x1="76.99" y1="80.5" x2="95.18" y2="91" />
+  <!-- Tether links with uniform negative-space gaps -->
+  <g stroke="#edebe2" stroke-width="4.2" stroke-linecap="butt">
+    <line x1="50.67" y1="75.59" x2="35" y2="58.06" />
+    <line x1="64" y1="70.5" x2="64" y2="44.5" />
+    <line x1="77.33" y1="75.59" x2="93" y2="58.06" />
+    <line x1="38.32" y1="42.49" x2="51.68" y2="36.51" />
   </g>
 
-  <!-- Central main session hub (hollow ring via evenodd) -->
-  <path
-    fill="#edebe2"
-    fill-rule="evenodd"
-    d="M 64 56
-       A 17 17 0 1 0 64 90
-       A 17 17 0 1 0 64 56 Z
-       M 64 65
-       A 8 8 0 1 1 64 81
-       A 8 8 0 1 1 64 65 Z"
-  />
-
   <!-- Sub-agent satellite nodes -->
-  <circle cx="64" cy="37" r="10.5" fill="#bdaa62" />
-  <circle cx="95.18" cy="91" r="10.5" fill="#bdaa62" />
-  <circle cx="32.82" cy="91" r="10.5" fill="#edebe2" />
+  <circle cx="26" cy="48" r="9.5" fill="#edebe2" />
+  <circle cx="64" cy="31" r="9.5" fill="#edebe2" />
+  <circle cx="102" cy="48" r="9.5" fill="#edebe2" />
+
+  <!-- Main session anchor hub -->
+  <circle cx="64" cy="90.5" r="16" fill="#bdaa62" />
 </svg>

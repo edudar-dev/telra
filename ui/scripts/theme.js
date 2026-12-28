@@ -23,6 +23,52 @@ export const ANTIGRAVITY_PRESET_SEEDS = {
   },
 };
 
+export const CONVERSATION_WIDTH_LEVELS = ["narrow", "default", "wide", "fill"];
+
+export function normalizeConversationWidth(raw) {
+  if (typeof raw !== "string") return "";
+  const key = raw.trim().toLowerCase();
+  return CONVERSATION_WIDTH_LEVELS.includes(key) ? key : "";
+}
+
+export function resolveSubagentConversationWidth(mainWidth) {
+  const normalized = normalizeConversationWidth(mainWidth);
+  if (!normalized) return "";
+  const idx = CONVERSATION_WIDTH_LEVELS.indexOf(normalized);
+  return CONVERSATION_WIDTH_LEVELS[Math.max(0, idx - 1)];
+}
+
+export function extractConversationWidth(ctx) {
+  if (!ctx || typeof ctx !== "object") return "";
+  const extTheme =
+    ctx["com.google.antigravity/theme"] && typeof ctx["com.google.antigravity/theme"] === "object"
+      ? ctx["com.google.antigravity/theme"]
+      : null;
+  const extLayout =
+    ctx["com.google.antigravity/layout"] && typeof ctx["com.google.antigravity/layout"] === "object"
+      ? ctx["com.google.antigravity/layout"]
+      : null;
+  const candidates = [
+    ctx["com.google.antigravity/conversationWidth"],
+    ctx["com.google.antigravity/conversation_width"],
+    extLayout && (extLayout.conversationWidth ?? extLayout.conversation_width ?? extLayout.width),
+    extTheme && (extTheme.conversationWidth ?? extTheme.conversation_width),
+    ctx.conversationWidth,
+    ctx.conversation_width,
+    ctx.styles &&
+    typeof ctx.styles === "object" &&
+    ctx.styles.variables &&
+    typeof ctx.styles.variables === "object"
+      ? ctx.styles.variables["--conversation-width"]
+      : undefined,
+  ];
+  for (const candidate of candidates) {
+    const normalized = normalizeConversationWidth(candidate);
+    if (normalized) return normalized;
+  }
+  return "";
+}
+
 export function normalizeColorSeed(val) {
   if (typeof val !== "string") return "";
   const trimmed = val.trim();
@@ -152,6 +198,13 @@ export function applyHostContext(ctx) {
     document.documentElement.setAttribute("data-contrast", "strong");
   } else {
     document.documentElement.removeAttribute("data-contrast");
+  }
+
+  const subagentWidth = resolveSubagentConversationWidth(extractConversationWidth(hostContext));
+  if (subagentWidth) {
+    document.documentElement.setAttribute("data-conversation-width", subagentWidth);
+  } else {
+    document.documentElement.removeAttribute("data-conversation-width");
   }
 
   const activeMode =
