@@ -412,7 +412,7 @@ describe("Sidebar tab close button", () => {
     assert.equal(pollReq.params.arguments.since_seq, 0);
   });
 
-  it("removes footer status bar and routes init failures to #warningsBar", async () => {
+  it("removes footer status bar and shows consistent connection error copy", async () => {
     const html = assembleSidebarHtml();
     assert.doesNotMatch(html, /id="footerStatus"/);
     assert.doesNotMatch(html, /class="footer"/);
@@ -431,12 +431,103 @@ describe("Sidebar tab close button", () => {
       className: string;
       textContent: string;
     };
-    const stream = harness.elementsById.get("stream") as { innerHTML: string };
+    const stream = harness.elementsById.get("stream") as {
+      children: Array<{
+        className: string;
+        getAttribute: (k: string) => string | null;
+        children: Array<{ className: string; textContent: string }>;
+      }>;
+    };
     assert.equal(warningsBar.style.display, "block");
     assert.ok(warningsBar.className.includes("error"));
-    assert.equal(warningsBar.textContent, "Init failed: bridge timeout");
+    assert.equal(warningsBar.textContent, "Couldn't connect to Antigravity: bridge timeout");
     const topbar = harness.elementsById.get("topbar") as { style: { display?: string } };
     assert.equal(topbar.style.display, "");
-    assert.match(stream.innerHTML, /Unable to connect to host/);
+
+    assert.equal(stream.children.length, 1);
+    const errorBox = stream.children[0];
+    assert.ok(errorBox);
+    assert.equal(errorBox.className, "empty empty-error");
+    assert.equal(errorBox.getAttribute("role"), "alert");
+    assert.equal(errorBox.children[0]?.textContent, "Couldn't connect to Antigravity");
+    assert.match(errorBox.children[1]?.textContent ?? "", /reload.*restart Antigravity.*Telra/i);
+    assert.doesNotMatch(errorBox.children[0]?.textContent ?? "", /\bhost\b/i);
+    assert.doesNotMatch(errorBox.children[1]?.textContent ?? "", /\bhost\b/i);
+    assert.doesNotMatch(warningsBar.textContent, /\bInit failed:/i);
+  });
+
+  it("distinguishes local initialization errors from connection failures", async () => {
+    const harness = createSidebarHarness({
+      transformScript: (src) =>
+        src.replace(
+          "const initParams = {",
+          'throw new Error("local init boom");\n    const initParams = {',
+        ),
+    });
+    await harness.flush();
+
+    assert.equal(harness.postedMessages.length, 0);
+
+    const warningsBar = harness.elementsById.get("warningsBar") as {
+      style: { display?: string };
+      className: string;
+      textContent: string;
+    };
+    const stream = harness.elementsById.get("stream") as {
+      children: Array<{
+        className: string;
+        getAttribute: (k: string) => string | null;
+        children: Array<{ className: string; textContent: string }>;
+      }>;
+    };
+    assert.equal(warningsBar.style.display, "block");
+    assert.ok(warningsBar.className.includes("error"));
+    assert.equal(warningsBar.textContent, "Telra couldn't start: local init boom");
+    const topbar = harness.elementsById.get("topbar") as { style: { display?: string } };
+    assert.equal(topbar.style.display, "");
+
+    assert.equal(stream.children.length, 1);
+    const errorBox = stream.children[0];
+    assert.ok(errorBox);
+    assert.equal(errorBox.className, "empty empty-error");
+    assert.equal(errorBox.getAttribute("role"), "alert");
+    assert.equal(errorBox.children[0]?.textContent, "Telra couldn't start");
+    assert.match(errorBox.children[1]?.textContent ?? "", /reload.*restart Antigravity.*Telra/i);
+    assert.doesNotMatch(errorBox.children[0]?.textContent ?? "", /connect|\bhost\b/i);
+    assert.doesNotMatch(errorBox.children[1]?.textContent ?? "", /\bhost\b/i);
+  });
+
+  it("treats post-RPC local setup exceptions as local init errors", async () => {
+    const harness = createSidebarHarness({
+      transformScript: (src) =>
+        src.replace(
+          "applyHostContext((init && init.hostContext) || {});",
+          'throw new Error("theme setup boom");',
+        ),
+    });
+    const initMsg = harness.postedMessages[0] as { id: number };
+    harness.sendFromHost({
+      jsonrpc: "2.0",
+      id: initMsg.id,
+      result: { hostCapabilities: {}, hostContext: { theme: "dark" } },
+    });
+    await harness.flush();
+
+    const warningsBar = harness.elementsById.get("warningsBar") as {
+      style: { display?: string };
+      className: string;
+      textContent: string;
+    };
+    const stream = harness.elementsById.get("stream") as {
+      children: Array<{
+        className: string;
+        getAttribute: (k: string) => string | null;
+        children: Array<{ className: string; textContent: string }>;
+      }>;
+    };
+    assert.equal(warningsBar.style.display, "block");
+    assert.ok(warningsBar.className.includes("error"));
+    assert.equal(warningsBar.textContent, "Telra couldn't start: theme setup boom");
+    assert.equal(stream.children[0]?.children[0]?.textContent, "Telra couldn't start");
   });
 });
