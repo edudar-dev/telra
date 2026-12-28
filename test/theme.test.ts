@@ -216,15 +216,15 @@ describe("sidebar Antigravity theme & preset matching", () => {
     assert.match(html, /color\(from var\(--accent\) xyz[^)]*\/ 1\)/);
     assert.match(html, /contrast-color\(var\(--accent\)\)/);
     assert.match(html, /\.model-trigger\[aria-expanded="true"\]\s*\{[^}]*var\(--bg-tertiary\)/s);
-    assert.match(html, /\.perm-trigger\[aria-expanded="true"\]\s*\{[^}]*var\(--accent-bg\)/s);
+    assert.match(html, /\.perm-trigger\[aria-expanded="true"\]\s*\{[^}]*var\(--bg-tertiary\)/s);
     assert.doesNotMatch(html, /\.popover-row\.selected\s*\{/);
     assert.match(
       html,
       /\.popover-row:hover,\s*\.popover-row\.hovered\s*\{[^}]*var\(--bg-tertiary\)/s,
     );
-    assert.match(html, /\.perm-opt\.selected\s*\{[^}]*var\(--accent-bg\)/s);
+    assert.match(html, /\.perm-opt\.selected\s*\{[^}]*background:\s*transparent/s);
     assert.match(html, /\.popover-check\s*\{[^}]*var\(--text-primary\)/s);
-    assert.match(html, /\.perm-opt-check\s*\{[^}]*var\(--accent\)/s);
+    assert.match(html, /\.perm-opt-check\s*\{[^}]*var\(--text-primary\)/s);
   });
 
   it("applies host variables on initialize, clears stale variables on switch, and updates host fonts in place", async () => {
@@ -1446,5 +1446,100 @@ describe("sidebar unscoped conversation discovery & host lock-in", () => {
         typeof m === "object" && m !== null && (m as { method?: string }).method === "ui/open-link",
     );
     assert.equal(openLinkReq?.params.url, "file:///Users/edudar/Code/tether/test/workers.test.ts");
+  });
+
+  it("renders all 4 CLI permission modes matching the app style without 'From settings'", async () => {
+    const html = fs.readFileSync(SIDEBAR_HTML_PATH, "utf8");
+    assert.doesNotMatch(html, /From settings/);
+    assert.match(html, /\.perm-opt\.selected\s*\{[^}]*background:\s*transparent/s);
+    assert.match(html, /\.perm-opt\s*\{[^}]*border:\s*none/s);
+
+    const harness = createSidebarHarness();
+    const initReq = harness.postedMessages.find(
+      (m): m is { id: number; method: string } =>
+        typeof m === "object" &&
+        m !== null &&
+        (m as { method?: string }).method === "ui/initialize",
+    );
+    assert.ok(initReq);
+
+    harness.sendFromHost({
+      jsonrpc: "2.0",
+      id: initReq.id,
+      result: {
+        protocolVersion: "2026-01-26",
+        hostCapabilities: {},
+        hostContext: { theme: "dark" },
+      },
+    });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    harness.sendFromHost({
+      jsonrpc: "2.0",
+      method: "ui/notifications/tool-result",
+      params: {
+        structuredContent: {
+          conversation_id: "conv-perms",
+          workers: [
+            {
+              worker_id: "w-1",
+              name: "worker-1",
+              status: "idle",
+              model: "gemini-neon",
+              thought_level: "medium",
+              mode: "auto",
+              last_seq: 1,
+            },
+          ],
+          active_worker_id: "w-1",
+          events: [],
+          pending_permissions: [],
+          next_seq: 1,
+        },
+      },
+    });
+
+    const permPickerBtn = harness.elementsById.get("permPickerBtn") as {
+      listeners: Map<string, Array<(...args: unknown[]) => void>>;
+    };
+    const permPopover = harness.elementsById.get("permPopover") as {
+      classList: { contains: (c: string) => boolean };
+      children: Array<{
+        className: string;
+        innerHTML: string;
+        onclick?: (e: { stopPropagation: () => void }) => void;
+      }>;
+    };
+
+    for (const fn of permPickerBtn.listeners.get("click") ?? []) {
+      fn({ stopPropagation() {} });
+    }
+    assert.equal(permPopover.classList.contains("open"), true);
+    assert.equal(permPopover.children.length, 4);
+
+    const labels = permPopover.children.map((c) => {
+      const m = c.innerHTML.match(/<span class="perm-opt-title">([^<]+)<\/span>/);
+      return m?.[1];
+    });
+    assert.deepEqual(labels, ["Request Review", "Accept Edits", "Auto", "Turbo"]);
+
+    // Auto (index 2) is selected with checkmark; no "From settings" badge anywhere
+    assert.equal(permPopover.children[2]?.className, "perm-opt selected");
+    assert.match(permPopover.children[2]?.innerHTML ?? "", /popover-check/);
+    for (const row of permPopover.children) {
+      assert.doesNotMatch(row.innerHTML, /From settings/);
+    }
+
+    // Selecting Turbo sends mode: "always-proceed" (not "accept-edits")
+    permPopover.children[3]?.onclick?.({ stopPropagation() {} });
+    assert.equal(permPopover.classList.contains("open"), false);
+    const setCfgReq = harness.postedMessages.find(
+      (m): m is { method: string; params: { name: string; arguments: { mode?: string } } } =>
+        typeof m === "object" &&
+        m !== null &&
+        (m as { method?: string }).method === "tools/call" &&
+        (m as { params?: { name?: string } }).params?.name === "set_worker_config",
+    );
+    assert.equal(setCfgReq?.params.arguments.mode, "always-proceed");
   });
 });

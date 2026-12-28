@@ -341,28 +341,24 @@
     align-items: center;
     gap: 5px;
     height: 26px;
-    padding: 0 9px;
+    padding: 0 8px;
     margin-left: auto;
-    border-radius: 999px;
+    border-radius: 8px;
     border: 1px solid transparent;
     background: transparent;
     color: var(--text-secondary);
-    font-size: 11.5px;
+    font-family: var(--font);
+    font-size: 12px;
     font-weight: 500;
     line-height: 1;
     cursor: pointer;
     white-space: nowrap;
     flex-shrink: 0;
-    transition: background 120ms ease, color 120ms ease, border-color 120ms ease;
+    transition: background 120ms ease, color 120ms ease;
   }
-  .perm-trigger:hover {
-    background: color-mix(in oklab, var(--accent) 8%, var(--bg-tertiary));
-    border-color: var(--accent-border);
-    color: var(--text-primary);
-  }
+  .perm-trigger:hover,
   .perm-trigger[aria-expanded="true"] {
-    background: var(--accent-bg);
-    border-color: var(--accent-border);
+    background: var(--bg-tertiary);
     color: var(--text-primary);
   }
   .perm-trigger svg.perm-icon {
@@ -372,38 +368,36 @@
     flex-shrink: 0;
   }
   .perm-trigger[aria-expanded="true"] svg.perm-icon {
-    color: var(--accent);
     opacity: 1;
   }
   .perm-trigger .chevron-down {
-    width: 10px;
-    height: 10px;
-    opacity: 0.6;
+    width: 11px;
+    height: 11px;
+    opacity: 0.65;
     flex-shrink: 0;
-    transition: transform 140ms ease, color 120ms ease;
+    transition: transform 140ms ease, opacity 120ms ease;
   }
   .perm-trigger[aria-expanded="true"] .chevron-down {
     transform: rotate(180deg);
-    color: var(--accent);
-    opacity: 1;
+    opacity: 0.9;
   }
 
   .perm-popover {
     position: absolute;
-    bottom: calc(100% + 10px);
+    bottom: calc(100% + 8px);
     right: 0;
     left: auto;
-    width: 310px;
+    width: 356px;
     max-width: calc(100vw - 32px);
     background: var(--bg-secondary);
     border: 1px solid var(--border-primary);
-    border-radius: 14px;
+    border-radius: 12px;
     box-shadow: var(--surface-shadow-lg);
     padding: 6px;
     z-index: 60;
     display: none;
     flex-direction: column;
-    gap: 2px;
+    gap: 1px;
   }
   .perm-popover.open {
     display: flex;
@@ -415,21 +409,24 @@
     justify-content: space-between;
     gap: 10px;
     width: 100%;
-    padding: 9px 10px;
-    border: 1px solid transparent;
-    border-radius: 9px;
+    padding: 7px 10px;
+    border: none;
+    border-radius: 8px;
     background: transparent;
     color: var(--text-primary);
+    font-family: var(--font);
     text-align: left;
     cursor: pointer;
-    transition: background 110ms ease, border-color 110ms ease;
+    transition: background 110ms ease;
   }
   .perm-opt:hover {
     background: var(--bg-tertiary);
   }
   .perm-opt.selected {
-    background: var(--accent-bg);
-    border-color: var(--accent-border);
+    background: transparent;
+  }
+  .perm-opt.selected:hover {
+    background: var(--bg-tertiary);
   }
   .perm-opt-left {
     display: flex;
@@ -445,7 +442,7 @@
     flex-shrink: 0;
   }
   .perm-opt.selected .perm-opt-icon {
-    color: var(--accent);
+    color: var(--text-primary);
   }
   .perm-opt-text {
     display: flex;
@@ -457,38 +454,27 @@
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    font-size: 12.5px;
-    font-weight: 500;
+    font-size: 13px;
+    font-weight: 400;
     color: var(--text-primary);
-    line-height: 1.25;
+    line-height: 1.3;
   }
-  .perm-opt-badge {
-    display: inline-flex;
-    align-items: center;
-    gap: 3px;
-    padding: 1px 6px;
-    border-radius: 999px;
-    background: var(--bg-primary);
-    border: 1px solid var(--border-secondary);
-    color: var(--text-secondary);
-    font-size: 10px;
+  .perm-opt.selected .perm-opt-title {
     font-weight: 500;
-  }
-  .perm-opt.selected .perm-opt-badge {
-    background: var(--bg-primary);
-    border-color: var(--accent-border);
-    color: var(--text-primary);
   }
   .perm-opt-desc {
-    font-size: 11px;
+    font-size: 12px;
     line-height: 1.35;
-    color: var(--text-tertiary);
+    color: var(--text-secondary);
   }
   .perm-opt-check {
     width: 14px;
     height: 14px;
-    color: var(--accent);
+    color: var(--text-primary);
     flex-shrink: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
   }
 
   .sparkle-icon {
@@ -1635,10 +1621,12 @@
   }
 
   const LOCK_ICON_SVG = `<svg class="perm-opt-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>`;
+  const EDIT_ICON_SVG = `<svg class="perm-opt-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z"/></svg>`;
   const SHIELD_ICON_SVG = `<svg class="perm-opt-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l7 3v6c0 4.5-3 7.8-7 9-4-1.2-7-4.5-7-9V6l7-3z"/></svg>`;
   const SHIELD_ALERT_SVG = `<svg class="perm-opt-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l7 3v6c0 4.5-3 7.8-7 9-4-1.2-7-4.5-7-9V6l7-3z"/><path d="M12 8v4"/><path d="M12 15.5h.01"/></svg>`;
-  const SHIELD_SM_SVG = `<svg class="perm-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l7 3v6c0 4.5-3 7.8-7 9-4-1.2-7-4.5-7-9V6l7-3z"/></svg>`;
   const LOCK_SM_SVG = `<svg class="perm-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>`;
+  const EDIT_SM_SVG = `<svg class="perm-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z"/></svg>`;
+  const SHIELD_SM_SVG = `<svg class="perm-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l7 3v6c0 4.5-3 7.8-7 9-4-1.2-7-4.5-7-9V6l7-3z"/></svg>`;
   const SHIELD_ALERT_SM_SVG = `<svg class="perm-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l7 3v6c0 4.5-3 7.8-7 9-4-1.2-7-4.5-7-9V6l7-3z"/><path d="M12 8v4"/><path d="M12 15.5h.01"/></svg>`;
 
   const PERMISSION_MODES = [
@@ -1650,15 +1638,21 @@
       smIcon: LOCK_SM_SVG,
     },
     {
+      mode: "accept-edits",
+      label: "Accept Edits",
+      desc: "Auto-approve workspace edits; ask before terminal commands.",
+      icon: EDIT_ICON_SVG,
+      smIcon: EDIT_SM_SVG,
+    },
+    {
       mode: "auto",
       label: "Auto",
-      badge: "From settings",
       desc: "Automatically decide if commands run.",
       icon: SHIELD_ICON_SVG,
       smIcon: SHIELD_SM_SVG,
     },
     {
-      mode: "accept-edits",
+      mode: "always-proceed",
       label: "Turbo",
       desc: "Run all commands without restrictions.",
       icon: SHIELD_ALERT_SVG,
@@ -1667,7 +1661,11 @@
   ];
 
   function findPermMeta(mode) {
-    return PERMISSION_MODES.find((p) => p.mode === mode) || PERMISSION_MODES[1];
+    return (
+      PERMISSION_MODES.find((p) => p.mode === mode) ||
+      PERMISSION_MODES.find((p) => p.mode === "auto") ||
+      PERMISSION_MODES[0]
+    );
   }
 
   function findModelMeta(rawModel) {
@@ -2492,7 +2490,7 @@
         <span class="perm-opt-left">
           ${opt.icon}
           <span class="perm-opt-text">
-            <span class="perm-opt-title">${escapeHtml(opt.label)}${opt.badge ? `<span class="perm-opt-badge">${escapeHtml(opt.badge)}</span>` : ""}</span>
+            <span class="perm-opt-title">${escapeHtml(opt.label)}</span>
             <span class="perm-opt-desc">${escapeHtml(opt.desc)}</span>
           </span>
         </span>

@@ -6,7 +6,7 @@ export const AUX_PANE_TAB_KEY = "resourceUri";
 export const CONFIG_OPTION_ORDER = ["model", "thought_level", "mode"] as const;
 export type ConfigOptionKey = (typeof CONFIG_OPTION_ORDER)[number];
 
-export const VALID_MODES = ["default", "accept-edits", "auto", "plan"] as const;
+export const VALID_MODES = ["default", "accept-edits", "auto", "always-proceed", "plan"] as const;
 export type WorkerMode = (typeof VALID_MODES)[number];
 
 export type WorkerStatus =
