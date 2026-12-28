@@ -154,7 +154,7 @@ test.describe("Tether sidebar visuals", () => {
     await harness.frame
       .locator("#modelPopover")
       .getByRole("button", { name: /Gemini Helium/ })
-      .click();
+      .hover();
     await expect(harness.frame.locator(".effort-flyout.open")).toBeVisible();
     await expect(page).toHaveScreenshot("model-popover-open.png");
     harness.assertHealthy();

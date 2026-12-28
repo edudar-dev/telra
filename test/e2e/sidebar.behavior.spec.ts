@@ -128,7 +128,7 @@ test.describe("Tether sidebar behavior", () => {
     await expect(stream.locator(".msg-assistant pre code")).toContainText("singleFlight");
     await expect(stream.locator(".steer-divider.applied .steer-tag")).toHaveText("applied");
     await expect(stream.locator(".steer-divider:not(.applied) .steer-tag")).toHaveText("pending");
-    await expect(stream.locator(".msg-card.peer")).toContainText("@ui-polisher");
+    await expect(stream.locator(".msg-card.peer")).toContainText("ui-polisher → auth-auditor");
 
     // Expand work group to verify thought, tool call, and inline diff rendering
     await stream.locator(".work-group > summary").click();
@@ -167,7 +167,7 @@ test.describe("Tether sidebar behavior", () => {
     });
 
     await expect(harness.frame.locator(".perm-card")).toBeVisible();
-    await expect(harness.frame.locator("#steerBtn")).toHaveText("Deny & Steer");
+    await expect(harness.frame.locator("#steerBtn")).toHaveAttribute("aria-label", "Deny & Steer");
     await expect(harness.frame.locator("#steerBtn")).toHaveClass(/btn-warn/);
 
     await harness.frame.locator(".perm-card .btn-allow").click();
@@ -245,8 +245,8 @@ test.describe("Tether sidebar behavior", () => {
     await expect(modelPopover).toBeVisible();
     await expect(modelBtn).toHaveAttribute("aria-expanded", "true");
 
-    // Hover/click Gemini Neon and pick Extra High effort
-    await modelPopover.getByRole("button", { name: /Gemini Neon/ }).click();
+    // Hover Gemini Neon to open the effort flyout and pick Extra High effort
+    await modelPopover.getByRole("button", { name: /Gemini Neon/ }).hover();
     const flyout = modelPopover.locator(".effort-flyout.open");
     await expect(flyout).toBeVisible();
     const flyoutBox = await flyout.boundingBox();
@@ -312,7 +312,10 @@ test.describe("Tether sidebar behavior", () => {
     await expect(mentionPopover).toBeHidden();
 
     await input.fill("@ui-polisher Please check mobile padding");
-    await expect(harness.frame.locator("#steerBtn")).toHaveText("Steer → @ui-polisher");
+    await expect(harness.frame.locator("#steerBtn")).toHaveAttribute(
+      "aria-label",
+      "Steer → @ui-polisher",
+    );
     await harness.frame.locator("#steerBtn").click();
     await expect(harness.frame.locator("#toast")).toContainText("Steered @ui-polisher");
 
@@ -325,7 +328,7 @@ test.describe("Tether sidebar behavior", () => {
 
     // Leading @main routes to ui/message
     await input.fill("@main Ready for review");
-    await expect(harness.frame.locator("#steerBtn")).toHaveText("Send → @main");
+    await expect(harness.frame.locator("#steerBtn")).toHaveAttribute("aria-label", "Send to @main");
     await harness.frame.locator("#steerBtn").click();
     await expect(harness.frame.locator("#toast")).toContainText("Sent to @main");
     const log = await harness.getLog();
