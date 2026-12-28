@@ -33,6 +33,17 @@ export const state = {
   pendingAckMainMessageIds: new Set(),
   failedMainMessageRetryAt: new Map(),
   initError: null,
+  aboutOpen: false,
+  lastPollOkAt: null,
+  pollErrorCount: 0,
+  lastPollError: null,
+  serverDiagnostics: {
+    mcpVersion: null,
+    daemonVersion: null,
+    daemonOk: null,
+    daemonPid: null,
+    daemonStartedAt: null,
+  },
 };
 
 export function getOpenWorkers(workers = state.workers) {

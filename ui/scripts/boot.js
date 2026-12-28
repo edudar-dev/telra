@@ -67,6 +67,7 @@ document.addEventListener("keydown", (e) => {
   }
 });
 els.switchConvBtn.addEventListener("click", () => detachConversation());
+wireAboutDialog();
 
 els.promptInput.addEventListener("input", () => {
   updateMentionFromInput();
@@ -222,6 +223,9 @@ async function boot() {
     state.initError = null;
     hostCapabilities = (init && init.hostCapabilities) || {};
     hostContext = {};
+    if (init && init.serverInfo && typeof init.serverInfo.version === "string" && init.serverInfo.version.trim()) {
+      mergeServerDiagnostics({ mcp_version: init.serverInfo.version });
+    }
     applyHostContext((init && init.hostContext) || {});
     const initConvId = extractConversationId(hostContext) || extractConversationId(init);
     if (initConvId) {

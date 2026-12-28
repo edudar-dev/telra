@@ -54,6 +54,10 @@ export function createSidebarHarness(opts: SidebarHarnessOptions = {}) {
       value: "",
       placeholder: "",
       disabled: false,
+      hidden: false,
+      open: false,
+      returnValue: "",
+      title: "",
       selectionStart: 0,
       scrollHeight: 0,
       scrollTop: 0,
@@ -106,6 +110,16 @@ export function createSidebarHarness(opts: SidebarHarnessOptions = {}) {
       querySelectorAll: () => [],
       closest: () => null,
       focus: () => {},
+      showModal: () => {
+        el.open = true;
+        elAttrs.set("open", "");
+      },
+      close: () => {
+        el.open = false;
+        elAttrs.delete("open");
+        const list = listeners.get("close") ?? [];
+        for (const fn of list) fn({});
+      },
       remove: () => {
         const idx = headChildren.indexOf(el);
         if (idx >= 0) headChildren.splice(idx, 1);

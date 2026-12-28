@@ -11,6 +11,7 @@
 </head>
 <body>
 <div class="app">
+  <button id="aboutBtn" class="icon-btn neutral about-trigger" type="button" title="About Telra" aria-label="About Telra" aria-haspopup="dialog" aria-controls="aboutDialog"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="6"/><path d="M8 7.5v3.5"/><circle cx="8" cy="5.1" r="0.6" fill="currentColor" stroke="none"/></svg></button>
   <header id="topbar" class="topbar" style="display:none">
     <div class="topbar-row">
       <div id="switcher" class="switcher"></div>
@@ -51,6 +52,93 @@
   </div>
 </div>
 <div id="toast" class="toast"></div>
+<dialog id="aboutDialog" class="about-dialog" closedby="any" aria-labelledby="aboutDialogTitle">
+  <div class="about-header">
+    <div class="about-heading-group">
+      <h1 id="aboutDialogTitle" class="about-title">About Telra</h1>
+      <span id="aboutVersionPill" class="about-version-pill"></span>
+    </div>
+    <form method="dialog">
+      <button type="submit" class="icon-btn neutral" title="Close" aria-label="Close"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg></button>
+    </form>
+  </div>
+  <div class="about-body">
+    <div id="aboutMismatchAlert" class="about-alert" role="alert" hidden></div>
+    <section class="about-section" aria-labelledby="aboutBuildHeading">
+      <h2 id="aboutBuildHeading" class="about-section-title">Build</h2>
+      <dl class="about-dl">
+        <div class="about-row">
+          <dt>Version</dt>
+          <dd id="aboutVersionValue" class="mono"></dd>
+        </div>
+        <div class="about-row">
+          <dt>Build</dt>
+          <dd id="aboutBuildIdValue" class="mono"></dd>
+        </div>
+        <div class="about-row">
+          <dt>Built</dt>
+          <dd id="aboutBuildDateValue" class="mono"></dd>
+        </div>
+      </dl>
+    </section>
+    <section class="about-section" aria-labelledby="aboutDiagnosticsHeading">
+      <h2 id="aboutDiagnosticsHeading" class="about-section-title">Diagnostics</h2>
+      <dl class="about-dl">
+        <div class="about-row">
+          <dt>Connection</dt>
+          <dd><span id="aboutConnectionBadge" class="about-badge"></span></dd>
+        </div>
+        <div class="about-row">
+          <dt>Server version</dt>
+          <dd><span id="aboutServerVersionValue" class="mono"></span><span id="aboutServerVersionBadge" class="about-badge" hidden></span></dd>
+        </div>
+        <div class="about-row">
+          <dt>Daemon</dt>
+          <dd><span id="aboutDaemonBadge" class="about-badge"></span></dd>
+        </div>
+        <div class="about-row">
+          <dt>Daemon started</dt>
+          <dd id="aboutDaemonStartedValue"></dd>
+        </div>
+        <div class="about-row">
+          <dt>Last poll</dt>
+          <dd id="aboutLastPollValue"></dd>
+        </div>
+        <div class="about-row">
+          <dt>Poll errors</dt>
+          <dd><span id="aboutPollErrorsBadge" class="about-badge"></span></dd>
+        </div>
+        <div id="aboutPollErrorDetail" class="about-row-detail" hidden></div>
+      </dl>
+    </section>
+    <section class="about-section" aria-labelledby="aboutSessionHeading">
+      <h2 id="aboutSessionHeading" class="about-section-title">Session</h2>
+      <dl class="about-dl">
+        <div class="about-row">
+          <dt>Scope source</dt>
+          <dd id="aboutScopeValue" class="mono"></dd>
+        </div>
+        <div class="about-row">
+          <dt>Workers</dt>
+          <dd id="aboutWorkersValue"></dd>
+        </div>
+      </dl>
+    </section>
+  </div>
+  <div class="about-footer">
+    <div class="about-copy-wrap">
+      <button id="aboutCopyBtn" type="button" class="btn about-copy-btn">
+        <svg class="about-copy-icon icon-copy" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5.5" y="5.5" width="8" height="8" rx="1.5"/><path d="M10.5 5.5v-1.5a1.5 1.5 0 0 0-1.5-1.5H4A1.5 1.5 0 0 0 2.5 4v5A1.5 1.5 0 0 0 4 10.5h1.5"/></svg>
+        <svg class="about-copy-icon icon-check" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 8.5l3 3 6-6.5"/></svg>
+        <span>Copy diagnostics</span>
+      </button>
+      <span id="aboutCopyStatus" class="about-copy-status" role="status"></span>
+    </div>
+    <form method="dialog">
+      <button type="submit" class="btn" autofocus>Close</button>
+    </form>
+  </div>
+</dialog>
 
 <script>
 {{SCRIPT}}

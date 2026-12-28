@@ -18,6 +18,7 @@ import {
   type WaitMode,
   type WorkerConfigInput,
 } from "./types.ts";
+import { VERSION } from "./version.ts";
 import { WorkerManager, type WorkerManagerOptions } from "./worker-manager.ts";
 
 export interface DaemonServerOptions extends WorkerManagerOptions {
@@ -123,6 +124,8 @@ export async function startDaemon(options: DaemonServerOptions = {}): Promise<Ru
   });
   archiveWatcher.start();
 
+  const startedAt = new Date().toISOString();
+
   const server = http.createServer(async (req, res) => {
     try {
       const url = new URL(req.url ?? "/", "http://127.0.0.1");
@@ -137,6 +140,8 @@ export async function startDaemon(options: DaemonServerOptions = {}): Promise<Ru
         sendJson(res, 200, {
           ok: true,
           pid: process.pid,
+          version: VERSION,
+          started_at: startedAt,
           process_per_session: processPerSession,
           loopback_mcp_url: manager.loopbackMcpUrl,
         });
@@ -291,7 +296,15 @@ export async function startDaemon(options: DaemonServerOptions = {}): Promise<Ru
         if (url.searchParams.get("focus") === "1" && conversationId.trim()) {
           manager.recordPaneFocus(conversationId);
         }
-        sendJson(res, 200, manager.pollEvents(workerId, sinceSeq, conversationId));
+        sendJson(res, 200, {
+          ...manager.pollEvents(workerId, sinceSeq, conversationId),
+          diagnostics: {
+            daemon_ok: true,
+            daemon_version: VERSION,
+            daemon_pid: process.pid,
+            daemon_started_at: startedAt,
+          },
+        });
         return;
       }
 
@@ -410,7 +423,7 @@ export async function startDaemon(options: DaemonServerOptions = {}): Promise<Ru
       socketPath,
       token,
       pid: process.pid,
-      startedAt: new Date().toISOString(),
+      startedAt,
       processPerSession,
     };
   } else {
@@ -426,7 +439,7 @@ export async function startDaemon(options: DaemonServerOptions = {}): Promise<Ru
       port,
       token,
       pid: process.pid,
-      startedAt: new Date().toISOString(),
+      startedAt,
       processPerSession,
     };
   }

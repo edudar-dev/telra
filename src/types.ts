@@ -201,6 +201,14 @@ export interface ConversationSummary {
   last_activity_at: string;
 }
 
+export interface DiagnosticsMeta {
+  mcp_version?: string;
+  daemon_version?: string;
+  daemon_ok?: boolean;
+  daemon_pid?: number;
+  daemon_started_at?: string;
+}
+
 export interface PollEventsResult {
   conversation_id: string | null;
   workers: WorkerSummary[];
@@ -212,6 +220,7 @@ export interface PollEventsResult {
   available_conversations?: ConversationSummary[];
   focus_seq?: number;
   focus_conversation_id?: string | null;
+  diagnostics?: DiagnosticsMeta;
 }
 
 export interface WorkerResultPayload {

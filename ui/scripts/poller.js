@@ -6,6 +6,7 @@ function render() {
   renderStream(worker);
   renderComposer(worker);
   renderContextUsage(worker);
+  renderAboutDialog();
 }
 
 function detachConversation() {
@@ -117,8 +118,32 @@ async function forwardMainMessages(messages, convId) {
   }
 }
 
+function mergeServerDiagnostics(diag) {
+  if (!diag || typeof diag !== "object") return;
+  const next = state.serverDiagnostics || {};
+  if (typeof diag.mcp_version === "string" && diag.mcp_version.trim()) {
+    next.mcpVersion = diag.mcp_version.trim();
+  }
+  if (typeof diag.daemon_version === "string" && diag.daemon_version.trim()) {
+    next.daemonVersion = diag.daemon_version.trim();
+  }
+  if (typeof diag.daemon_ok === "boolean") {
+    next.daemonOk = diag.daemon_ok;
+  }
+  if (typeof diag.daemon_pid === "number" && Number.isFinite(diag.daemon_pid)) {
+    next.daemonPid = diag.daemon_pid;
+  }
+  if (typeof diag.daemon_started_at === "string" && diag.daemon_started_at.trim()) {
+    next.daemonStartedAt = diag.daemon_started_at.trim();
+  }
+  state.serverDiagnostics = next;
+}
+
 function mergePollResult(data, expectedConvId) {
   if (!data || typeof data !== "object") return;
+  if (data.diagnostics) {
+    mergeServerDiagnostics(data.diagnostics);
+  }
   const incomingConv = extractConversationId(data);
   if (expectedConvId !== undefined && expectedConvId !== state.conversationId) {
     return;
@@ -220,6 +245,16 @@ function scheduleNextPoll() {
   state.pollTimer = setTimeout(() => void pollOnce(false), delay);
 }
 
+function extractPollErrorMessage(payload) {
+  if (!payload || typeof payload !== "object") return "";
+  if (payload.error && typeof payload.error === "object" && typeof payload.error.message === "string") {
+    return payload.error.message;
+  }
+  if (typeof payload.error === "string") return payload.error;
+  if (typeof payload.message === "string") return payload.message;
+  return "";
+}
+
 async function pollOnce(force) {
   if (state.pollInFlight) {
     if (force) state.pendingRepoll = true;
@@ -236,11 +271,23 @@ async function pollOnce(force) {
       ...(workerId ? { worker_id: workerId } : {}),
       since_seq: sinceSeq,
     });
-    if (res && res.structuredContent) {
+    if (res && res.isError) {
+      const errMsg = extractPollErrorMessage(res.structuredContent) || "Poll request failed";
+      state.pollErrorCount = (state.pollErrorCount || 0) + 1;
+      state.lastPollError = sanitizeDiagnosticText(errMsg);
+      renderAboutDialog();
+    } else if (res && res.structuredContent) {
+      state.lastPollOkAt = new Date().toISOString();
+      state.pollErrorCount = 0;
+      state.lastPollError = null;
       mergePollResult(res.structuredContent, reqConvId);
     }
-  } catch {
-    // Quiet retry on next interval.
+  } catch (err) {
+    state.pollErrorCount = (state.pollErrorCount || 0) + 1;
+    state.lastPollError = sanitizeDiagnosticText(
+      err && typeof err.message === "string" ? err.message : String(err || "Poll failed"),
+    );
+    renderAboutDialog();
   } finally {
     state.pollInFlight = false;
     if (state.pendingRepoll) {
