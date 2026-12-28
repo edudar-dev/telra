@@ -258,6 +258,18 @@ function renderStream(worker) {
       thoughtBuf += ev.text || "";
       continue;
     }
+    if (ev.type === "tool_call" || ev.type === "tool_call_update") {
+      const existing = ev.tool_call_id ? toolRows.get(ev.tool_call_id) : null;
+      if (existing) {
+        if (existing.group === workGroup) touchWorkGroup(ev);
+        existing.title = pickToolTitle(existing.title, ev);
+        if (ev.status) existing.status = ev.status;
+        if (ev.raw_input !== undefined) existing.rawInput = ev.raw_input;
+        if (ev.raw_output !== undefined) existing.rawOutput = ev.raw_output;
+        renderToolDetails(existing);
+        continue;
+      }
+    }
     flushAssistant();
     flushThought();
 
@@ -275,37 +287,27 @@ function renderStream(worker) {
       div.innerHTML = `<span class="steer-tag">${applied ? "applied" : "pending"}</span><span>${escapeHtml(ev.text || "")}</span>`;
       frag.appendChild(div);
     } else if (ev.type === "tool_call" || ev.type === "tool_call_update") {
-      const existing = ev.tool_call_id ? toolRows.get(ev.tool_call_id) : null;
-      if (existing) {
-        if (existing.group === workGroup) touchWorkGroup(ev);
-        existing.title = pickToolTitle(existing.title, ev);
-        if (ev.status) existing.status = ev.status;
-        if (ev.raw_input !== undefined) existing.rawInput = ev.raw_input;
-        if (ev.raw_output !== undefined) existing.rawOutput = ev.raw_output;
-        renderToolDetails(existing);
-      } else {
-        const group = touchWorkGroup(ev);
-        const details = document.createElement("details");
-        details.className = "tool";
-        const toolKey = `${worker.worker_id}:t:${ev.tool_call_id || ev.seq}`;
-        if (state.openTools.has(toolKey)) details.open = true;
-        details.addEventListener("toggle", () => {
-          if (details.open) state.openTools.add(toolKey);
-          else state.openTools.delete(toolKey);
-        });
-        const entry = {
-          toolCallId: ev.tool_call_id || "",
-          title: pickToolTitle("", ev),
-          status: ev.status || "",
-          rawInput: ev.raw_input,
-          rawOutput: ev.raw_output,
-          details,
-          group,
-        };
-        renderToolDetails(entry);
-        if (ev.tool_call_id) toolRows.set(ev.tool_call_id, entry);
-        group.body.appendChild(details);
-      }
+      const group = touchWorkGroup(ev);
+      const details = document.createElement("details");
+      details.className = "tool";
+      const toolKey = `${worker.worker_id}:t:${ev.tool_call_id || ev.seq}`;
+      if (state.openTools.has(toolKey)) details.open = true;
+      details.addEventListener("toggle", () => {
+        if (details.open) state.openTools.add(toolKey);
+        else state.openTools.delete(toolKey);
+      });
+      const entry = {
+        toolCallId: ev.tool_call_id || "",
+        title: pickToolTitle("", ev),
+        status: ev.status || "",
+        rawInput: ev.raw_input,
+        rawOutput: ev.raw_output,
+        details,
+        group,
+      };
+      renderToolDetails(entry);
+      if (ev.tool_call_id) toolRows.set(ev.tool_call_id, entry);
+      group.body.appendChild(details);
     } else if (ev.type === "diff") {
       touchWorkGroup(ev);
       const details = document.createElement("details");

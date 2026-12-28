@@ -851,4 +851,132 @@ describe("sidebar stream rendering, file refs, permissions & fonts", () => {
     assert.match(rows[0]?.innerHTML ?? "", /<span class="tool-status">completed<\/span>/);
     assert.match(rows[0]?.innerHTML ?? "", /npm test/);
   });
+
+  it("does not split active thought or assistant blocks when updating an existing tool row in place", async () => {
+    const harness = createSidebarHarness();
+    const initReq = harness.postedMessages.find(
+      (m): m is { id: number; method: string } =>
+        typeof m === "object" &&
+        m !== null &&
+        (m as { method?: string }).method === "ui/initialize",
+    );
+    assert.ok(initReq);
+
+    harness.sendFromHost({
+      jsonrpc: "2.0",
+      id: initReq.id,
+      result: { hostCapabilities: { serverTools: {} }, hostContext: { theme: "dark" } },
+    });
+    await new Promise((r) => setImmediate(r));
+
+    harness.sendFromHost({
+      jsonrpc: "2.0",
+      method: "ui/notifications/tool-result",
+      params: {
+        structuredContent: {
+          conversation_id: "conv-tool-no-split",
+          workers: [
+            {
+              worker_id: "w-1",
+              name: "worker-1",
+              status: "running",
+              model: "gemini-neon",
+              thought_level: "medium",
+              mode: "auto",
+              last_seq: 8,
+            },
+          ],
+          active_worker_id: "w-1",
+          events: [
+            {
+              seq: 1,
+              ts: "2026-12-27T12:00:00.000Z",
+              type: "tool_call",
+              tool_call_id: "tc-a",
+              title: "run alpha",
+              status: "in_progress",
+            },
+            {
+              seq: 2,
+              ts: "2026-12-27T12:00:00.500Z",
+              type: "tool_call",
+              tool_call_id: "tc-b",
+              title: "run beta",
+              status: "in_progress",
+            },
+            {
+              seq: 3,
+              ts: "2026-12-27T12:00:01.000Z",
+              type: "thought_chunk",
+              text: "Checking ",
+            },
+            {
+              seq: 4,
+              ts: "2026-12-27T12:00:01.200Z",
+              type: "tool_call_update",
+              tool_call_id: "tc-a",
+              title: "run alpha",
+              status: "completed",
+            },
+            {
+              seq: 5,
+              ts: "2026-12-27T12:00:01.500Z",
+              type: "thought_chunk",
+              text: "results.",
+            },
+            {
+              seq: 6,
+              ts: "2026-12-27T12:00:02.000Z",
+              type: "assistant_chunk",
+              text: "First part ",
+            },
+            {
+              seq: 7,
+              ts: "2026-12-27T12:00:02.500Z",
+              type: "tool_call_update",
+              tool_call_id: "tc-b",
+              title: "run beta",
+              status: "completed",
+            },
+            {
+              seq: 8,
+              ts: "2026-12-27T12:00:03.000Z",
+              type: "assistant_chunk",
+              text: "second part.",
+            },
+          ],
+          pending_permissions: [],
+          next_seq: 8,
+        },
+      },
+    });
+
+    const stream = harness.elementsById.get("stream") as {
+      children: Array<{
+        children: Array<{
+          className: string;
+          innerHTML: string;
+          children: Array<{
+            children: Array<{ className: string; innerHTML: string }>;
+          }>;
+        }>;
+      }>;
+    };
+    const rootChildren = stream.children[0]?.children ?? [];
+    assert.equal(rootChildren.length, 2); // 1 work-group + 1 assistant message
+    assert.equal(rootChildren[0]?.className, "work-group");
+    assert.equal(rootChildren[1]?.className, "msg-assistant md");
+    assert.match(rootChildren[1]?.innerHTML ?? "", /First part second part\./);
+
+    const groupChildren = rootChildren[0]?.children[1]?.children ?? [];
+    assert.equal(groupChildren.length, 3); // tc-a, tc-b, 1 merged thought block
+    assert.equal(groupChildren[0]?.className, "tool");
+    assert.match(groupChildren[0]?.innerHTML ?? "", /run alpha/);
+    assert.match(groupChildren[0]?.innerHTML ?? "", /<span class="tool-status">completed<\/span>/);
+    assert.equal(groupChildren[1]?.className, "tool");
+    assert.match(groupChildren[1]?.innerHTML ?? "", /run beta/);
+    assert.match(groupChildren[1]?.innerHTML ?? "", /<span class="tool-status">completed<\/span>/);
+    assert.equal(groupChildren[2]?.className, "thought");
+    assert.match(groupChildren[2]?.innerHTML ?? "", /Checking results\./);
+  });
 });
