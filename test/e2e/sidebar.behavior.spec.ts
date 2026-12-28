@@ -159,11 +159,12 @@ test.describe("Telra sidebar behavior", () => {
     harness.assertHealthy();
   });
 
-  test("exits fallback picker and binds automatically when a new daemon focus_seq arrives", async ({
+  test("refuses concurrent focus_seq hijack and auto-binds only when single conversation is active", async ({
     page,
   }) => {
     let focusSeq = 1;
     let focusConversationId: string | null = "conv-auth-01";
+    let availableConversations = MULTI_CONVERSATIONS;
     const harness = await mountSidebar(page, {
       initialPoll: (args) => {
         if (args.conversation_id === "conv-db-migration-02") {
@@ -178,7 +179,7 @@ test.describe("Telra sidebar behavior", () => {
         }
         return makePollPayload({
           conversation_id: null,
-          available_conversations: MULTI_CONVERSATIONS,
+          available_conversations: availableConversations,
           focus_seq: focusSeq,
           focus_conversation_id: focusConversationId,
         });
@@ -194,15 +195,37 @@ test.describe("Telra sidebar behavior", () => {
       "Select a conversation",
     );
 
-    // Main chat spawns a worker / calls open_workers_pane -> daemon bumps focus_seq
+    // Concurrent conversations exist -> global focus_seq bump must NOT hijack the pane (#112)
     focusSeq = 2;
+    focusConversationId = "conv-db-migration-02";
+    await page.clock.runFor(2000);
+    await expect(harness.frame.locator("#stream .empty-picker-title")).toHaveText(
+      "Select a conversation",
+    );
+    await expect(harness.frame.locator("#switcher .pill")).toHaveCount(0);
+    await expect(harness.frame.locator("#warningsBar")).toBeHidden();
+
+    // Only the focused conversation remains -> new focus_seq binds cleanly with auto-attach notice
+    availableConversations = MULTI_CONVERSATIONS.slice(1);
+    focusSeq = 3;
     focusConversationId = "conv-db-migration-02";
     await page.clock.runFor(2000);
 
     await expect(harness.frame.locator("#stream .empty-picker")).toHaveCount(0);
     await expect(harness.frame.locator("#switcher .pill")).toContainText("db-migrator");
     await expect(harness.frame.locator("#switchConvBtn")).toBeVisible();
+    await expect(harness.frame.locator("#warningsBar")).toBeVisible();
+    await expect(harness.frame.locator("#warningsBar")).toContainText(
+      "Auto-attached to conv-db-… (no host scope)",
+    );
     await expect(harness.frame.locator("#composerWrap")).toBeVisible();
+
+    // Host confirmation clears the auto-attach notice and hides Switch
+    await harness.sendNotification("ui/notifications/host-context-changed", {
+      hostContext: { conversationId: "conv-db-migration-02" },
+    });
+    await expect(harness.frame.locator("#switchConvBtn")).toBeHidden();
+    await expect(harness.frame.locator("#warningsBar")).toBeHidden();
     harness.assertHealthy();
   });
 
