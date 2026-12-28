@@ -499,7 +499,7 @@ test.describe("Tether sidebar behavior", () => {
     harness.assertHealthy();
   });
 
-  test("does not clip composer model effort or permission labels at 400px width", async ({
+  test("uses compact model and permission labels on a single row at 400px width", async ({
     page,
   }) => {
     const workers = [WORKER_AUTH, WORKER_DB, WORKER_ERR];
@@ -519,11 +519,21 @@ test.describe("Tether sidebar behavior", () => {
       },
     });
 
-    const assertNoTriggerClip = async (expectedEffort: string, expectedPerm: string) => {
+    const assertCompactSingleRow = async (
+      expectedModelName: string,
+      expectedEffort: string,
+      expectedPerm: string,
+    ) => {
       const modelBtn = harness.frame.locator("#modelPickerBtn");
       const permBtn = harness.frame.locator("#permPickerBtn");
       await expect(modelBtn.locator(".model-effort")).toHaveText(expectedEffort);
-      await expect(permBtn).toContainText(expectedPerm);
+      await expect(modelBtn).toHaveAttribute(
+        "aria-label",
+        `${expectedModelName} ${expectedEffort}`,
+      );
+      await expect(permBtn).toHaveAttribute("aria-label", `Local Permissions: ${expectedPerm}`);
+      await expect(modelBtn.locator(".model-vendor")).toBeHidden();
+      await expect(permBtn.locator(".perm-label-text")).toBeHidden();
 
       const metrics = await harness.frame.locator(".composer-actions").evaluate((actionsEl) => {
         const mb = actionsEl.querySelector("#modelPickerBtn");
@@ -541,6 +551,7 @@ test.describe("Tether sidebar behavior", () => {
         const mChevRect = mChev.getBoundingClientRect();
         const pChevRect = pChev.getBoundingClientRect();
         return {
+          sameRow: Math.abs(mbRect.top - pbRect.top) < 2,
           modelClipped: mb.scrollWidth > mb.clientWidth,
           permClipped: pb.scrollWidth > pb.clientWidth,
           effortInsideBtn: effortRect.right <= mbRect.right + 1,
@@ -551,6 +562,7 @@ test.describe("Tether sidebar behavior", () => {
         };
       });
       expect(metrics).toEqual({
+        sameRow: true,
         modelClipped: false,
         permClipped: false,
         effortInsideBtn: true,
@@ -562,22 +574,24 @@ test.describe("Tether sidebar behavior", () => {
       await harness.assertNoHorizontalOverflow();
     };
 
-    await assertNoTriggerClip("High", "Auto");
+    await assertCompactSingleRow("Gemini Helium", "High", "Auto");
 
     await harness.frame
       .locator("#switcher .pill .pill-select", { hasText: WORKER_DB.name })
       .click();
-    await assertNoTriggerClip("Low", "Request Review");
+    await assertCompactSingleRow("Gemini Carbon", "Low", "Request Review");
 
     await harness.frame
       .locator("#switcher .pill .pill-select", { hasText: WORKER_ERR.name })
       .click();
-    await assertNoTriggerClip("Extra High", "Accept Edits");
+    await assertCompactSingleRow("Gemini Hydrogen", "Extra High", "Accept Edits");
 
-    // Verify popovers still clear the wrapped config bar and stay within the 400px viewport
+    // Verify dropdown retains full "Gemini ..." model names and clears the composer row
     await harness.frame.locator("#modelPickerBtn").click();
     const modelPopover = harness.frame.locator("#modelPopover.open");
     await expect(modelPopover).toBeVisible();
+    await expect(modelPopover.getByRole("button", { name: /Gemini Hydrogen/ })).toBeVisible();
+    await expect(modelPopover.getByRole("button", { name: /Gemini Neon/ })).toBeVisible();
     const popBox = await modelPopover.boundingBox();
     const actionsBox = await harness.frame.locator(".composer-actions").boundingBox();
     expect(popBox).not.toBeNull();
@@ -587,6 +601,14 @@ test.describe("Tether sidebar behavior", () => {
       expect(popBox.x + popBox.width).toBeLessThanOrEqual(400);
       expect(popBox.y + popBox.height).toBeLessThanOrEqual(actionsBox.y + 1);
     }
+
+    // At wider width, full "Gemini " prefix and permission text reappear
+    await page.setViewportSize({ width: 520, height: 760 });
+    await expect(harness.frame.locator("#modelPickerBtn .model-vendor")).toBeVisible();
+    await expect(harness.frame.locator("#permPickerBtn .perm-label-text")).toBeVisible();
+    await expect(harness.frame.locator("#permPickerBtn .perm-label-text")).toHaveText(
+      "Accept Edits",
+    );
 
     harness.assertHealthy();
   });

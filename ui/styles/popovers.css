@@ -61,6 +61,7 @@
   gap: 5px;
   height: 26px;
   padding: 0 8px;
+  margin-left: auto;
   border-radius: 8px;
   border: 1px solid transparent;
   background: transparent;
@@ -98,6 +99,17 @@
 .perm-trigger[aria-expanded="true"] .chevron-down {
   transform: rotate(180deg);
   opacity: 0.9;
+}
+
+@container composer (max-width: 390px) {
+  .model-trigger .model-vendor,
+  .perm-trigger .perm-label-text {
+    display: none;
+  }
+  .perm-trigger {
+    padding: 0 7px;
+    gap: 4px;
+  }
 }
 
 .perm-popover {
