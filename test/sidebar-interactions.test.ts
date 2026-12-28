@@ -79,6 +79,14 @@ describe("sidebar unscoped conversation discovery & host lock-in", () => {
       }>;
     };
     assert.equal(switchBtn.style.display, "none");
+    const composerWrap = harness.getEl("composerWrap") as { style: Record<string, string> };
+    const promptInput = harness.getEl("promptInput") as { disabled: boolean };
+    const steerBtn = harness.getEl("steerBtn") as { disabled: boolean };
+    const interruptBtn = harness.getEl("interruptBtn") as { disabled: boolean };
+    assert.equal(composerWrap.style.display, "none");
+    assert.equal(promptInput.disabled, true);
+    assert.equal(steerBtn.disabled, true);
+    assert.equal(interruptBtn.disabled, true);
     const waiting = stream.children.at(-1);
     assert.equal(waiting?.className, "empty");
     assert.match(waiting?.innerHTML ?? "", /Waiting for sub-agents in this conversation/);
@@ -109,6 +117,8 @@ describe("sidebar unscoped conversation discovery & host lock-in", () => {
     await new Promise((r) => setImmediate(r));
 
     assert.equal(switchBtn.style.display, "none");
+    assert.equal(composerWrap.style.display, "");
+    assert.equal(promptInput.disabled, false);
     const scopedPoll = harness.postedMessages
       .filter(
         (
@@ -236,11 +246,14 @@ describe("sidebar unscoped conversation discovery & host lock-in", () => {
     const mentionPopover = harness.getEl("mentionPopover") as {
       classList: { contains: (name: string) => boolean };
     };
-    // Waiting state does not display the conversation picker; composer stays visible (disabled while empty/no worker)
-    assert.equal(composerWrap.style.display, "");
-    assert.equal(promptInput.disabled, false);
+    // Waiting state hides composer, disables controls, and closes mention popover
+    assert.equal(composerWrap.style.display, "none");
+    assert.equal(promptInput.disabled, true);
+    assert.equal(steerBtn.disabled, true);
+    assert.equal(interruptBtn.disabled, true);
+    assert.equal(mentionPopover.classList.contains("open"), false);
 
-    // Open picker explicitly -> shows 2 sessions, Back button, and hides composer
+    // Open picker explicitly -> shows 2 sessions, Back button, and keeps composer hidden
     browseBtn?.onclick?.();
     await new Promise((r) => setImmediate(r));
 
@@ -254,12 +267,14 @@ describe("sidebar unscoped conversation discovery & host lock-in", () => {
     assert.equal(backBtn?.textContent, "Back");
     assert.equal(picker?.children[1]?.children.length, 2);
 
-    // Clicking Back returns to waiting state and restores composer container
+    // Clicking Back returns to waiting state and keeps composer hidden
     backBtn?.onclick?.();
     await new Promise((r) => setImmediate(r));
     assert.equal(stream.children.at(-1)?.className, "empty");
-    assert.equal(composerWrap.style.display, "");
-    assert.equal(promptInput.disabled, false);
+    assert.equal(composerWrap.style.display, "none");
+    assert.equal(promptInput.disabled, true);
+    assert.equal(steerBtn.disabled, true);
+    assert.equal(interruptBtn.disabled, true);
 
     // Re-open picker and click second conversation -> manually attaches, shows switchConvBtn and composer
     stream.children.at(-1)?.children[0]?.children[0]?.onclick?.();
@@ -348,7 +363,7 @@ describe("sidebar unscoped conversation discovery & host lock-in", () => {
     assert.equal(mentionPopover.classList.contains("open"), false);
     assert.equal(getLastPoll()?.id, p3?.id);
 
-    // If available_conversations becomes empty, picker collapses back to waiting state
+    // If available_conversations becomes empty, picker collapses back to waiting state with composer still hidden
     harness.sendFromHost({
       jsonrpc: "2.0",
       method: "ui/notifications/tool-result",
@@ -367,6 +382,105 @@ describe("sidebar unscoped conversation discovery & host lock-in", () => {
     });
     await new Promise((r) => setImmediate(r));
     assert.equal(stream.children.at(-1)?.className, "empty");
+    assert.equal(composerWrap.style.display, "none");
+    assert.equal(promptInput.disabled, true);
+    assert.equal(steerBtn.disabled, true);
+    assert.equal(interruptBtn.disabled, true);
+    assert.equal(mentionPopover.classList.contains("open"), false);
+  });
+
+  it("keeps composer hidden and @main send disabled on waiting screen, and closes mention popover on host detach", () => {
+    const harness = createSidebarHarness({ autoInit: true, canMessage: true });
+    const composerWrap = harness.getEl("composerWrap") as { style: Record<string, string> };
+    const promptInput = harness.getEl("promptInput") as {
+      value: string;
+      disabled: boolean;
+      selectionStart: number;
+      dispatch: (type: string) => void;
+    };
+    const steerBtn = harness.getEl("steerBtn") as { disabled: boolean };
+    const interruptBtn = harness.getEl("interruptBtn") as { disabled: boolean };
+    const mentionPopover = harness.getEl("mentionPopover") as {
+      classList: { contains: (name: string) => boolean };
+    };
+
+    harness.sendFromHost({
+      jsonrpc: "2.0",
+      method: "ui/notifications/tool-result",
+      params: {
+        structuredContent: {
+          conversation_id: null,
+          workers: [],
+          active_worker_id: null,
+          events: [],
+          pending_permissions: [],
+          next_seq: 0,
+          main_messages: [],
+          available_conversations: [],
+        },
+      },
+    });
+
+    assert.equal(composerWrap.style.display, "none");
+    assert.equal(promptInput.disabled, true);
+    assert.equal(steerBtn.disabled, true);
+    assert.equal(interruptBtn.disabled, true);
+
+    // Even if input is programmatically populated with @main while canMessage is true, #steerBtn stays disabled
+    promptInput.value = "@main hello";
+    promptInput.selectionStart = promptInput.value.length;
+    promptInput.dispatch("input");
+    assert.equal(composerWrap.style.display, "none");
+    assert.equal(steerBtn.disabled, true);
+    assert.equal(interruptBtn.disabled, true);
+    assert.equal(mentionPopover.classList.contains("open"), false);
+
+    // Attach to a conversation, open mention popover, then host-detach back to waiting state
+    harness.sendFromHost({
+      jsonrpc: "2.0",
+      method: "ui/notifications/tool-result",
+      params: {
+        structuredContent: {
+          conversation_id: "conv-attached",
+          workers: [],
+          active_worker_id: null,
+          events: [],
+          pending_permissions: [],
+          next_seq: 0,
+          main_messages: [],
+        },
+      },
+    });
+    assert.equal(composerWrap.style.display, "");
+    assert.equal(promptInput.disabled, false);
+
+    promptInput.value = "@";
+    promptInput.selectionStart = 1;
+    promptInput.dispatch("input");
+    assert.equal(mentionPopover.classList.contains("open"), true);
+
+    harness.sendFromHost({
+      jsonrpc: "2.0",
+      method: "ui/notifications/tool-result",
+      params: {
+        structuredContent: {
+          conversation_id: null,
+          workers: [],
+          active_worker_id: null,
+          events: [],
+          pending_permissions: [],
+          next_seq: 0,
+          main_messages: [],
+          available_conversations: [],
+        },
+      },
+    });
+    assert.equal(composerWrap.style.display, "none");
+    assert.equal(promptInput.disabled, true);
+    assert.equal(steerBtn.disabled, true);
+    assert.equal(interruptBtn.disabled, true);
+    assert.equal(promptInput.value, "");
+    assert.equal(mentionPopover.classList.contains("open"), false);
   });
 
   it("uses unique SVG mask/filter IDs across model selector trigger and popover rows", async () => {

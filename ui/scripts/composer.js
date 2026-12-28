@@ -1,8 +1,8 @@
 function renderComposer(worker) {
-  const showPicker = isConversationPickerVisible(worker);
-  els.composerWrap.style.display = showPicker ? "none" : "";
-  els.promptInput.disabled = showPicker;
-  if (showPicker) {
+  const hideComposer = shouldHideComposer(worker);
+  els.composerWrap.style.display = hideComposer ? "none" : "";
+  els.promptInput.disabled = hideComposer;
+  if (hideComposer) {
     closeMention();
     els.steerBtn.disabled = true;
     els.interruptBtn.disabled = true;
