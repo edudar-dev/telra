@@ -117,8 +117,8 @@ describe("sidebar unscoped conversation discovery & host lock-in", () => {
     await new Promise((r) => setImmediate(r));
 
     assert.equal(switchBtn.style.display, "none");
-    assert.equal(composerWrap.style.display, "");
-    assert.equal(promptInput.disabled, false);
+    assert.equal(composerWrap.style.display, "none");
+    assert.equal(promptInput.disabled, true);
     const scopedPoll = harness.postedMessages
       .filter(
         (
@@ -135,6 +135,35 @@ describe("sidebar unscoped conversation discovery & host lock-in", () => {
       )
       .at(-1);
     assert.equal(scopedPoll?.params.arguments.conversation_id, "conv-sole");
+
+    // Composer appears once the scoped conversation reports an active worker
+    harness.sendFromHost({
+      jsonrpc: "2.0",
+      id: scopedPoll?.id,
+      result: {
+        structuredContent: {
+          conversation_id: "conv-sole",
+          workers: [
+            {
+              worker_id: "w-sole",
+              name: "sole-worker",
+              status: "running",
+              model: "gemini-neon",
+              thought_level: "medium",
+              mode: "auto",
+              last_seq: 1,
+            },
+          ],
+          active_worker_id: "w-sole",
+          events: [],
+          pending_permissions: [],
+          next_seq: 1,
+        },
+      },
+    });
+    await new Promise((r) => setImmediate(r));
+    assert.equal(composerWrap.style.display, "");
+    assert.equal(promptInput.disabled, false);
 
     // Clicking switchConvBtn while host-scoped must be a no-op
     const pollCountBefore = harness.postedMessages.length;
@@ -294,28 +323,40 @@ describe("sidebar unscoped conversation discovery & host lock-in", () => {
     };
     assert.equal(switchBtn.style.display, "inline-flex");
     assert.equal(topbar.style.display, "");
-    assert.equal(composerWrap.style.display, "");
-    assert.equal(promptInput.disabled, false);
+    assert.equal(composerWrap.style.display, "none");
+    assert.equal(promptInput.disabled, true);
     const p2 = getLastPoll();
     assert.equal(p2?.params.arguments.conversation_id, "conv-b");
 
-    // Resolve p2, open mention popover, then manually detach -> opens picker directly even with 1 conv, hides composer and closes popover
+    // Resolve p2 with an active worker -> composer appears, open mention popover, then manually detach -> opens picker directly even with 1 conv, hides composer and closes popover
     harness.sendFromHost({
       jsonrpc: "2.0",
       id: p2?.id,
       result: {
         structuredContent: {
           conversation_id: "conv-b",
-          workers: [],
-          active_worker_id: null,
+          workers: [
+            {
+              worker_id: "w-b",
+              name: "beta",
+              status: "running",
+              model: "gemini-neon",
+              thought_level: "medium",
+              mode: "auto",
+              last_seq: 1,
+            },
+          ],
+          active_worker_id: "w-b",
           events: [],
           pending_permissions: [],
-          next_seq: 0,
+          next_seq: 1,
           main_messages: [],
         },
       },
     });
     await new Promise((r) => setImmediate(r));
+    assert.equal(composerWrap.style.display, "");
+    assert.equal(promptInput.disabled, false);
 
     promptInput.value = "@";
     promptInput.selectionStart = 1;
@@ -393,8 +434,9 @@ describe("sidebar unscoped conversation discovery & host lock-in", () => {
     assert.equal(mentionPopover.classList.contains("open"), false);
   });
 
-  it("keeps composer hidden and @main send disabled on waiting screen, and closes mention popover on host detach", () => {
+  it("keeps composer hidden and @main send disabled on waiting screen, and closes mention popover on host detach", async () => {
     const harness = createSidebarHarness({ autoInit: true, canMessage: true });
+    await harness.flush();
     const composerWrap = harness.getEl("composerWrap") as { style: Record<string, string> };
     const promptInput = harness.getEl("promptInput") as {
       value: string;
@@ -439,7 +481,7 @@ describe("sidebar unscoped conversation discovery & host lock-in", () => {
     assert.equal(interruptBtn.disabled, true);
     assert.equal(mentionPopover.classList.contains("open"), false);
 
-    // Attach to a conversation, open mention popover, then host-detach back to waiting state
+    // Attach to a scoped conversation with no workers -> composer stays hidden and @main stays disabled
     harness.sendFromHost({
       jsonrpc: "2.0",
       method: "ui/notifications/tool-result",
@@ -451,6 +493,105 @@ describe("sidebar unscoped conversation discovery & host lock-in", () => {
           events: [],
           pending_permissions: [],
           next_seq: 0,
+          main_messages: [],
+        },
+      },
+    });
+    assert.equal(composerWrap.style.display, "none");
+    assert.equal(promptInput.disabled, true);
+    assert.equal(steerBtn.disabled, true);
+    assert.equal(interruptBtn.disabled, true);
+    assert.equal(mentionPopover.classList.contains("open"), false);
+
+    // Spawning an active worker restores composer; closing the last worker hides it and closes mention popover
+    harness.sendFromHost({
+      jsonrpc: "2.0",
+      method: "ui/notifications/tool-result",
+      params: {
+        structuredContent: {
+          conversation_id: "conv-attached",
+          workers: [
+            {
+              worker_id: "w-1",
+              name: "worker-1",
+              status: "running",
+              model: "gemini-neon",
+              thought_level: "medium",
+              mode: "auto",
+              last_seq: 1,
+            },
+          ],
+          active_worker_id: "w-1",
+          events: [],
+          pending_permissions: [],
+          next_seq: 1,
+          main_messages: [],
+        },
+      },
+    });
+    assert.equal(composerWrap.style.display, "");
+    assert.equal(promptInput.disabled, false);
+
+    promptInput.value = "@";
+    promptInput.selectionStart = 1;
+    promptInput.dispatch("input");
+    assert.equal(mentionPopover.classList.contains("open"), true);
+
+    harness.sendFromHost({
+      jsonrpc: "2.0",
+      method: "ui/notifications/tool-result",
+      params: {
+        structuredContent: {
+          conversation_id: "conv-attached",
+          workers: [
+            {
+              worker_id: "w-1",
+              name: "worker-1",
+              status: "closed",
+              model: "gemini-neon",
+              thought_level: "medium",
+              mode: "auto",
+              last_seq: 1,
+            },
+          ],
+          active_worker_id: null,
+          events: [],
+          pending_permissions: [],
+          next_seq: 1,
+          main_messages: [],
+        },
+      },
+    });
+    assert.equal(composerWrap.style.display, "none");
+    assert.equal(promptInput.disabled, true);
+    assert.equal(steerBtn.disabled, true);
+    assert.equal(interruptBtn.disabled, true);
+    assert.equal(mentionPopover.classList.contains("open"), false);
+    const emptyScopedStream = harness.getEl("stream") as { innerHTML: string };
+    assert.match(emptyScopedStream.innerHTML, /No workers in this conversation yet/);
+
+    // Spawning another worker restores composer; host-detaching back to waiting hides it and closes mention popover
+    harness.sendFromHost({
+      jsonrpc: "2.0",
+      method: "ui/notifications/tool-result",
+      params: {
+        structuredContent: {
+          conversation_id: "conv-attached",
+          workers: [
+            {
+              worker_id: "w-2",
+              name: "worker-2",
+              status: "running",
+              model: "gemini-neon",
+              thought_level: "medium",
+              mode: "auto",
+              last_seq: 1,
+            },
+          ],
+          active_worker_id: "w-2",
+          events: [],
+          pending_permissions: [],
+          next_seq: 1,
           main_messages: [],
         },
       },
