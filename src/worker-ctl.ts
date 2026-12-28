@@ -1,9 +1,10 @@
 import { daemonHttpRequest, ensureDaemonRunning, readRuntimeInfo } from "./runtime.ts";
+import type { WaitMode } from "./types.ts";
 
 function parseArgs(argv: string[]) {
   const command = argv[0] ?? "help";
   const ids: string[] = [];
-  let any = false;
+  const selectedModes: WaitMode[] = [];
   let all = false;
   let conversationId = "";
   let timeoutSec = 60;
@@ -13,7 +14,11 @@ function parseArgs(argv: string[]) {
     if (!arg) continue;
     const next = argv[i + 1];
     if (arg === "--any") {
-      any = true;
+      selectedModes.push("any");
+    } else if (arg === "--until-message") {
+      selectedModes.push("until_message");
+    } else if (arg === "--all-idle") {
+      selectedModes.push("all_idle");
     } else if (arg === "--all") {
       all = true;
     } else if (arg === "--conversation-id" && next) {
@@ -51,14 +56,23 @@ function parseArgs(argv: string[]) {
     conversationId = process.env.ANTIGRAVITY_CONVERSATION_ID?.trim() ?? "";
   }
 
-  return { command, any, all, conversationId, ids, timeoutSec };
+  const uniqueModes = Array.from(new Set(selectedModes));
+  return {
+    command,
+    mode: uniqueModes[0] ?? ("any" as WaitMode),
+    modeConflict: uniqueModes.length > 1,
+    all,
+    conversationId,
+    ids,
+    timeoutSec,
+  };
 }
 
 function usage(): void {
   process.stderr.write(
     [
       "Usage:",
-      "  worker-ctl wait --any [--ids id1,id2] [--conversation-id ID | --all] [--timeout SEC]",
+      "  worker-ctl wait [--any | --until-message | --all-idle] [--ids id1,id2] [--conversation-id ID | --all] [--timeout SEC]",
       "  worker-ctl list [--conversation-id ID | --all]",
       "  worker-ctl status",
       "  worker-ctl stop-daemon",
@@ -68,7 +82,9 @@ function usage(): void {
 }
 
 async function main(): Promise<void> {
-  const { command, all, conversationId, ids, timeoutSec } = parseArgs(process.argv.slice(2));
+  const { command, mode, modeConflict, all, conversationId, ids, timeoutSec } = parseArgs(
+    process.argv.slice(2),
+  );
 
   if (command === "help" || command === "--help" || command === "-h") {
     usage();
@@ -99,6 +115,13 @@ async function main(): Promise<void> {
     return;
   }
 
+  if (command === "wait" && modeConflict) {
+    process.stderr.write(
+      `${JSON.stringify({ error: "Cannot combine --any, --until-message, and --all-idle" })}\n`,
+    );
+    process.exit(2);
+  }
+
   const info = await ensureDaemonRunning();
 
   if (command === "status") {
@@ -119,6 +142,7 @@ async function main(): Promise<void> {
     const params = new URLSearchParams();
     if (ids.length > 0) params.set("ids", ids.join(","));
     if (!all && conversationId) params.set("conversation_id", conversationId);
+    params.set("mode", mode);
     params.set("timeout", String(timeoutSec));
     const reqTimeoutMs = Math.max(5_000, (timeoutSec + 5) * 1000);
     const res = await daemonHttpRequest(
@@ -129,6 +153,9 @@ async function main(): Promise<void> {
       reqTimeoutMs,
     );
     process.stdout.write(`${JSON.stringify(res.data)}\n`);
+    if (res.status >= 400) {
+      process.exit(1);
+    }
     const reason = (res.data as { reason?: string })?.reason;
     if (reason === "timeout") {
       process.exit(124);

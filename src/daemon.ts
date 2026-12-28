@@ -10,9 +10,11 @@ import {
   writeRuntimeInfo,
 } from "./runtime.ts";
 import {
+  VALID_WAIT_MODES,
   WorkerError,
   type RuntimeInfo,
   type SpawnWorkerInput,
+  type WaitMode,
   type WorkerConfigInput,
 } from "./types.ts";
 import { WorkerManager, type WorkerManagerOptions } from "./worker-manager.ts";
@@ -79,6 +81,15 @@ export async function startDaemon(options: DaemonServerOptions = {}): Promise<Ru
       ? envMaxSpawnDepth
       : undefined);
 
+  const envMaxHopsRaw = process.env.TETHER_MAX_AUTO_MENTION_HOPS;
+  const envMaxHops =
+    envMaxHopsRaw !== undefined && envMaxHopsRaw.trim() !== "" ? Number(envMaxHopsRaw) : undefined;
+  const maxAutoMentionHops =
+    options.maxAutoMentionHops ??
+    (typeof envMaxHops === "number" && Number.isInteger(envMaxHops) && envMaxHops >= 0
+      ? envMaxHops
+      : undefined);
+
   const manager = new WorkerManager({
     acpCommand: options.acpCommand,
     acpArgs: options.acpArgs,
@@ -87,7 +98,7 @@ export async function startDaemon(options: DaemonServerOptions = {}): Promise<Ru
     processPerSession,
     enableLoopbackMcp: options.enableLoopbackMcp ?? true,
     enableAutoMentionHandoff: options.enableAutoMentionHandoff,
-    maxAutoMentionHops: options.maxAutoMentionHops,
+    maxAutoMentionHops,
     maxSpawnDepth,
     agentsDir: options.agentsDir,
     cancelSettleTimeoutMs: options.cancelSettleTimeoutMs,
@@ -274,7 +285,17 @@ export async function startDaemon(options: DaemonServerOptions = {}): Promise<Ru
         const timeoutRaw = Number(url.searchParams.get("timeout") ?? "60");
         const timeoutSec = Number.isFinite(timeoutRaw) && timeoutRaw > 0 ? timeoutRaw : 60;
         const conversationId = url.searchParams.get("conversation_id") ?? undefined;
-        const result = await manager.waitForEvent({ ids, timeoutSec, conversationId });
+        const rawMode = (url.searchParams.get("mode") ?? "any").trim().replace(/-/g, "_");
+        if (!VALID_WAIT_MODES.includes(rawMode as WaitMode)) {
+          throw new WorkerError(
+            "INVALID_INPUT",
+            `Invalid wait mode: ${rawMode} (expected one of: ${VALID_WAIT_MODES.join(", ")})`,
+            undefined,
+            400,
+          );
+        }
+        const mode = rawMode as WaitMode;
+        const result = await manager.waitForEvent({ ids, timeoutSec, conversationId, mode });
         sendJson(res, 200, result);
         return;
       }

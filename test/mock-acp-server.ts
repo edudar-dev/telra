@@ -391,6 +391,34 @@ rl.on("line", async (line) => {
       return;
     }
 
+    // Finite bounce helper for multi-hop peer loop tests:
+    // [Message from <name> (...)]\n... BOUNCE:<remaining>:<mode>
+    // mode = "main" posts to main when remaining reaches 0; mode = "idle" stops quietly.
+    const bounceMatch = text.match(/BOUNCE:(\d+):(main|idle)/);
+    if (text.startsWith("[Message from ") && bounceMatch) {
+      const remaining = Number(bounceMatch[1] ?? "0");
+      const finalAction = bounceMatch[2] ?? "idle";
+      const senderMatch = text.match(/^\[Message from ([^\s(]+)/);
+      const senderName = senderMatch?.[1] ?? "";
+      const p: ActivePrompt = { id, text };
+      session.activePrompts.push(p);
+      p.timer = setTimeout(async () => {
+        if (p.cancelled) return;
+        const idx = session.activePrompts.indexOf(p);
+        if (idx >= 0) session.activePrompts.splice(idx, 1);
+        if (remaining > 0 && senderName) {
+          emitChunk(sessionId, `@${senderName} BOUNCE:${remaining - 1}:${finalAction}`);
+        } else if (finalAction === "main") {
+          await callLoopbackPostMessage(session, "main", "loop-complete").catch(() => {});
+          emitChunk(sessionId, "loop-complete");
+        } else {
+          emitChunk(sessionId, "loop-settled");
+        }
+        send({ jsonrpc: "2.0", id: p.id, result: { stopReason: "end_turn" } });
+      }, 25);
+      return;
+    }
+
     // Bounce test helper for bidirectional peer handoffs
     if (text.startsWith("[Message from ") && text.includes("PING_PONG")) {
       const senderMatch = text.match(/^\[Message from ([^\s(]+)/);
