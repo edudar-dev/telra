@@ -366,15 +366,26 @@ function renderWarningsBar(worker) {
     els.warningsBar.textContent = state.pollError
       ? `Polling disconnected — status may be stale (${state.pollError}). Reload the panel to reconnect.`
       : "Polling disconnected — status may be stale. Reload the panel to reconnect.";
-  } else if (worker?.warnings && worker.warnings.length > 0) {
-    els.warningsBar.style.display = "block";
-    els.warningsBar.classList.remove("error");
-    els.warningsBar.setAttribute("role", "status");
-    els.warningsBar.textContent = worker.warnings.slice(-2).join(" · ");
   } else {
-    els.warningsBar.style.display = "none";
-    els.warningsBar.classList.remove("error");
-    els.warningsBar.removeAttribute("role");
+    const parts = [];
+    if (worker?.warnings && worker.warnings.length > 0) {
+      parts.push(...worker.warnings.slice(-2));
+    }
+    if (state.conversationId && state.scopeSource === "auto") {
+      parts.push(
+        `Auto-attached to ${formatShortConvId(state.conversationId)} (no host scope). Use Switch to choose another conversation.`,
+      );
+    }
+    if (parts.length > 0) {
+      els.warningsBar.style.display = "block";
+      els.warningsBar.classList.remove("error");
+      els.warningsBar.setAttribute("role", "status");
+      els.warningsBar.textContent = parts.join(" · ");
+    } else {
+      els.warningsBar.style.display = "none";
+      els.warningsBar.classList.remove("error");
+      els.warningsBar.removeAttribute("role");
+    }
   }
 }
 

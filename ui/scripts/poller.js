@@ -146,14 +146,23 @@ function mergePollResult(data, expectedConvId) {
     } else if (data.focus_seq > state.lastFocusSeq) {
       state.lastFocusSeq = data.focus_seq;
       if (!state.conversationId && !incomingConv && focusConv) {
-        setConversationScope(focusConv, "auto");
-        if (expectedConvId !== undefined) {
-          state.pendingRepoll = true;
-        } else if (connected) {
-          void pollOnce(true);
+        // Only auto-attach on daemon-global focus_seq when no other conversation is active;
+        // otherwise concurrent chats can hijack an unscoped pane (#112).
+        const hasOnlyFocusedConversation =
+          Array.isArray(data.available_conversations) &&
+          !data.available_conversations.some(
+            (c) => c && typeof c.conversation_id === "string" && c.conversation_id !== focusConv,
+          );
+        if (hasOnlyFocusedConversation) {
+          setConversationScope(focusConv, "auto");
+          if (expectedConvId !== undefined) {
+            state.pendingRepoll = true;
+          } else if (connected) {
+            void pollOnce(true);
+          }
+          render();
+          return;
         }
-        render();
-        return;
       }
     }
   }
