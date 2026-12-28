@@ -1,12 +1,12 @@
 {
-  "tether-conversation-scope": {
+  "telra-conversation-scope": {
     "PreToolUse": [
       {
-        "matcher": "call_mcp_tool|.*tether_workers.*",
+        "matcher": "call_mcp_tool|.*telra_workers.*",
         "hooks": [
           {
             "type": "command",
-            "command": "./bin/tether-hook",
+            "command": "./bin/telra-hook",
             "timeout": 5
           }
         ]

@@ -13,13 +13,13 @@ import {
 import { MOCK_ACP, runCtl, runMcpSession } from "./helpers/worker-test-utils.ts";
 
 describe("PreToolUse conversation_id hook", () => {
-  it("injects conversation_id for tether_workers calls and ignores other servers", () => {
+  it("injects conversation_id for telra_workers calls and ignores other servers", () => {
     const injected = buildHookOutput({
       conversationId: "conv-123",
       toolCall: {
         name: "call_mcp_tool",
         args: {
-          ServerName: "tether_workers",
+          ServerName: "telra_workers",
           ToolName: "spawn_worker",
           Arguments: { name: "auditor", prompt: "audit repo" },
         },
@@ -42,7 +42,7 @@ describe("PreToolUse conversation_id hook", () => {
       toolCall: {
         name: "call_mcp_tool",
         args: {
-          ServerName: "tether_workers",
+          ServerName: "telra_workers",
           ToolName: "list_workers",
           Arguments: { conversation_id: "conv-123" },
         },
@@ -70,7 +70,7 @@ describe("PreToolUse conversation_id hook", () => {
       toolCall: {
         name: "call_mcp_tool",
         args: {
-          ServerName: "tether_workers",
+          ServerName: "telra_workers",
           ToolName: "close_worker",
           Arguments: { worker_id: "w-123" },
         },
@@ -90,7 +90,7 @@ describe("PreToolUse conversation_id hook", () => {
     const direct = buildHookOutput({
       conversationId: "conv-456",
       toolCall: {
-        name: "mcp_tether_workers_open_workers_pane",
+        name: "mcp_telra_workers_open_workers_pane",
         args: {},
       },
     });
@@ -103,7 +103,7 @@ describe("PreToolUse conversation_id hook", () => {
   });
 });
 
-describe("daemon + worker-ctl wait", () => {
+describe("daemon + telra-ctl wait", () => {
   it("exits on worker idle and on post_message('main', ...)", async () => {
     const runtimeDir = fs.mkdtempSync("/tmp/agy-w-");
     const daemon = await startDaemon({
@@ -126,7 +126,7 @@ describe("daemon + worker-ctl wait", () => {
         "--timeout",
         "5",
       ]);
-      assert.equal(waitIdleOut.code, 0, `worker-ctl failed: ${waitIdleOut.stderr}`);
+      assert.equal(waitIdleOut.code, 0, `telra-ctl failed: ${waitIdleOut.stderr}`);
       const waitIdleJson = JSON.parse(waitIdleOut.stdout);
       assert.equal(waitIdleJson.reason, "worker_idle");
       assert.equal(waitIdleJson.worker.worker_id, w1.worker_id);
@@ -141,13 +141,13 @@ describe("daemon + worker-ctl wait", () => {
         "--timeout",
         "5",
       ]);
-      assert.equal(waitMsgOut.code, 0, `worker-ctl failed: ${waitMsgOut.stderr}`);
+      assert.equal(waitMsgOut.code, 0, `telra-ctl failed: ${waitMsgOut.stderr}`);
       const waitMsgJson = JSON.parse(waitMsgOut.stdout);
       assert.equal(waitMsgJson.reason, "main_message");
       assert.equal(waitMsgJson.message.sender, w2.worker_id);
       assert.equal(waitMsgJson.message.body, "hello from worker");
 
-      // 3) Conversation-scoped worker-ctl list only sees workers from that conversation
+      // 3) Conversation-scoped telra-ctl list only sees workers from that conversation
       const wConvA = await daemon.manager.spawnWorker({
         conversation_id: "conv-ctl-a",
         name: "ctl-a",
@@ -161,7 +161,7 @@ describe("daemon + worker-ctl wait", () => {
       const listA = await runCtl(runtimeDir, ["list"], {
         ANTIGRAVITY_CONVERSATION_ID: "conv-ctl-a",
       });
-      assert.equal(listA.code, 0, `worker-ctl list failed: ${listA.stderr}`);
+      assert.equal(listA.code, 0, `telra-ctl list failed: ${listA.stderr}`);
       const listAJson = JSON.parse(listA.stdout);
       assert.deepEqual(
         listAJson.workers.map((w: { worker_id: string }) => w.worker_id),
@@ -171,7 +171,7 @@ describe("daemon + worker-ctl wait", () => {
       const waitB = await runCtl(runtimeDir, ["wait", "--any", "--timeout", "5"], {
         ANTIGRAVITY_CONVERSATION_ID: "conv-ctl-b",
       });
-      assert.equal(waitB.code, 0, `worker-ctl wait conv-b failed: ${waitB.stderr}`);
+      assert.equal(waitB.code, 0, `telra-ctl wait conv-b failed: ${waitB.stderr}`);
       const waitBJson = JSON.parse(waitB.stdout);
       assert.equal(waitBJson.worker.worker_id, wConvB.worker_id);
 
@@ -234,7 +234,7 @@ describe("daemon + worker-ctl wait", () => {
             },
           },
         ],
-        { TETHER_RUNTIME_DIR: runtimeDir },
+        { TELRA_RUNTIME_DIR: runtimeDir },
       );
 
       const metaListRes = mcpResponses.find((r) => r.id === 2)?.result as
@@ -299,7 +299,7 @@ describe("daemon + worker-ctl wait", () => {
             },
           },
         ],
-        { TETHER_RUNTIME_DIR: runtimeDir },
+        { TELRA_RUNTIME_DIR: runtimeDir },
       );
       const mcpAckRes = mcpAckResponses.find((r) => r.id === 2)?.result as
         | { structuredContent?: { acked_ids: string[]; remaining: number } }
@@ -310,7 +310,7 @@ describe("daemon + worker-ctl wait", () => {
       });
       assert.equal(daemon.manager.pollEvents(undefined, 0, "conv-ctl-a").main_messages.length, 0);
 
-      // 7) worker-ctl close enforces scoping, --conversation-id, --all, and arg validation
+      // 7) telra-ctl close enforces scoping, --conversation-id, --all, and arg validation
       const noDaemonDir = fs.mkdtempSync("/tmp/agy-no-daemon-");
       try {
         const missingNoDaemon = await runCtl(noDaemonDir, ["close"]);
@@ -353,7 +353,7 @@ describe("daemon + worker-ctl wait", () => {
       assert.equal(
         explicitConvClose.code,
         0,
-        `worker-ctl close failed: ${explicitConvClose.stderr}`,
+        `telra-ctl close failed: ${explicitConvClose.stderr}`,
       );
       assert.deepEqual(JSON.parse(explicitConvClose.stdout), {
         worker_id: wConvA.worker_id,
@@ -363,7 +363,7 @@ describe("daemon + worker-ctl wait", () => {
       const envScopedClose = await runCtl(runtimeDir, ["close", wConvB.worker_id], {
         ANTIGRAVITY_CONVERSATION_ID: "conv-ctl-b",
       });
-      assert.equal(envScopedClose.code, 0, `worker-ctl close env failed: ${envScopedClose.stderr}`);
+      assert.equal(envScopedClose.code, 0, `telra-ctl close env failed: ${envScopedClose.stderr}`);
       assert.deepEqual(JSON.parse(envScopedClose.stdout), {
         worker_id: wConvB.worker_id,
         status: "closed",
@@ -377,7 +377,7 @@ describe("daemon + worker-ctl wait", () => {
       const allFlagClose = await runCtl(runtimeDir, ["close", wConvC.worker_id, "--all"], {
         ANTIGRAVITY_CONVERSATION_ID: "conv-ctl-other",
       });
-      assert.equal(allFlagClose.code, 0, `worker-ctl close --all failed: ${allFlagClose.stderr}`);
+      assert.equal(allFlagClose.code, 0, `telra-ctl close --all failed: ${allFlagClose.stderr}`);
       assert.deepEqual(JSON.parse(allFlagClose.stdout), {
         worker_id: wConvC.worker_id,
         status: "closed",
@@ -418,7 +418,7 @@ describe("daemon + worker-ctl wait", () => {
             },
           },
         ],
-        { TETHER_RUNTIME_DIR: runtimeDir },
+        { TELRA_RUNTIME_DIR: runtimeDir },
       );
       const mcpCloseRes = mcpCloseResponses.find((r) => r.id === 2)?.result as
         | { structuredContent?: { worker_id?: string; status?: string } }
@@ -435,7 +435,7 @@ describe("daemon + worker-ctl wait", () => {
       const listEmptyConv = await runCtl(runtimeDir, ["list", "--conversation-id", ""], {
         ANTIGRAVITY_CONVERSATION_ID: "conv-ctl-a",
       });
-      assert.equal(listEmptyConv.code, 0, `worker-ctl list empty failed: ${listEmptyConv.stderr}`);
+      assert.equal(listEmptyConv.code, 0, `telra-ctl list empty failed: ${listEmptyConv.stderr}`);
       const listEmptyJson = JSON.parse(listEmptyConv.stdout) as {
         workers: Array<{ worker_id: string }>;
       };
@@ -451,7 +451,7 @@ describe("daemon + worker-ctl wait", () => {
       assert.equal(
         explicitEmptyConvClose.code,
         0,
-        `worker-ctl close explicit empty conv failed: ${explicitEmptyConvClose.stderr}`,
+        `telra-ctl close explicit empty conv failed: ${explicitEmptyConvClose.stderr}`,
       );
       assert.deepEqual(JSON.parse(explicitEmptyConvClose.stdout), {
         worker_id: wUnscoped.worker_id,
@@ -474,7 +474,7 @@ describe("MCP server metadata & visibility split", () => {
         jsonrpc: "2.0",
         id: 3,
         method: "resources/read",
-        params: { uri: "ui://tether/sidebar.html" },
+        params: { uri: "ui://telra/sidebar.html" },
       },
     ]);
 
@@ -530,11 +530,11 @@ describe("MCP server metadata & visibility split", () => {
 
     for (const paneTool of ["spawn_worker", "open_workers_pane"]) {
       const meta = byName.get(paneTool)?._meta;
-      assert.equal(meta?.ui?.resourceUri, "ui://tether/sidebar.html");
+      assert.equal(meta?.ui?.resourceUri, "ui://telra/sidebar.html");
       const entrypoints = meta?.["com.google.antigravity/ui"]?.entrypoints ?? [];
       assert.equal(entrypoints.length, 1);
       assert.equal(entrypoints[0]?.type, "aux_pane");
-      assert.equal(entrypoints[0]?.title, "Tether");
+      assert.equal(entrypoints[0]?.title, "Telra");
       assert.equal(entrypoints[0]?.tabKey, "resourceUri");
     }
 
@@ -546,7 +546,7 @@ describe("MCP server metadata & visibility split", () => {
           }>;
         }
       | undefined;
-    const listedSidebar = listResult?.resources?.find((r) => r.uri === "ui://tether/sidebar.html");
+    const listedSidebar = listResult?.resources?.find((r) => r.uri === "ui://telra/sidebar.html");
     assert.deepEqual(listedSidebar?._meta?.ui?.csp?.resourceDomains, [
       "https://fonts.googleapis.com",
       "https://fonts.gstatic.com",
@@ -571,7 +571,7 @@ describe("MCP server metadata & visibility split", () => {
   });
 
   it("refuses to overwrite runtime.json when an existing daemon PID is alive but unreachable", async () => {
-    const runtimeDir = fs.mkdtempSync("/tmp/tether-live-guard-");
+    const runtimeDir = fs.mkdtempSync("/tmp/telra-live-guard-");
     try {
       const sentinel = {
         transport: "unix" as const,
@@ -591,7 +591,7 @@ describe("MCP server metadata & visibility split", () => {
       const after = readRuntimeInfo(runtimeDir);
       assert.deepEqual(after, sentinel);
 
-      // worker-ctl stop-daemon must exit non-zero with error JSON when daemon socket is unreachable
+      // telra-ctl stop-daemon must exit non-zero with error JSON when daemon socket is unreachable
       const stopRes = await runCtl(runtimeDir, ["stop-daemon"]);
       assert.notEqual(stopRes.code, 0);
       const stopErr = JSON.parse(stopRes.stderr);

@@ -277,7 +277,7 @@ export class AcpClient {
       protocolVersion: 1,
       clientCapabilities: {},
       clientInfo: {
-        name: "tether",
+        name: "telra",
         version: "0.1.0",
       },
     });

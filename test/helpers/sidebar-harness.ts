@@ -145,7 +145,7 @@ export function createSidebarHarness(opts: SidebarHarnessOptions = {}) {
     getElementById: (id: string) => {
       const fromHead = headChildren.find((c) => c.id === id);
       if (fromHead) return fromHead;
-      if (id === "host-fonts" || id === "tether-web-fonts") return null;
+      if (id === "host-fonts" || id === "telra-web-fonts") return null;
       if (!elementsById.has(id)) elementsById.set(id, makeEl());
       return elementsById.get(id);
     },

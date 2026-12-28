@@ -281,7 +281,7 @@ export function applyHostContext(ctx) {
 }
 
 export function ensureWebFonts(hostVars, hasHostFontCss) {
-  const existing = document.getElementById("tether-web-fonts");
+  const existing = document.getElementById("telra-web-fonts");
   if (hasHostFontCss) {
     if (existing) existing.remove();
     return;
@@ -318,7 +318,7 @@ export function ensureWebFonts(hostVars, hasHostFontCss) {
   const href = url.toString();
   if (existing && existing.getAttribute("href") === href) return;
   const link = existing || document.createElement("link");
-  link.id = "tether-web-fonts";
+  link.id = "telra-web-fonts";
   link.rel = "stylesheet";
   link.setAttribute("href", href);
   if (!existing) document.head.appendChild(link);

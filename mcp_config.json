@@ -2,10 +2,10 @@
   "mcpServers": {
     "workers": {
       "command": "bash",
-      "args": ["${PLUGIN_ROOT}/bin/tether-mcp"],
+      "args": ["${PLUGIN_ROOT}/bin/telra-mcp"],
       "env": {
-        "TETHER_DATA_DIR": "${PLUGIN_DATA}",
-        "TETHER_SIDEBAR_HTML": "${PLUGIN_ROOT}/ui"
+        "TELRA_RUNTIME_DIR": "${PLUGIN_DATA}",
+        "TELRA_SIDEBAR_HTML": "${PLUGIN_ROOT}/ui"
       }
     }
   }

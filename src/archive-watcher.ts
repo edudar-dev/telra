@@ -89,7 +89,7 @@ export class ConversationArchiveWatcher {
     this.onConversationArchived = options.onConversationArchived;
     this.intervalMs = resolveArchivePollIntervalMs(
       options.intervalMs,
-      process.env.TETHER_ARCHIVE_POLL_MS,
+      process.env.TELRA_ARCHIVE_POLL_MS,
     );
     this.requestTimeoutMs = options.requestTimeoutMs ?? DEFAULT_ARCHIVE_REQUEST_TIMEOUT_MS;
     this.getLsAddress =

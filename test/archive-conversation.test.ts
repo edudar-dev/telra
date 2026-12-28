@@ -585,7 +585,7 @@ describe("WorkerManager.closeConversation", () => {
 
 describe("daemon archive watcher and /conversations/close route", () => {
   it("validates /conversations/close and closes archived conversations via archiveWatcher", async () => {
-    const runtimeDir = fs.mkdtempSync(path.join(os.tmpdir(), "tether-archive-"));
+    const runtimeDir = fs.mkdtempSync(path.join(os.tmpdir(), "telra-archive-"));
     const archivedSet = new Set<string>();
     const daemon = await startDaemon({
       runtimeDir,

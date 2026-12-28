@@ -7,7 +7,7 @@ import { resolvePeerRecipient } from "../src/worker-mentions.ts";
 import type { WorkerRecord } from "../src/worker-record.ts";
 import { createManager, delay, MOCK_ACP, waitForStatus } from "./helpers/worker-test-utils.ts";
 
-describe("tether_bus name resolution and @mention auto-handoff", () => {
+describe("telra_bus name resolution and @mention auto-handoff", () => {
   it("extracts mention tokens while ignoring code blocks, inline code, emails, and scoped packages", () => {
     const text = [
       "Hey @reviewer please check (@tester) and >@main.",
@@ -269,7 +269,7 @@ describe("tether_bus name resolution and @mention auto-handoff", () => {
   });
 
   it("forwards enableAutoMentionHandoff and maxAutoMentionHops through startDaemon", async () => {
-    const runtimeDir = fs.mkdtempSync("/tmp/tether-daemon-opts-");
+    const runtimeDir = fs.mkdtempSync("/tmp/telra-daemon-opts-");
     const daemon = await startDaemon({
       runtimeDir,
       transport: "unix",

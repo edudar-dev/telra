@@ -1,7 +1,7 @@
 import { fileURLToPath } from "node:url";
 
-const TETHER_SERVER_NAME = "tether_workers";
-const TETHER_TOOLS = new Set([
+const TELRA_SERVER_NAME = "telra_workers";
+const TELRA_TOOLS = new Set([
   "spawn_worker",
   "follow_up_worker",
   "list_workers",
@@ -34,7 +34,7 @@ export function buildHookOutput(payload: HookPayload): Record<string, unknown> {
   if (toolName === "call_mcp_tool") {
     const serverName = typeof args.ServerName === "string" ? args.ServerName : "";
     const targetTool = typeof args.ToolName === "string" ? args.ToolName : "";
-    if (serverName !== TETHER_SERVER_NAME || !TETHER_TOOLS.has(targetTool)) {
+    if (serverName !== TELRA_SERVER_NAME || !TELRA_TOOLS.has(targetTool)) {
       return {};
     }
     const innerArgs =
@@ -58,7 +58,7 @@ export function buildHookOutput(payload: HookPayload): Record<string, unknown> {
     };
   }
 
-  if (toolName.includes(TETHER_SERVER_NAME)) {
+  if (toolName.includes(TELRA_SERVER_NAME)) {
     if (
       typeof args.conversation_id === "string" &&
       args.conversation_id.trim() === conversationId

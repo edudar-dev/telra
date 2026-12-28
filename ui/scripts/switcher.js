@@ -7,7 +7,7 @@ function renderSwitcher() {
     const span = document.createElement("span");
     span.style.color = "var(--text-tertiary)";
     span.style.fontSize = "12px";
-    span.textContent = "Tether";
+    span.textContent = "Telra";
     els.switcher.appendChild(span);
     return;
   }

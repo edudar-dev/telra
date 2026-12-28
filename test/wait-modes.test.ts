@@ -12,9 +12,9 @@ import {
   waitForStatus,
 } from "./helpers/worker-test-utils.ts";
 
-describe("worker-ctl wait modes (--until-message and --all-idle) and 10-hop default", () => {
+describe("telra-ctl wait modes (--until-message and --all-idle) and 10-hop default", () => {
   it("--until-message ignores intermediate peer idle transitions, wakes on main_message or worker_error, and exits 124 on timeout", async () => {
-    const runtimeDir = fs.mkdtempSync(path.join(os.tmpdir(), "tether-wait-msg-"));
+    const runtimeDir = fs.mkdtempSync(path.join(os.tmpdir(), "telra-wait-msg-"));
     const daemon = await startDaemon({
       runtimeDir,
       transport: "unix",
@@ -119,7 +119,7 @@ describe("worker-ctl wait modes (--until-message and --all-idle) and 10-hop defa
   });
 
   it("--all-idle waits through multi-hop peer exchanges, queued peer messages, and pending permissions", async () => {
-    const runtimeDir = fs.mkdtempSync(path.join(os.tmpdir(), "tether-wait-all-idle-"));
+    const runtimeDir = fs.mkdtempSync(path.join(os.tmpdir(), "telra-wait-all-idle-"));
     const daemon = await startDaemon({
       runtimeDir,
       transport: "unix",
@@ -209,7 +209,7 @@ describe("worker-ctl wait modes (--until-message and --all-idle) and 10-hop defa
       ]);
       assert.equal(blockedTimeout.code, 124);
 
-      // Start --all-idle and wait for worker-ctl to connect while workerB is still blocked on needs_permission
+      // Start --all-idle and wait for telra-ctl to connect while workerB is still blocked on needs_permission
       const drainedPromise = runCtl(runtimeDir, [
         "wait",
         "--all-idle",

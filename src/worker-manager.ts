@@ -102,7 +102,7 @@ export class WorkerManager extends EventEmitter {
       onSessionUpdate: (params) => this.handleSessionUpdate(params),
       onPermissionRequest: (id, params) => this.handlePermissionRequest(id, params),
       onStderr: (line) => {
-        if (process.env.TETHER_DEBUG === "1") {
+        if (process.env.TELRA_DEBUG === "1") {
           process.stderr.write(`[acp] ${line}\n`);
         }
       },
@@ -619,7 +619,7 @@ export class WorkerManager extends EventEmitter {
       const token = this.loopbackMcp.registerWorker(workerId);
       mcpServers.push({
         type: "http",
-        name: "tether_bus",
+        name: "telra_bus",
         url: this.loopbackMcp.url,
         headers: [{ name: "Authorization", value: `Bearer ${token}` }],
       });

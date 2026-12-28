@@ -38,7 +38,7 @@ async function handleRequest(msg: {
           resources: {},
         },
         serverInfo: {
-          name: "tether",
+          name: "telra",
           version: "0.1.0",
         },
       },
@@ -68,7 +68,7 @@ async function handleRequest(msg: {
         resources: [
           {
             uri: UI_RESOURCE_URI,
-            name: "Tether",
+            name: "Telra",
             description:
               "Single persistent aux_pane view for monitoring and steering agy acp workers.",
             mimeType: UI_MIME_TYPE,

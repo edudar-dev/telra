@@ -221,10 +221,7 @@ describe("Sidebar tab close button", () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
 
     assert.equal(switcher.children.length, 1);
-    assert.equal(
-      (switcher.children[0] as unknown as { textContent: string }).textContent,
-      "Tether",
-    );
+    assert.equal((switcher.children[0] as unknown as { textContent: string }).textContent, "Telra");
   });
 
   it("closes a non-active worker tab without switching active selection", async () => {

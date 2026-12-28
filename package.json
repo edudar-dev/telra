@@ -1,13 +1,13 @@
 {
-  "name": "tether",
+  "name": "telra",
   "version": "0.1.0",
   "private": true,
   "type": "module",
   "description": "Antigravity Desktop App MCP App plugin for decoupled agy acp worker orchestration and mid-turn steering.",
   "bin": {
-    "tether-mcp": "./bin/tether-mcp",
-    "tether-daemon": "./bin/tether-daemon",
-    "worker-ctl": "./bin/worker-ctl"
+    "telra-mcp": "./bin/telra-mcp",
+    "telra-daemon": "./bin/telra-daemon",
+    "telra-ctl": "./bin/telra-ctl"
   },
   "scripts": {
     "test": "node --test test/*.test.ts",

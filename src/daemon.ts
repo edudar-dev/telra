@@ -73,8 +73,8 @@ export async function startDaemon(options: DaemonServerOptions = {}): Promise<Ru
 
   const token = crypto.randomBytes(24).toString("hex");
   const processPerSession =
-    options.processPerSession ?? process.env.TETHER_PROCESS_PER_SESSION === "1";
-  const envMaxSpawnDepthRaw = process.env.TETHER_MAX_SPAWN_DEPTH;
+    options.processPerSession ?? process.env.TELRA_PROCESS_PER_SESSION === "1";
+  const envMaxSpawnDepthRaw = process.env.TELRA_MAX_SPAWN_DEPTH;
   const envMaxSpawnDepth =
     envMaxSpawnDepthRaw !== undefined && envMaxSpawnDepthRaw.trim() !== ""
       ? Number(envMaxSpawnDepthRaw)
@@ -87,7 +87,7 @@ export async function startDaemon(options: DaemonServerOptions = {}): Promise<Ru
       ? envMaxSpawnDepth
       : undefined);
 
-  const envMaxHopsRaw = process.env.TETHER_MAX_AUTO_MENTION_HOPS;
+  const envMaxHopsRaw = process.env.TELRA_MAX_AUTO_MENTION_HOPS;
   const envMaxHops =
     envMaxHopsRaw !== undefined && envMaxHopsRaw.trim() !== "" ? Number(envMaxHopsRaw) : undefined;
   const maxAutoMentionHops =
@@ -378,7 +378,7 @@ export async function startDaemon(options: DaemonServerOptions = {}): Promise<Ru
   });
 
   const preferredTransport =
-    options.transport ?? (process.env.TETHER_TRANSPORT === "tcp" ? "tcp" : "unix");
+    options.transport ?? (process.env.TELRA_TRANSPORT === "tcp" ? "tcp" : "unix");
 
   const socketPath = getSocketPath(runtimeDir);
   const useUnix =

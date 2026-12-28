@@ -64,7 +64,7 @@ let nextPermNum = 1;
 let nextInteractiveToolNum = 1;
 
 function loadScenarios(): Record<string, DemoScenario> {
-  const filePath = process.env.TETHER_DEMO_SCENARIOS_FILE?.trim();
+  const filePath = process.env.TELRA_DEMO_SCENARIOS_FILE?.trim();
   if (!filePath) return {};
   try {
     const raw = fs.readFileSync(filePath, "utf8");
@@ -140,7 +140,7 @@ async function callLoopbackPostMessage(
   recipient: string,
   body: string,
 ): Promise<void> {
-  const bus = session.mcpServers.find((s) => s.name === "tether_bus");
+  const bus = session.mcpServers.find((s) => s.name === "telra_bus");
   if (!bus?.url) return;
   const headers: Record<string, string> = { "Content-Type": "application/json" };
   for (const h of bus.headers ?? []) {
@@ -402,7 +402,7 @@ rl.on("line", (line) => {
       result: {
         protocolVersion: 1,
         agentCapabilities: { loadSession: true },
-        agentInfo: { name: "tether-demo-acp", version: "0.1.0" },
+        agentInfo: { name: "telra-demo-acp", version: "0.1.0" },
       },
     });
     return;

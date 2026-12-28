@@ -62,39 +62,39 @@ describe("sidebar HTML assembly", () => {
     assert.match(stripped, /async function run\(\)/);
   });
 
-  it("supports TETHER_SIDEBAR_HTML pointing to a custom file, modular directory, or legacy sidebar.html", () => {
-    const prev = process.env.TETHER_SIDEBAR_HTML;
-    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "tether-sidebar-test-"));
+  it("supports TELRA_SIDEBAR_HTML pointing to a custom file, modular directory, or legacy sidebar.html", () => {
+    const prev = process.env.TELRA_SIDEBAR_HTML;
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "telra-sidebar-test-"));
     try {
       // 1) Custom single HTML file override
       const customFile = path.join(tmpDir, "custom.html");
       fs.writeFileSync(customFile, "<!doctype html><html><body>custom-override</body></html>");
-      process.env.TETHER_SIDEBAR_HTML = customFile;
+      process.env.TELRA_SIDEBAR_HTML = customFile;
       assert.equal(readSidebarHtml(), "<!doctype html><html><body>custom-override</body></html>");
 
       // 2) Directory pointing to modular ui/ root
-      process.env.TETHER_SIDEBAR_HTML = DEFAULT_UI_DIR;
+      process.env.TELRA_SIDEBAR_HTML = DEFAULT_UI_DIR;
       assert.equal(readSidebarHtml(), assembleSidebarHtml(DEFAULT_UI_DIR));
 
       // 3) Legacy directory containing sidebar.html (no template.html)
       const legacyDir = path.join(tmpDir, "legacy-ui");
       fs.mkdirSync(legacyDir);
       fs.writeFileSync(path.join(legacyDir, "sidebar.html"), "<html>legacy-sidebar</html>");
-      process.env.TETHER_SIDEBAR_HTML = legacyDir;
+      process.env.TELRA_SIDEBAR_HTML = legacyDir;
       assert.equal(readSidebarHtml(), "<html>legacy-sidebar</html>");
 
       // 4) Legacy `<uiDir>/sidebar.html` path falls back to modular assembly
-      process.env.TETHER_SIDEBAR_HTML = path.join(DEFAULT_UI_DIR, "sidebar.html");
+      process.env.TELRA_SIDEBAR_HTML = path.join(DEFAULT_UI_DIR, "sidebar.html");
       assert.equal(readSidebarHtml(), assembleSidebarHtml(DEFAULT_UI_DIR));
 
       // 5) Unset env falls back to default modular assembly
-      delete process.env.TETHER_SIDEBAR_HTML;
+      delete process.env.TELRA_SIDEBAR_HTML;
       assert.equal(readSidebarHtml(), assembleSidebarHtml());
     } finally {
       if (prev === undefined) {
-        delete process.env.TETHER_SIDEBAR_HTML;
+        delete process.env.TELRA_SIDEBAR_HTML;
       } else {
-        process.env.TETHER_SIDEBAR_HTML = prev;
+        process.env.TELRA_SIDEBAR_HTML = prev;
       }
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
@@ -181,9 +181,9 @@ describe("ui/scripts/markdown.js", () => {
       renderMarkdown: (src: string, cwd?: string) => string;
     }>("markdown");
 
-    assert.deepEqual(md.parseFileRef("src/mcp-server.ts:42", "/workspace/tether"), {
-      fullPath: "/workspace/tether/src/mcp-server.ts:42",
-      href: "file:///workspace/tether/src/mcp-server.ts#L42",
+    assert.deepEqual(md.parseFileRef("src/mcp-server.ts:42", "/workspace/telra"), {
+      fullPath: "/workspace/telra/src/mcp-server.ts:42",
+      href: "file:///workspace/telra/src/mcp-server.ts#L42",
       basename: "mcp-server.ts",
       ext: "ts",
       lineSuffix: "42",
@@ -192,8 +192,8 @@ describe("ui/scripts/markdown.js", () => {
     assert.equal(md.parseFileRef("https://example.com/a.ts"), null);
 
     assert.equal(
-      md.toFileHref("/workspace/tether/src/mcp-server.ts", "42"),
-      "file:///workspace/tether/src/mcp-server.ts#L42",
+      md.toFileHref("/workspace/telra/src/mcp-server.ts", "42"),
+      "file:///workspace/telra/src/mcp-server.ts#L42",
     );
     assert.equal(md.toFileHref("C:\\repo\\app.ts"), "file:///C:/repo/app.ts");
 

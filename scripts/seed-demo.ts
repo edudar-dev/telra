@@ -377,8 +377,8 @@ const WORKER_BLUEPRINTS: readonly WorkerBlueprint[] = [
     namePrefix: "test-writer",
     prompts: [
       "Add unit tests covering permission denial followed by concurrent mid-turn steering.",
-      'Expand `test/workers.test.ts` to cover edge cases in conversation isolation: cross-conversation `resolve_permission`, empty `conversation_id` scoping on `GET /result`, and `worker-ctl wait --any` waking up on a `post_message("main", ...)` before the worker finishes its turn.',
-      "Before we cut `v0.2.0`, I want stronger regression coverage around the trickiest protocol invariants in `README.md`.\n\nSpecifically, please review `src/worker-manager.ts`, `src/daemon.ts`, and `test/workers.test.ts`, then add focused Node test cases for: (1) `deny_pending_and_steer: true` flushing the permission denial to ACP stdin strictly before sending `P2`, (2) `worker-ctl list` respecting `ANTIGRAVITY_CONVERSATION_ID`, and (3) `tether-mcp` prioritizing `_meta.conversationId` over caller arguments.",
+      'Expand `test/workers.test.ts` to cover edge cases in conversation isolation: cross-conversation `resolve_permission`, empty `conversation_id` scoping on `GET /result`, and `telra-ctl wait --any` waking up on a `post_message("main", ...)` before the worker finishes its turn.',
+      "Before we cut `v0.2.0`, I want stronger regression coverage around the trickiest protocol invariants in `README.md`.\n\nSpecifically, please review `src/worker-manager.ts`, `src/daemon.ts`, and `test/workers.test.ts`, then add focused Node test cases for: (1) `deny_pending_and_steer: true` flushing the permission denial to ACP stdin strictly before sending `P2`, (2) `telra-ctl list` respecting `ANTIGRAVITY_CONVERSATION_ID`, and (3) `telra-mcp` prioritizing `_meta.conversationId` over caller arguments.",
     ],
     thought:
       "Checking existing test coverage in test/workers.test.ts and drafting isolated daemon assertions.",
@@ -422,7 +422,7 @@ const WORKER_BLUEPRINTS: readonly WorkerBlueprint[] = [
           },
         ],
         chunks: [
-          "| Suite | File | Tests | Duration |\n| --- | --- | --- | --- |\n| Theme & preset matching | `test/theme.test.ts` | 7 | `12ms` |\n| State machine | `test/workers.test.ts` | 5 | `480ms` |\n| PreToolUse hook | `test/workers.test.ts` | 1 | `1ms` |\n| Daemon + `worker-ctl` | `test/workers.test.ts` | 1 | `590ms` |\n| MCP metadata & live guard | `test/workers.test.ts` | 2 | `297ms` |\n\n",
+          "| Suite | File | Tests | Duration |\n| --- | --- | --- | --- |\n| Theme & preset matching | `test/theme.test.ts` | 7 | `12ms` |\n| State machine | `test/workers.test.ts` | 5 | `480ms` |\n| PreToolUse hook | `test/workers.test.ts` | 1 | `1ms` |\n| Daemon + `telra-ctl` | `test/workers.test.ts` | 1 | `590ms` |\n| MCP metadata & live guard | `test/workers.test.ts` | 2 | `297ms` |\n\n",
           "No test exceeds `600ms`; safe for both macOS and Linux CI runners.",
         ],
       },
@@ -495,8 +495,8 @@ const WORKER_BLUEPRINTS: readonly WorkerBlueprint[] = [
     namePrefix: "doc-sync",
     prompts: [
       "Sync README protocol invariants with the latest conversation scoping rules.",
-      "Review `README.md` against `src/daemon.ts`, `src/worker-ctl.ts`, and `scripts/seed-demo.ts`, and draft an updated Development & Testing section covering the demo seeder CLI flags and conversation-scoped `worker-ctl` commands.",
-      "We added conversation-scoped worker isolation (`--conversation-id`, `--all`) and the local demo seeder (`npm run demo:seed`), but `README.md` still only mentions the original `worker-ctl wait --any` usage.\n\nPlease compare `README.md` with `src/worker-ctl.ts:1-65` and `scripts/seed-demo.ts:270-310`, list every undocumented flag or environment variable in a quick reference table, and keep the wording concise and practical.",
+      "Review `README.md` against `src/daemon.ts`, `src/worker-ctl.ts`, and `scripts/seed-demo.ts`, and draft an updated Development & Testing section covering the demo seeder CLI flags and conversation-scoped `telra-ctl` commands.",
+      "We added conversation-scoped worker isolation (`--conversation-id`, `--all`) and the local demo seeder (`npm run demo:seed`), but `README.md` still only mentions the original `telra-ctl wait --any` usage.\n\nPlease compare `README.md` with `src/worker-ctl.ts:1-65` and `scripts/seed-demo.ts:270-310`, list every undocumented flag or environment variable in a quick reference table, and keep the wording concise and practical.",
     ],
     thought:
       "Comparing README.md sections against src/daemon.ts routes, src/worker-ctl.ts flags, and scripts/seed-demo.ts options.",
@@ -518,8 +518,8 @@ const WORKER_BLUEPRINTS: readonly WorkerBlueprint[] = [
     ],
     chunks: [
       "Reviewed `README.md:1-75` against `src/worker-ctl.ts:1-65` and `src/runtime.ts:1-30`.\n\n",
-      "### Undocumented Flags & Env Vars\n| Flag / Env Var | Where Defined | Purpose |\n| --- | --- | --- |\n| `--conversation-id <id>` | `src/worker-ctl.ts:15` | Scope `list`/`wait` to one conversation |\n| `--all` | `src/worker-ctl.ts:13` | Include workers across all conversations |\n| `TETHER_RUNTIME_DIR` | `src/runtime.ts:11` | Override `/tmp/tether-<uid>` socket dir |\n| `TETHER_SIDEBAR_HTML` | `src/mcp-server.ts:18` | Hot-reload custom sidebar HTML path |\n\n",
-      "- Documented `--replace`, `--attach`, and `--seed` for `npm run demo:seed`\n- Verified all command examples match `bin/worker-ctl`",
+      "### Undocumented Flags & Env Vars\n| Flag / Env Var | Where Defined | Purpose |\n| --- | --- | --- |\n| `--conversation-id <id>` | `src/worker-ctl.ts:15` | Scope `list`/`wait` to one conversation |\n| `--all` | `src/worker-ctl.ts:13` | Include workers across all conversations |\n| `TELRA_RUNTIME_DIR` | `src/runtime.ts:11` | Override `/tmp/telra-<uid>` socket dir |\n| `TELRA_SIDEBAR_HTML` | `src/mcp-server.ts:18` | Hot-reload custom sidebar HTML path |\n\n",
+      "- Documented `--replace`, `--attach`, and `--seed` for `npm run demo:seed`\n- Verified all command examples match `bin/telra-ctl`",
     ],
     followUpTurns: [
       {
@@ -698,7 +698,7 @@ function usage(): void {
       "  --min-workers <n>        Minimum random workers per conversation (default: 2)",
       "  --max-workers <n>        Maximum random workers per conversation (default: 4)",
       "  --seed <n>               Numeric PRNG seed for reproducible output",
-      "  --runtime-dir <dir>      Target daemon runtime dir (default: TETHER_RUNTIME_DIR or /tmp/tether-<uid>)",
+      "  --runtime-dir <dir>      Target daemon runtime dir (default: TELRA_RUNTIME_DIR or /tmp/telra-<uid>)",
       "  --replace                Stop any existing daemon in runtime-dir before starting demo daemon",
       "  --attach                 Populate into an already-running daemon without starting a new one",
       "  --json                   Print seeded summary as JSON",
@@ -707,7 +707,7 @@ function usage(): void {
       "Examples:",
       "  npm run demo:seed -- --replace",
       "  npm run demo:seed -- --conversation-id conv-local-test --workers 4 --seed 42 --replace",
-      "  npm run demo:seed -- --runtime-dir /tmp/tether-demo --conversations 4",
+      "  npm run demo:seed -- --runtime-dir /tmp/telra-demo --conversations 4",
       "",
     ].join("\n"),
   );
@@ -1073,7 +1073,7 @@ async function stopExistingDaemonIfNeeded(runtimeDir: string, replace: boolean):
   if (!replace) {
     throw new Error(
       [
-        `A tether daemon is already running (pid=${existing.pid}, runtimeDir=${runtimeDir}).`,
+        `A telra daemon is already running (pid=${existing.pid}, runtimeDir=${runtimeDir}).`,
         "Pass --replace to restart it in demo mode, --attach to spawn into it, or --runtime-dir <dir> for an isolated demo daemon.",
       ].join(" "),
     );
@@ -1224,7 +1224,7 @@ async function seedViaHttp(
   const info = readRuntimeInfo(runtimeDir);
   if (!info || !(await probeDaemonHealth(info)).healthy) {
     throw new Error(
-      `No healthy tether daemon found in ${runtimeDir}. Omit --attach to start a demo daemon.`,
+      `No healthy telra daemon found in ${runtimeDir}. Omit --attach to start a demo daemon.`,
     );
   }
 
@@ -1381,11 +1381,11 @@ function formatSummary(summary: SeedSummary): string {
 
   const firstConv = summary.conversations[0]?.conversation_id ?? "";
   const envPrefix =
-    summary.runtime_dir !== getRuntimeDir() ? `TETHER_RUNTIME_DIR="${summary.runtime_dir}" ` : "";
+    summary.runtime_dir !== getRuntimeDir() ? `TELRA_RUNTIME_DIR="${summary.runtime_dir}" ` : "";
   lines.push("Quick commands:");
-  lines.push(`  ${envPrefix}./bin/worker-ctl list --all`);
+  lines.push(`  ${envPrefix}./bin/telra-ctl list --all`);
   if (firstConv) {
-    lines.push(`  ${envPrefix}./bin/worker-ctl list --conversation-id ${firstConv}`);
+    lines.push(`  ${envPrefix}./bin/telra-ctl list --conversation-id ${firstConv}`);
   }
   return lines.join("\n");
 }
@@ -1460,7 +1460,7 @@ async function main(): Promise<void> {
       acpArgs: [DEMO_ACP_SCRIPT],
       acpEnv: {
         ...process.env,
-        TETHER_DEMO_SCENARIOS_FILE: scenariosFile,
+        TELRA_DEMO_SCENARIOS_FILE: scenariosFile,
       },
       sandbox: false,
       enableLoopbackMcp: true,

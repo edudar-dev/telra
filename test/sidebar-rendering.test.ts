@@ -175,7 +175,7 @@ describe("sidebar stream rendering, file refs, permissions & fonts", () => {
     await new Promise((r) => setImmediate(r));
 
     const md = [
-      "Added 3 regression tests in `test/workers.test.ts` and updated [sidebar.html](file:///workspace/tether/ui/sidebar.html) (`ui/sidebar.html:42`).",
+      "Added 3 regression tests in `test/workers.test.ts` and updated [sidebar.html](file:///workspace/telra/ui/sidebar.html) (`ui/sidebar.html:42`).",
       "",
       "- All **14 tests** pass in `1.38s` and `foo.bar()` stays code",
       "",
@@ -198,7 +198,7 @@ describe("sidebar stream rendering, file refs, permissions & fonts", () => {
               model: "gemini-neon",
               thought_level: "medium",
               mode: "auto",
-              cwd: "/workspace/tether",
+              cwd: "/workspace/telra",
               last_seq: 1,
             },
           ],
@@ -221,17 +221,17 @@ describe("sidebar stream rendering, file refs, permissions & fonts", () => {
     // Inline code file path resolves against worker.cwd and renders as an <a> link with TS icon
     assert.match(
       rendered,
-      /<a class="file-ref" href="file:\/\/\/workspace\/tether\/test\/workers\.test\.ts" title="\/workspace\/tether\/test\/workers\.test\.ts"[^>]*>.*?TS.*?<span class="file-ref-name">workers\.test\.ts<\/span><\/a>/,
+      /<a class="file-ref" href="file:\/\/\/workspace\/telra\/test\/workers\.test\.ts" title="\/workspace\/telra\/test\/workers\.test\.ts"[^>]*>.*?TS.*?<span class="file-ref-name">workers\.test\.ts<\/span><\/a>/,
     );
     // file:// markdown link renders as an <a> link with orange HTML icon
     assert.match(
       rendered,
-      /<a class="file-ref" href="file:\/\/\/workspace\/tether\/ui\/sidebar\.html" title="\/workspace\/tether\/ui\/sidebar\.html"[^>]*>.*?#e44d26.*?<span class="file-ref-name">sidebar\.html<\/span><\/a>/,
+      /<a class="file-ref" href="file:\/\/\/workspace\/telra\/ui\/sidebar\.html" title="\/workspace\/telra\/ui\/sidebar\.html"[^>]*>.*?#e44d26.*?<span class="file-ref-name">sidebar\.html<\/span><\/a>/,
     );
     // Line suffix is preserved in both href (#L42) and visible chip label
     assert.match(
       rendered,
-      /<a class="file-ref" href="file:\/\/\/workspace\/tether\/ui\/sidebar\.html#L42" title="\/workspace\/tether\/ui\/sidebar\.html:42"[^>]*>.*?<span class="file-ref-name">sidebar\.html<\/span><span class="file-ref-line">:42<\/span><\/a>/,
+      /<a class="file-ref" href="file:\/\/\/workspace\/telra\/ui\/sidebar\.html#L42" title="\/workspace\/telra\/ui\/sidebar\.html:42"[^>]*>.*?<span class="file-ref-name">sidebar\.html<\/span><span class="file-ref-line">:42<\/span><\/a>/,
     );
     // Non-file inline code remains plain <code>
     assert.match(rendered, /<code>1\.38s<\/code>/);
@@ -246,7 +246,7 @@ describe("sidebar stream rendering, file refs, permissions & fonts", () => {
     const fakeAnchor = {
       getAttribute(name: string) {
         if (name === "data-file-href" || name === "href") {
-          return "file:///workspace/tether/test/workers.test.ts";
+          return "file:///workspace/telra/test/workers.test.ts";
         }
         return null;
       },
@@ -268,7 +268,7 @@ describe("sidebar stream rendering, file refs, permissions & fonts", () => {
       (m): m is { method: string; params: { url: string } } =>
         typeof m === "object" && m !== null && (m as { method?: string }).method === "ui/open-link",
     );
-    assert.equal(openLinkReq?.params.url, "file:///workspace/tether/test/workers.test.ts");
+    assert.equal(openLinkReq?.params.url, "file:///workspace/telra/test/workers.test.ts");
   });
 
   it("decodes percent-encoded file:// URLs and preserves Windows drive letters without double-encoding", async () => {
@@ -303,7 +303,7 @@ describe("sidebar stream rendering, file refs, permissions & fonts", () => {
               model: "gemini-neon",
               thought_level: "medium",
               mode: "auto",
-              cwd: "/workspace/tether",
+              cwd: "/workspace/telra",
               last_seq: 1,
             },
           ],
@@ -442,7 +442,7 @@ describe("sidebar stream rendering, file refs, permissions & fonts", () => {
     assert.match(html, /--mono:\s*var\(--font-mono,\s*"Google Sans Code"/);
   });
 
-  it("manages #tether-web-fonts dynamically across host fonts and variable updates", async () => {
+  it("manages #telra-web-fonts dynamically across host fonts and variable updates", async () => {
     const harness = createSidebarHarness();
     const initReq = harness.postedMessages.find(
       (m): m is { id: number; method: string } =>
@@ -452,7 +452,7 @@ describe("sidebar stream rendering, file refs, permissions & fonts", () => {
     );
     assert.ok(initReq);
 
-    const getFontLinks = () => harness.headChildren.filter((c) => c.id === "tether-web-fonts");
+    const getFontLinks = () => harness.headChildren.filter((c) => c.id === "telra-web-fonts");
     const sendContext = (hostContext: Record<string, unknown>) => {
       harness.sendFromHost({
         jsonrpc: "2.0",
@@ -539,7 +539,7 @@ describe("sidebar stream rendering, file refs, permissions & fonts", () => {
     });
     assert.equal(getFontLinks().length, 0);
 
-    // Re-adding default styles creates #tether-web-fonts, and adding host CSS fonts removes it
+    // Re-adding default styles creates #telra-web-fonts, and adding host CSS fonts removes it
     sendContext({ styles: { variables: {} } });
     assert.equal(getFontLinks().length, 1);
     sendContext({
@@ -593,7 +593,7 @@ describe("sidebar stream rendering, file refs, permissions & fonts", () => {
               model: "gemini-neon",
               thought_level: "medium",
               mode: "auto",
-              cwd: "/workspace/tether",
+              cwd: "/workspace/telra",
               last_seq: 1,
             },
           ],

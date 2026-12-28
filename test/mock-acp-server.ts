@@ -49,7 +49,7 @@ async function callLoopbackMcp(
   method: string,
   params?: Record<string, unknown>,
 ): Promise<unknown> {
-  const bus = session.mcpServers.find((s) => s.name === "tether_bus");
+  const bus = session.mcpServers.find((s) => s.name === "telra_bus");
   if (!bus?.url) return null;
   const headers: Record<string, string> = { "Content-Type": "application/json" };
   for (const h of bus.headers ?? []) {
@@ -208,7 +208,7 @@ rl.on("line", async (line) => {
       : [];
     const text = promptArr.map((p) => p.text ?? "").join("");
 
-    // List tools exposed by tether_bus over HTTP MCP
+    // List tools exposed by telra_bus over HTTP MCP
     if (text.trim() === "[BUS_LIST_TOOLS]") {
       const rpc = await callLoopbackMcp(session, "tools/list");
       emitChunk(sessionId, JSON.stringify(rpc));
@@ -216,7 +216,7 @@ rl.on("line", async (line) => {
       return;
     }
 
-    // Invoke any tether_bus tool over HTTP MCP: [BUS_CALL:<toolName>:<jsonArgs>]
+    // Invoke any telra_bus tool over HTTP MCP: [BUS_CALL:<toolName>:<jsonArgs>]
     const busCallMatch = text.match(/^\[BUS_CALL:([^:]+):([\s\S]*)\]$/);
     if (busCallMatch) {
       const toolName = busCallMatch[1] ?? "";
