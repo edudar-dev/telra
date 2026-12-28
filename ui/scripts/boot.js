@@ -141,6 +141,7 @@ async function boot() {
       appCapabilities: {},
     });
     connected = true;
+    state.initError = null;
     hostCapabilities = (init && init.hostCapabilities) || {};
     hostContext = {};
     applyHostContext((init && init.hostContext) || {});
@@ -152,7 +153,8 @@ async function boot() {
     render();
     void pollOnce(true);
   } catch (err) {
-    els.footerStatus.textContent = `Init failed: ${err.message}`;
+    state.initError = `Init failed: ${err.message}`;
+    render();
   }
 }
 

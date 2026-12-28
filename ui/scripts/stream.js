@@ -91,6 +91,14 @@ function renderStream(worker) {
       return;
     }
 
+    if (!connected) {
+      const connKey = state.initError ? "__init_error__" : "__connecting__";
+      if (state.lastStreamKey === connKey) return;
+      state.lastStreamKey = connKey;
+      els.stream.innerHTML = `<div class="empty">${state.initError ? "Unable to connect to host." : "Connecting…"}</div>`;
+      return;
+    }
+
     if (state.lastStreamKey === "__empty__") return;
     state.lastStreamKey = "__empty__";
     els.stream.innerHTML = `<div class="empty">No workers in this conversation yet. Ask the main agent to call <code>spawn_worker</code>, and workers will stream live here.</div>`;

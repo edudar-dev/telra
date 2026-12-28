@@ -80,6 +80,7 @@ export const WORKER_AUTH: MockWorker = {
   thought_level: "high",
   mode: "auto",
   last_seq: 10,
+  context_usage: { used: 53000, size: 200000 },
 };
 
 export const WORKER_UI: MockWorker = {
