@@ -447,6 +447,108 @@ describe("tether state machine", () => {
       await manager.shutdown();
     }
   });
+
+  it("clears and cancels pendingPermissions when ACP process exits and drops stale responses on restart", async () => {
+    const exitAfterPermScript = `
+const readline = require("node:readline");
+const rl = readline.createInterface({ input: process.stdin });
+let sessionCount = 0;
+rl.on("line", (line) => {
+  const msg = JSON.parse(line);
+  if (msg.method === "initialize") {
+    process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { protocolVersion: 1 } }) + "\\n");
+  } else if (msg.method === "session/new") {
+    sessionCount += 1;
+    process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { sessionId: "s-" + sessionCount } }) + "\\n");
+  } else if (msg.method === "session/set_config_option") {
+    if (msg.params?.configId === "mode" && msg.params?.value === "crash") {
+      process.exit(1);
+    }
+    process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: {} }) + "\\n");
+  } else if (msg.method === "session/prompt") {
+    const sessionId = msg.params?.sessionId;
+    const text = msg.params?.prompt?.[0]?.text || "";
+    if (text === "[ASK_PERMISSION]") {
+      process.stdout.write(JSON.stringify({
+        jsonrpc: "2.0",
+        id: "perm-exit-1",
+        method: "session/request_permission",
+        params: {
+          sessionId,
+          toolCall: { toolCallId: "tc-1", title: "Needs approval" },
+          options: [{ optionId: "allow_once", name: "Allow", kind: "allow_once" }],
+        },
+      }) + "\\n");
+    } else {
+      process.stdout.write(JSON.stringify({
+        jsonrpc: "2.0",
+        method: "session/update",
+        params: { sessionId, update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "fresh-ok" } } },
+      }) + "\\n");
+      process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { stopReason: "end_turn" } }) + "\\n");
+    }
+  } else if (msg.id === "perm-exit-1") {
+    process.stdout.write(JSON.stringify({
+      jsonrpc: "2.0",
+      method: "session/update",
+      params: { sessionId: "s-1", update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "STALE_PERM:" + JSON.stringify(msg) } } },
+    }) + "\\n");
+  }
+});
+`;
+    const manager = createManager({
+      acpCommand: process.execPath,
+      acpArgs: ["-e", exitAfterPermScript],
+    });
+    try {
+      const first = await manager.spawnWorker({
+        name: "crash-perm-worker",
+        prompt: "[ASK_PERMISSION]",
+      });
+      await waitForStatus(manager, first.worker_id, "needs_permission");
+
+      assert.equal(manager.pollEvents(first.worker_id, 0).pending_permissions.length, 1);
+
+      // Crash the ACP child process while permission is still pending.
+      await manager.setWorkerConfig(first.worker_id, { mode: "crash" });
+      await waitForStatus(manager, first.worker_id, "error");
+
+      const afterExitPoll = manager.pollEvents(first.worker_id, 0);
+      assert.deepEqual(afterExitPoll.pending_permissions, []);
+      assert.equal(
+        manager.listWorkers().find((w) => w.worker_id === first.worker_id)?.pending_permissions,
+        0,
+      );
+      assert.ok(
+        afterExitPoll.events.some(
+          (e) =>
+            e.type === "permission_resolved" &&
+            e.request_id === "perm-exit-1" &&
+            e.decision === "cancelled" &&
+            e.status === "cancelled",
+        ),
+      );
+      assert.throws(
+        () => manager.resolvePermission(first.worker_id, "perm-exit-1", "allow"),
+        (err: unknown) =>
+          err instanceof WorkerError &&
+          err.code === "PERMISSION_NOT_FOUND" &&
+          err.statusCode === 404,
+      );
+
+      // Spawning a new worker restarts the ACP child process; no stale response should reach it.
+      const second = await manager.spawnWorker({
+        name: "restarted-worker",
+        prompt: "fresh-task",
+      });
+      await waitForStatus(manager, second.worker_id, "idle");
+      const secondResult = manager.getWorkerResult(second.worker_id);
+      assert.equal(secondResult.final_message, "fresh-ok");
+      assert.doesNotMatch(secondResult.final_message, /STALE_PERM/);
+    } finally {
+      await manager.shutdown();
+    }
+  });
 });
 
 describe("context usage indicator", () => {

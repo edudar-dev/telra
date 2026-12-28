@@ -108,7 +108,18 @@ export class WorkerManager extends EventEmitter {
       },
       onExit: (code, signal) => {
         for (const worker of this.workers.values()) {
-          if (worker.status !== "closed" && worker.status !== "idle") {
+          if (worker.status === "closed") continue;
+          for (const [key, perm] of Array.from(worker.pendingPermissions.entries())) {
+            worker.pendingPermissions.delete(key);
+            perm.resolve({ outcome: { outcome: "cancelled" } });
+            this.appendEvent(worker, {
+              type: "permission_resolved",
+              request_id: perm.requestId,
+              decision: "cancelled",
+              status: "cancelled",
+            });
+          }
+          if (worker.status !== "idle") {
             worker.error = `ACP process exited (code=${code}, signal=${signal})`;
             worker.inFlightPrompts = 0;
             this.resolveAllWaiters(worker);

@@ -245,4 +245,82 @@ describe("AcpClient permission responses", () => {
       await client.close();
     }
   });
+
+  it("drops stale resolved and rejected permission responses after ensureStarted() restarts the process", async () => {
+    for (const mode of ["resolve", "reject"] as const) {
+      const unhandled: unknown[] = [];
+      const onUnhandled = (reason: unknown) => {
+        unhandled.push(reason);
+      };
+      process.on("unhandledRejection", onUnhandled);
+
+      const firstRequestSeen = createDeferred<void>();
+      const secondRequestSeen = createDeferred<void>();
+      const firstExited = createDeferred<void>();
+      const firstPermission = createDeferred<{
+        outcome: { outcome: "selected"; optionId: string } | { outcome: "cancelled" };
+      }>();
+      const secondPermission = createDeferred<{
+        outcome: { outcome: "selected"; optionId: string } | { outcome: "cancelled" };
+      }>();
+      const receivedBySecond: Record<string, unknown>[] = [];
+      let callCount = 0;
+
+      const client = new AcpClient({
+        command: process.execPath,
+        args: ["-e", PERMISSION_SERVER_SCRIPT],
+        onPermissionRequest: () => {
+          callCount += 1;
+          if (callCount === 1) {
+            firstRequestSeen.resolve();
+            return firstPermission.promise;
+          }
+          secondRequestSeen.resolve();
+          return secondPermission.promise;
+        },
+        onSessionUpdate: (params) => {
+          if (callCount >= 2 && params.received && typeof params.received === "object") {
+            receivedBySecond.push(params.received as Record<string, unknown>);
+          }
+        },
+        onExit: () => {
+          firstExited.resolve();
+        },
+      });
+
+      try {
+        await client.ensureStarted();
+        await firstRequestSeen.promise;
+
+        client.notify("test/exit");
+        await firstExited.promise;
+
+        // Restart spawns a new child process that also sends id: "perm-1".
+        await client.ensureStarted();
+        await secondRequestSeen.promise;
+
+        if (mode === "resolve") {
+          firstPermission.resolve({ outcome: { outcome: "selected", optionId: "stale_allow" } });
+        } else {
+          firstPermission.reject(new Error("stale permission error"));
+        }
+        await waitForMicrotasks();
+        assert.deepEqual(receivedBySecond, []);
+
+        secondPermission.resolve({ outcome: { outcome: "selected", optionId: "fresh_allow" } });
+        await waitForMicrotasks();
+        assert.deepEqual(receivedBySecond, [
+          {
+            jsonrpc: "2.0",
+            id: "perm-1",
+            result: { outcome: { outcome: "selected", optionId: "fresh_allow" } },
+          },
+        ]);
+        assert.deepEqual(unhandled, []);
+      } finally {
+        process.off("unhandledRejection", onUnhandled);
+        await client.close();
+      }
+    }
+  });
 });
