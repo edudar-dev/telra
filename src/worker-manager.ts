@@ -1077,10 +1077,22 @@ export class WorkerManager extends EventEmitter {
       worker.pendingPermissions.size === 0;
 
     const areAllWatchedIdle = (): boolean => {
+      if (watchIds) {
+        let watchedActiveCount = 0;
+        for (const id of watchIds) {
+          const worker = this.workers.get(id);
+          if (!worker) return false;
+          if (hasConvFilter && worker.conversationId !== scope) return false;
+          if (worker.status === "closed") continue;
+          watchedActiveCount += 1;
+          if (!isWorkerQuiescent(worker)) return false;
+        }
+        return watchedActiveCount > 0;
+      }
+
       let watchedActiveCount = 0;
       for (const worker of this.workers.values()) {
         if (hasConvFilter && worker.conversationId !== scope) continue;
-        if (watchIds && !watchIds.has(worker.workerId)) continue;
         if (worker.status === "closed") continue;
         watchedActiveCount += 1;
         if (!isWorkerQuiescent(worker)) return false;

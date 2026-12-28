@@ -145,32 +145,50 @@ describe("worker-ctl wait modes (--until-message and --all-idle) and 10-hop defa
         waitForStatus(daemon.manager, workerB.worker_id, "idle"),
       ]);
 
-      // 1) Multi-hop A <-> B exchange with --all-idle must not return early until the entire bounce settles
+      // 1) Multi-hop A <-> B exchange with all_idle must exercise the live listener and ignore intermediate idle transitions
+      let idleTransitions = 0;
+      let resolvedAllIdle = false;
+      const onStatus = (_workerId: string, status: string) => {
+        if (status === "idle" && !resolvedAllIdle) {
+          idleTransitions += 1;
+        }
+      };
+      daemon.manager.on("worker_status", onStatus);
       await daemon.manager.followUpWorker(
         workerA.worker_id,
         "[REPLY:@worker-b BOUNCE:3:idle]",
         false,
         conv,
       );
-      const loopWait = await runCtl(runtimeDir, [
-        "wait",
-        "--all-idle",
-        "--conversation-id",
-        conv,
-        "--timeout",
-        "5",
-      ]);
-      assert.equal(loopWait.code, 0);
-      const loopParsed = JSON.parse(loopWait.stdout) as { reason: string };
-      assert.equal(loopParsed.reason, "all_idle");
+      const liveWait = await daemon.manager.waitForEvent({
+        conversationId: conv,
+        mode: "all_idle",
+        timeoutSec: 5,
+      });
+      resolvedAllIdle = true;
+      daemon.manager.off("worker_status", onStatus);
+      assert.equal(liveWait.reason, "all_idle");
+      assert.ok(
+        idleTransitions >= 3,
+        `expected at least 3 intermediate idle transitions before all_idle, got ${idleTransitions}`,
+      );
       const resA = daemon.manager.getWorkerResult(workerA.worker_id, undefined, conv).final_message;
       const resB = daemon.manager.getWorkerResult(workerB.worker_id, undefined, conv).final_message;
       assert.ok(
         resA.includes("loop-settled") || resB.includes("loop-settled"),
-        "expected multi-hop bounce to finish before --all-idle returned",
+        "expected multi-hop bounce to finish before all_idle returned",
       );
 
-      // 2) Pending permission + queued peer message on workerB keeps --all-idle waiting until resolved and drained
+      // 2) Mixing an idle worker ID with an unknown ID must not falsely resolve all_idle
+      const missingIdWait = await daemon.manager.waitForEvent({
+        ids: [workerA.worker_id, "w-does-not-exist"],
+        conversationId: conv,
+        mode: "all_idle",
+        timeoutSec: 0.2,
+      });
+      assert.equal(missingIdWait.reason, "timeout");
+
+      // 3) Pending permission + queued peer message on workerB keeps --all-idle waiting until resolved and drained
       await daemon.manager.followUpWorker(workerB.worker_id, "[ASK_PERMISSION]", false, conv);
       await waitForStatus(daemon.manager, workerB.worker_id, "needs_permission");
       const queued = await daemon.manager.handlePostMessage(
@@ -191,7 +209,7 @@ describe("worker-ctl wait modes (--until-message and --all-idle) and 10-hop defa
       ]);
       assert.equal(blockedTimeout.code, 124);
 
-      // Start --all-idle, then approve workerB's permission; must wait for both permission turn and queued peer message
+      // Start --all-idle and wait for worker-ctl to connect while workerB is still blocked on needs_permission
       const drainedPromise = runCtl(runtimeDir, [
         "wait",
         "--all-idle",
@@ -200,6 +218,7 @@ describe("worker-ctl wait modes (--until-message and --all-idle) and 10-hop defa
         "--timeout",
         "5",
       ]);
+      await delay(150);
       const perm = daemon.manager.pollEvents(workerB.worker_id, 0, conv).pending_permissions[0];
       assert.ok(perm);
       daemon.manager.resolvePermission(workerB.worker_id, perm.request_id, "allow", conv);
