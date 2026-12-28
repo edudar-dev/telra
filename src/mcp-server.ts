@@ -61,7 +61,7 @@ const TOOLS = [
         },
         mode: {
           type: "string",
-          enum: ["default", "accept-edits", "auto", "plan"],
+          enum: ["default", "accept-edits", "auto", "always-proceed", "plan"],
           description: "Execution mode (applied third).",
         },
       },
@@ -200,7 +200,10 @@ const TOOLS = [
         worker_id: { type: "string" },
         model: { type: "string" },
         thought_level: { type: "string" },
-        mode: { type: "string", enum: ["default", "accept-edits", "auto", "plan"] },
+        mode: {
+          type: "string",
+          enum: ["default", "accept-edits", "auto", "always-proceed", "plan"],
+        },
       },
       required: ["worker_id"],
     },

@@ -13,6 +13,7 @@
     --primary-fallback: #f0f0f0;
     --primary-fg-fallback: #0e0e0e;
     --accent-fallback: #60a5fa;
+    --file-ref-fg-fallback: #6ea8fe;
     --success-fallback: #4ade80;
     --warning-fallback: #fbbf24;
     --warning-fg-fallback: #181004;
@@ -46,16 +47,33 @@
     --danger: var(--color-text-danger, var(--danger-fallback));
     --danger-bg: var(--color-background-danger, color-mix(in oklab, var(--danger) 12%, transparent));
     --danger-border: var(--color-border-danger, color-mix(in oklab, var(--danger) 28%, transparent));
-    --code-fg: var(--color-text-code, var(--text-primary));
+    --code-fg: var(--color-text-code, color-mix(in oklab, var(--accent) 72%, var(--text-primary)));
+    --file-ref-fg: var(--color-text-link, var(--color-text-info, var(--file-ref-fg-fallback)));
     --selection-bg: color-mix(in oklab, var(--ring-primary) 28%, transparent);
     --scrollbar-thumb: var(--border-primary);
     --surface-shadow-md: var(--shadow-md, var(--shadow-md-fallback));
     --surface-shadow-lg: var(--shadow-lg, var(--shadow-lg-fallback));
-    --font: var(--font-sans, "Inter", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif);
-    --mono: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace);
+    --font: var(--font-sans, "Google Sans Flex", "Inter", -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, "Segoe UI", sans-serif);
+    --mono: var(--font-mono, "JetBrains Mono", "Geist Mono", "SF Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace);
+    --text-xs: var(--font-text-xs-size, 11px);
+    --text-xs-lh: var(--font-text-xs-line-height, 1.4);
+    --text-sm: var(--font-text-sm-size, 12.5px);
+    --text-sm-lh: var(--font-text-sm-line-height, 1.45);
+    --text-md: var(--font-text-md-size, 14px);
+    --text-md-lh: var(--font-text-md-line-height, 1.6);
+    --heading-sm: var(--font-heading-sm-size, 16px);
+    --heading-sm-lh: var(--font-heading-sm-line-height, 1.35);
+    --heading-xs: var(--font-heading-xs-size, 14.5px);
+    --heading-xs-lh: var(--font-heading-xs-line-height, 1.4);
+    --fw-normal: var(--font-weight-normal, 400);
+    --fw-medium: var(--font-weight-medium, 500);
+    --fw-semibold: var(--font-weight-semibold, 600);
+    --fw-bold: var(--font-weight-bold, 700);
+    --radius-xs: var(--border-radius-xs, 4px);
     --radius-sm: var(--border-radius-sm, 6px);
     --radius-md: var(--border-radius-md, 8px);
     --radius-lg: var(--border-radius-lg, 14px);
+    --radius-full: var(--border-radius-full, 999px);
     accent-color: var(--accent);
   }
 
@@ -72,6 +90,7 @@
       --primary-fallback: #18181b;
       --primary-fg-fallback: #fafafa;
       --accent-fallback: #2563eb;
+      --file-ref-fg-fallback: #2563eb;
       --success-fallback: #16a34a;
       --warning-fallback: #b45309;
       --warning-fg-fallback: #ffffff;
@@ -88,6 +107,7 @@
     --primary-fallback: #f0f0f0;
     --primary-fg-fallback: #0e0e0e;
     --accent-fallback: #60a5fa;
+    --file-ref-fg-fallback: #6ea8fe;
     --success-fallback: #4ade80;
     --warning-fallback: #fbbf24;
     --warning-fg-fallback: #181004;
@@ -103,6 +123,7 @@
     --primary-fallback: #18181b;
     --primary-fg-fallback: #fafafa;
     --accent-fallback: #2563eb;
+    --file-ref-fg-fallback: #2563eb;
     --success-fallback: #16a34a;
     --warning-fallback: #b45309;
     --warning-fg-fallback: #ffffff;
@@ -163,8 +184,9 @@
     background: var(--bg-primary);
     color: var(--text-primary);
     font-family: var(--font);
-    font-size: 13px;
-    line-height: 1.5;
+    font-size: var(--text-sm);
+    font-weight: var(--fw-normal);
+    line-height: var(--text-sm-lh);
     -webkit-font-smoothing: antialiased;
     text-rendering: optimizeLegibility;
   }
@@ -276,7 +298,6 @@
 
   /* ---- Antigravity-style Bottom Model/Effort Pill & Popover ---- */
   .config-bar {
-    position: relative;
     display: flex;
     align-items: center;
     gap: 4px;
@@ -291,8 +312,8 @@
     height: 26px;
     padding: 0 9px;
     border-radius: 999px;
-    border: 1px solid var(--border-secondary);
-    background: var(--bg-tertiary);
+    border: 1px solid transparent;
+    background: transparent;
     color: var(--text-primary);
     font-size: 12px;
     font-weight: 500;
@@ -304,12 +325,12 @@
     transition: background 120ms ease, border-color 120ms ease;
   }
   .model-trigger:hover {
-    border-color: var(--accent-border);
-    background: color-mix(in oklab, var(--accent) 8%, var(--bg-tertiary));
+    border-color: transparent;
+    background: var(--bg-tertiary);
   }
   .model-trigger[aria-expanded="true"] {
-    border-color: var(--accent-border);
-    background: var(--accent-bg);
+    border-color: transparent;
+    background: var(--bg-tertiary);
   }
   .model-trigger .model-name {
     color: var(--text-primary);
@@ -324,12 +345,11 @@
     height: 11px;
     opacity: 0.65;
     flex-shrink: 0;
-    transition: transform 140ms ease, color 120ms ease;
+    transition: transform 140ms ease, opacity 120ms ease;
   }
   .model-trigger[aria-expanded="true"] .chevron-down {
     transform: rotate(180deg);
-    color: var(--accent);
-    opacity: 1;
+    opacity: 0.9;
   }
 
   .perm-trigger {
@@ -337,27 +357,24 @@
     align-items: center;
     gap: 5px;
     height: 26px;
-    padding: 0 9px;
-    border-radius: 999px;
+    padding: 0 8px;
+    margin-left: auto;
+    border-radius: 8px;
     border: 1px solid transparent;
     background: transparent;
     color: var(--text-secondary);
-    font-size: 11.5px;
+    font-family: var(--font);
+    font-size: 12px;
     font-weight: 500;
     line-height: 1;
     cursor: pointer;
     white-space: nowrap;
     flex-shrink: 0;
-    transition: background 120ms ease, color 120ms ease, border-color 120ms ease;
+    transition: background 120ms ease, color 120ms ease;
   }
-  .perm-trigger:hover {
-    background: color-mix(in oklab, var(--accent) 8%, var(--bg-tertiary));
-    border-color: var(--accent-border);
-    color: var(--text-primary);
-  }
+  .perm-trigger:hover,
   .perm-trigger[aria-expanded="true"] {
-    background: var(--accent-bg);
-    border-color: var(--accent-border);
+    background: var(--bg-tertiary);
     color: var(--text-primary);
   }
   .perm-trigger svg.perm-icon {
@@ -367,37 +384,36 @@
     flex-shrink: 0;
   }
   .perm-trigger[aria-expanded="true"] svg.perm-icon {
-    color: var(--accent);
     opacity: 1;
   }
   .perm-trigger .chevron-down {
-    width: 10px;
-    height: 10px;
-    opacity: 0.6;
+    width: 11px;
+    height: 11px;
+    opacity: 0.65;
     flex-shrink: 0;
-    transition: transform 140ms ease, color 120ms ease;
+    transition: transform 140ms ease, opacity 120ms ease;
   }
   .perm-trigger[aria-expanded="true"] .chevron-down {
     transform: rotate(180deg);
-    color: var(--accent);
-    opacity: 1;
+    opacity: 0.9;
   }
 
   .perm-popover {
     position: absolute;
-    bottom: calc(100% + 10px);
-    left: 0;
-    width: 310px;
-    max-width: calc(100vw - 32px);
+    bottom: calc(100% + 8px);
+    right: 0;
+    left: auto;
+    width: 356px;
+    max-width: 100%;
     background: var(--bg-secondary);
     border: 1px solid var(--border-primary);
-    border-radius: 14px;
+    border-radius: 12px;
     box-shadow: var(--surface-shadow-lg);
     padding: 6px;
     z-index: 60;
     display: none;
     flex-direction: column;
-    gap: 2px;
+    gap: 1px;
   }
   .perm-popover.open {
     display: flex;
@@ -409,21 +425,24 @@
     justify-content: space-between;
     gap: 10px;
     width: 100%;
-    padding: 9px 10px;
-    border: 1px solid transparent;
-    border-radius: 9px;
+    padding: 7px 10px;
+    border: none;
+    border-radius: 8px;
     background: transparent;
     color: var(--text-primary);
+    font-family: var(--font);
     text-align: left;
     cursor: pointer;
-    transition: background 110ms ease, border-color 110ms ease;
+    transition: background 110ms ease;
   }
   .perm-opt:hover {
     background: var(--bg-tertiary);
   }
   .perm-opt.selected {
-    background: var(--accent-bg);
-    border-color: var(--accent-border);
+    background: transparent;
+  }
+  .perm-opt.selected:hover {
+    background: var(--bg-tertiary);
   }
   .perm-opt-left {
     display: flex;
@@ -439,7 +458,7 @@
     flex-shrink: 0;
   }
   .perm-opt.selected .perm-opt-icon {
-    color: var(--accent);
+    color: var(--text-primary);
   }
   .perm-opt-text {
     display: flex;
@@ -451,61 +470,50 @@
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    font-size: 12.5px;
-    font-weight: 500;
+    font-size: 13px;
+    font-weight: 400;
     color: var(--text-primary);
-    line-height: 1.25;
+    line-height: 1.3;
   }
-  .perm-opt-badge {
-    display: inline-flex;
-    align-items: center;
-    gap: 3px;
-    padding: 1px 6px;
-    border-radius: 999px;
-    background: var(--bg-primary);
-    border: 1px solid var(--border-secondary);
-    color: var(--text-secondary);
-    font-size: 10px;
+  .perm-opt.selected .perm-opt-title {
     font-weight: 500;
-  }
-  .perm-opt.selected .perm-opt-badge {
-    background: var(--bg-primary);
-    border-color: var(--accent-border);
-    color: var(--text-primary);
   }
   .perm-opt-desc {
-    font-size: 11px;
+    font-size: 12px;
     line-height: 1.35;
-    color: var(--text-tertiary);
+    color: var(--text-secondary);
   }
   .perm-opt-check {
     width: 14px;
     height: 14px;
-    color: var(--accent);
+    color: var(--text-primary);
     flex-shrink: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
   }
 
   .sparkle-icon {
-    width: 14px;
-    height: 14px;
+    width: 11px;
+    height: 11px;
     flex-shrink: 0;
   }
 
   .model-popover {
     position: absolute;
-    bottom: calc(100% + 10px);
+    bottom: calc(100% + 8px);
     left: 0;
-    width: 248px;
+    width: 236px;
     max-width: calc(100vw - 32px);
     background: var(--bg-secondary);
     border: 1px solid var(--border-primary);
-    border-radius: 14px;
+    border-radius: 10px;
     box-shadow: var(--surface-shadow-lg);
-    padding: 6px;
+    padding: 4px;
     z-index: 60;
     display: none;
     flex-direction: column;
-    gap: 2px;
+    gap: 1px;
   }
   .model-popover.open {
     display: flex;
@@ -514,29 +522,40 @@
   /* Side-by-side Thinking Effort flyout */
   .effort-flyout {
     position: absolute;
-    left: calc(100% + 6px);
-    bottom: 0;
-    width: 172px;
+    left: calc(100% + 4px);
+    top: 0;
+    width: 148px;
     background: var(--bg-secondary);
     border: 1px solid var(--border-primary);
-    border-radius: 14px;
+    border-radius: 10px;
     box-shadow: var(--surface-shadow-lg);
-    padding: 6px;
+    padding: 4px;
     z-index: 65;
     display: none;
     flex-direction: column;
-    gap: 2px;
+    gap: 1px;
+  }
+  .effort-flyout::before {
+    content: "";
+    position: absolute;
+    top: -8px;
+    bottom: -8px;
+    left: -8px;
+    width: 8px;
   }
   .effort-flyout.open {
     display: flex;
   }
   @media (max-width: 440px) {
     .effort-flyout {
-      left: 12px;
-      right: 12px;
-      top: auto;
+      left: 0;
+      right: 0;
+      top: auto !important;
       bottom: calc(100% + 6px);
       width: auto;
+    }
+    .effort-flyout::before {
+      display: none;
     }
   }
 
@@ -607,8 +626,8 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    padding: 6px 10px 6px;
-    font-size: 12px;
+    padding: 4px 8px 3px;
+    font-size: 11px;
     font-weight: 500;
     color: var(--text-tertiary);
   }
@@ -630,35 +649,43 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 8px;
+    gap: 6px;
     width: 100%;
-    padding: 8px 10px;
-    border: 1px solid transparent;
-    border-radius: 9px;
+    padding: 5px 8px;
+    border: none;
+    border-radius: 6px;
     background: transparent;
-    color: var(--text-primary);
-    font-size: 12.5px;
+    color: var(--text-secondary);
+    font-size: 12px;
+    line-height: 1.2;
     text-align: left;
     cursor: pointer;
-    transition: background 110ms ease, border-color 110ms ease;
+    transition: background 100ms ease, color 100ms ease;
   }
-  .popover-row:hover {
+  .popover-row:hover,
+  .popover-row.hovered {
     background: var(--bg-tertiary);
+    color: var(--text-primary);
   }
-  .popover-row.selected {
-    background: var(--accent-bg);
-    border-color: var(--accent-border);
+  .popover-row.active {
+    color: var(--text-primary);
   }
   .popover-row-left {
     display: inline-flex;
     align-items: center;
-    gap: 9px;
+    gap: 6px;
     min-width: 0;
   }
   .popover-row-name {
+    font-weight: 400;
+    color: inherit;
+    white-space: nowrap;
+  }
+  .popover-row.active .popover-row-name,
+  .popover-row:hover .popover-row-name,
+  .popover-row.hovered .popover-row-name {
     font-weight: 500;
     color: var(--text-primary);
-    white-space: nowrap;
   }
   .popover-row-effort {
     color: var(--text-tertiary);
@@ -671,15 +698,15 @@
     color: var(--text-tertiary);
     flex-shrink: 0;
   }
-  .popover-row.selected .popover-row-right {
-    color: var(--accent);
+  .popover-row.active .popover-row-right {
+    color: var(--text-primary);
   }
   .popover-row-right svg {
     width: 13px;
     height: 13px;
   }
   .popover-check {
-    color: var(--accent);
+    color: var(--text-primary);
   }
 
   .icon-btn {
@@ -862,8 +889,8 @@
   /* Assistant prose flows directly on surface like Antigravity chat */
   .msg-assistant {
     color: var(--text-primary);
-    font-size: 13px;
-    line-height: 1.55;
+    font-size: var(--text-md);
+    line-height: var(--text-md-lh);
     padding: 2px 2px;
     word-break: break-word;
   }
@@ -875,8 +902,8 @@
     border-radius: var(--radius-md);
     padding: 8px 11px;
     word-break: break-word;
-    font-size: 12.5px;
-    line-height: 1.45;
+    font-size: var(--text-md);
+    line-height: var(--text-md-lh);
   }
 
   .msg-card.user {
@@ -894,9 +921,67 @@
   }
 
   .msg-card.peer {
-    background: var(--accent-bg);
-    border-color: var(--accent-border);
+    background: var(--bg-secondary);
+    border-color: var(--border-primary);
+    border-left: 2.5px solid var(--text-tertiary);
     font-size: 12px;
+  }
+  .msg-card.peer.peer-queued {
+    background: var(--warning-bg);
+    border-color: var(--warning-border);
+    border-left-color: var(--warning);
+  }
+  .msg-card.peer.peer-delivered {
+    background: var(--success-bg);
+    border-color: var(--success-border);
+    border-left-color: var(--success);
+  }
+  .msg-card.peer.peer-failed {
+    background: var(--danger-bg);
+    border-color: var(--danger-border);
+    border-left-color: var(--danger);
+  }
+  .peer-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 4px;
+  }
+  .peer-route {
+    font-size: 11px;
+    font-weight: 500;
+    color: var(--text-secondary);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .peer-status {
+    font-size: 10px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    padding: 1px 6px;
+    border-radius: 999px;
+    background: var(--bg-primary);
+    border: 1px solid var(--border-secondary);
+    color: var(--text-secondary);
+    flex-shrink: 0;
+  }
+  .msg-card.peer.peer-queued .peer-status {
+    color: var(--warning);
+    border-color: var(--warning-border);
+  }
+  .msg-card.peer.peer-delivered .peer-status {
+    color: var(--success);
+    border-color: var(--success-border);
+  }
+  .msg-card.peer.peer-failed .peer-status {
+    color: var(--danger);
+    border-color: var(--danger-border);
+  }
+  .peer-body {
+    color: var(--text-primary);
   }
 
   .msg-role {
@@ -1006,14 +1091,25 @@
   /* Markdown */
   .md p { margin: 0 0 8px; }
   .md p:last-child { margin-bottom: 0; }
-  .md h1, .md h2, .md h3 {
-    margin: 10px 0 5px;
-    font-size: 13px;
-    font-weight: 600;
+  .md h1, .md h2 {
+    margin: 14px 0 6px;
+    font-size: var(--heading-sm);
+    line-height: var(--heading-sm-lh);
+    font-weight: var(--fw-semibold);
+    letter-spacing: -0.01em;
+    color: var(--text-primary);
+  }
+  .md h3 {
+    margin: 12px 0 4px;
+    font-size: var(--heading-xs);
+    line-height: var(--heading-xs-lh);
+    font-weight: var(--fw-semibold);
     letter-spacing: -0.01em;
     color: var(--text-primary);
   }
   .md h1:first-child, .md h2:first-child, .md h3:first-child { margin-top: 0; }
+  .md strong { font-weight: var(--fw-semibold); }
+  .md ol { margin: 4px 0 8px 18px; padding: 0; }
   .md pre {
     background: var(--bg-secondary);
     border: 1px solid var(--border-secondary);
@@ -1021,19 +1117,86 @@
     padding: 8px 10px;
     overflow-x: auto;
     font-family: var(--mono);
-    font-size: 11px;
-    line-height: 1.45;
-    margin: 6px 0;
+    font-size: 0.86em;
+    line-height: 1.5;
+    margin: 8px 0;
   }
   .md code {
     font-family: var(--mono);
-    font-size: 11.5px;
+    font-size: 0.89em;
     color: var(--code-fg);
     background: var(--bg-tertiary);
-    padding: 1px 5px;
-    border-radius: 4px;
+    padding: 1.5px 5px;
+    border-radius: var(--radius-xs);
   }
   .md pre code { background: none; padding: 0; font-size: inherit; color: inherit; }
+  .md table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 8px 0;
+    font-size: var(--text-sm);
+    line-height: var(--text-sm-lh);
+  }
+  .md th, .md td {
+    text-align: left;
+    padding: 6px 8px;
+    border-bottom: 1px solid var(--border-secondary);
+  }
+  .md th {
+    color: var(--text-secondary);
+    font-weight: var(--fw-medium);
+    border-bottom-color: var(--border-primary);
+  }
+  .file-ref {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 0 4px;
+    border-radius: 5px;
+    background: transparent;
+    border: none;
+    color: var(--file-ref-fg);
+    font-family: var(--font);
+    font-size: inherit;
+    font-weight: var(--fw-medium);
+    line-height: 1.45;
+    vertical-align: -1px;
+    text-decoration: none;
+    white-space: nowrap;
+    max-width: 100%;
+    cursor: pointer;
+    transition: background 120ms ease;
+  }
+  .file-ref:hover,
+  .file-ref:focus-visible {
+    background: var(--bg-tertiary);
+  }
+  .file-ref:focus-visible {
+    outline: 1.5px solid var(--ring-primary);
+    outline-offset: 1px;
+  }
+  .file-ref-icon {
+    width: 13px;
+    height: 13px;
+    flex-shrink: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .file-ref-icon svg {
+    width: 13px;
+    height: 13px;
+    display: block;
+  }
+  .file-ref-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .file-ref-line {
+    color: var(--text-tertiary);
+    font-weight: 400;
+    font-size: 11px;
+  }
   .md ul { margin: 4px 0 8px; padding-left: 18px; }
   .md li { margin: 2px 0; }
 
@@ -1291,7 +1454,7 @@
   }
 
   .composer {
-    border: 1px solid var(--border-primary);
+    border: 1px solid var(--border-secondary);
     background: var(--bg-secondary);
     border-radius: var(--radius-lg);
     padding: 8px 10px 7px;
@@ -1301,8 +1464,8 @@
     transition: border-color 140ms ease, box-shadow 140ms ease;
   }
   .composer:focus-within {
-    border-color: var(--ring-primary);
-    box-shadow: 0 0 0 1px var(--ring-primary);
+    border-color: color-mix(in oklab, var(--ring-primary) 45%, var(--border-primary));
+    box-shadow: 0 0 0 1px color-mix(in oklab, var(--ring-primary) 18%, transparent);
   }
 
   .composer textarea {
@@ -1314,7 +1477,8 @@
     color: var(--text-primary);
     border: none;
     padding: 0;
-    font-size: 12.5px;
+    font-family: var(--font);
+    font-size: var(--text-md);
     line-height: 1.45;
     outline: none;
   }
@@ -1323,6 +1487,7 @@
   }
 
   .composer-actions {
+    position: relative;
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -1333,8 +1498,31 @@
   .composer-right {
     display: inline-flex;
     align-items: center;
-    gap: 4px;
+    gap: 5px;
     flex-shrink: 0;
+  }
+
+  .composer-icon-btn {
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    border-radius: 999px;
+    flex-shrink: 0;
+  }
+  .composer-icon-btn svg {
+    width: 14px;
+    height: 14px;
+    flex-shrink: 0;
+  }
+  .composer-icon-btn.btn-subtle {
+    background: var(--bg-tertiary);
+    border-color: var(--border-secondary);
+    color: var(--text-secondary);
+  }
+  .composer-icon-btn.btn-subtle:hover:not(:disabled) {
+    background: color-mix(in oklab, var(--bg-tertiary) 82%, var(--text-primary));
+    border-color: var(--border-primary);
+    color: var(--text-primary);
   }
 
   .footer-left {
@@ -1438,8 +1626,8 @@
           </button>
         </div>
         <div class="composer-right">
-          <button id="interruptBtn" class="btn btn-ghost btn-sm" type="button">Interrupt</button>
-          <button id="steerBtn" class="btn btn-primary btn-sm" type="button">Steer</button>
+          <button id="interruptBtn" class="btn btn-subtle composer-icon-btn" type="button" title="Interrupt &amp; Send (⌘⇧Enter)" aria-label="Interrupt &amp; Send"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.25" y="5.5" width="5" height="5" rx="1.1" fill="currentColor" stroke="none"/><path d="M9 8h4.75"/><path d="M11.5 5.75L13.75 8l-2.25 2.25"/></svg></button>
+          <button id="steerBtn" class="btn btn-primary composer-icon-btn" type="button" title="Steer (Enter)" aria-label="Steer"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.25 12.5V8.75a3.25 3.25 0 0 1 3.25-3.25h4.75"/><path d="M9.5 2.75L12.25 5.5 9.5 8.25"/></svg></button>
         </div>
       </div>
     </section>
@@ -1460,7 +1648,10 @@
   const CHEVRON_SVG = `<svg class="chevron" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 4l4 4-4 4"/></svg>`;
   const CHECK_SVG = `<svg class="popover-check" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 8.5l3 3 6-6.5"/></svg>`;
   const BACK_SVG = `<svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 4l-4 4 4 4"/></svg>`;
-  const SPARKLE_SVG = `<svg class="sparkle-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><defs><linearGradient id="gm-g" x1="2" y1="2" x2="22" y2="22" gradientUnits="userSpaceOnUse"><stop offset="0%" stop-color="#f87171"/><stop offset="35%" stop-color="#facc15"/><stop offset="68%" stop-color="#4ade80"/><stop offset="100%" stop-color="#60a5fa"/></linearGradient></defs><path d="M12 2.5C12.9 8.2 15.8 11.1 21.5 12C15.8 12.9 12.9 15.8 12 21.5C11.1 15.8 8.2 12.9 2.5 12C8.2 11.1 11.1 8.2 12 2.5Z" fill="url(#gm-g)"/></svg>`;
+  function sparkleSvg(suffix) {
+    const p = `gm-${escapeHtml(suffix)}`;
+    return `<svg class="sparkle-icon" viewBox="0 0 296 298" fill="none" aria-hidden="true"><mask id="${p}-a" width="296" height="298" x="0" y="0" maskUnits="userSpaceOnUse" style="mask-type:alpha"><path fill="#3186FF" d="M141.201 4.886c2.282-6.17 11.042-6.071 13.184.148l5.985 17.37a184.004 184.004 0 0 0 111.257 113.049l19.304 6.997c6.143 2.227 6.156 10.91.02 13.155l-19.35 7.082a184.001 184.001 0 0 0-109.495 109.385l-7.573 20.629c-2.241 6.105-10.869 6.121-13.133.025l-7.908-21.296a184 184 0 0 0-109.02-108.658l-19.698-7.239c-6.102-2.243-6.118-10.867-.025-13.132l20.083-7.467A183.998 183.998 0 0 0 133.291 26.28l7.91-21.394Z"/></mask><g mask="url(#${p}-a)"><g filter="url(#${p}-b)"><ellipse cx="163" cy="149" fill="#3689FF" rx="196" ry="159"/></g><g filter="url(#${p}-c)"><ellipse cx="33.5" cy="142.5" fill="#F6C013" rx="68.5" ry="72.5"/></g><g filter="url(#${p}-d)"><ellipse cx="19.5" cy="148.5" fill="#F6C013" rx="68.5" ry="72.5"/></g><g filter="url(#${p}-e)"><path fill="#FA4340" d="M194 10.5C172 82.5 65.5 134.333 22.5 135L144-66l50 76.5Z"/></g><g filter="url(#${p}-f)"><path fill="#FA4340" d="M190.5-12.5C168.5 59.5 62 111.333 19 112L140.5-89l50 76.5Z"/></g><g filter="url(#${p}-g)"><path fill="#14BB69" d="M194.5 279.5C172.5 207.5 66 155.667 23 155l121.5 201 50-76.5Z"/></g><g filter="url(#${p}-h)"><path fill="#14BB69" d="M196.5 320.5C174.5 248.5 68 196.667 25 196l121.5 201 50-76.5Z"/></g></g><defs><filter id="${p}-b" width="464" height="390" x="-69" y="-46" color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse"><feFlood flood-opacity="0" result="BackgroundImageFix"/><feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"/><feGaussianBlur stdDeviation="18"/></filter><filter id="${p}-c" width="265" height="273" x="-99" y="6" color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse"><feFlood flood-opacity="0" result="BackgroundImageFix"/><feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"/><feGaussianBlur stdDeviation="32"/></filter><filter id="${p}-d" width="265" height="273" x="-113" y="12" color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse"><feFlood flood-opacity="0" result="BackgroundImageFix"/><feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"/><feGaussianBlur stdDeviation="32"/></filter><filter id="${p}-e" width="299.5" height="329" x="-41.5" y="-130" color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse"><feFlood flood-opacity="0" result="BackgroundImageFix"/><feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"/><feGaussianBlur stdDeviation="32"/></filter><filter id="${p}-f" width="299.5" height="329" x="-45" y="-153" color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse"><feFlood flood-opacity="0" result="BackgroundImageFix"/><feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"/><feGaussianBlur stdDeviation="32"/></filter><filter id="${p}-g" width="299.5" height="329" x="-41" y="91" color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse"><feFlood flood-opacity="0" result="BackgroundImageFix"/><feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"/><feGaussianBlur stdDeviation="32"/></filter><filter id="${p}-h" width="299.5" height="329" x="-39" y="132" color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse"><feFlood flood-opacity="0" result="BackgroundImageFix"/><feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"/><feGaussianBlur stdDeviation="32"/></filter></defs></svg>`;
+  }
 
   const GEMINI_MODELS = [
     { id: "gemini-neon", name: "Gemini Neon", efforts: ["low", "medium", "high", "xhigh"], defaultEffort: "medium" },
@@ -1476,10 +1667,12 @@
   }
 
   const LOCK_ICON_SVG = `<svg class="perm-opt-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>`;
+  const EDIT_ICON_SVG = `<svg class="perm-opt-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z"/></svg>`;
   const SHIELD_ICON_SVG = `<svg class="perm-opt-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l7 3v6c0 4.5-3 7.8-7 9-4-1.2-7-4.5-7-9V6l7-3z"/></svg>`;
   const SHIELD_ALERT_SVG = `<svg class="perm-opt-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l7 3v6c0 4.5-3 7.8-7 9-4-1.2-7-4.5-7-9V6l7-3z"/><path d="M12 8v4"/><path d="M12 15.5h.01"/></svg>`;
-  const SHIELD_SM_SVG = `<svg class="perm-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l7 3v6c0 4.5-3 7.8-7 9-4-1.2-7-4.5-7-9V6l7-3z"/></svg>`;
   const LOCK_SM_SVG = `<svg class="perm-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>`;
+  const EDIT_SM_SVG = `<svg class="perm-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z"/></svg>`;
+  const SHIELD_SM_SVG = `<svg class="perm-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l7 3v6c0 4.5-3 7.8-7 9-4-1.2-7-4.5-7-9V6l7-3z"/></svg>`;
   const SHIELD_ALERT_SM_SVG = `<svg class="perm-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l7 3v6c0 4.5-3 7.8-7 9-4-1.2-7-4.5-7-9V6l7-3z"/><path d="M12 8v4"/><path d="M12 15.5h.01"/></svg>`;
 
   const PERMISSION_MODES = [
@@ -1491,15 +1684,21 @@
       smIcon: LOCK_SM_SVG,
     },
     {
+      mode: "accept-edits",
+      label: "Accept Edits",
+      desc: "Auto-approve workspace edits; ask before terminal commands.",
+      icon: EDIT_ICON_SVG,
+      smIcon: EDIT_SM_SVG,
+    },
+    {
       mode: "auto",
       label: "Auto",
-      badge: "From settings",
       desc: "Automatically decide if commands run.",
       icon: SHIELD_ICON_SVG,
       smIcon: SHIELD_SM_SVG,
     },
     {
-      mode: "accept-edits",
+      mode: "always-proceed",
       label: "Turbo",
       desc: "Run all commands without restrictions.",
       icon: SHIELD_ALERT_SVG,
@@ -1508,7 +1707,11 @@
   ];
 
   function findPermMeta(mode) {
-    return PERMISSION_MODES.find((p) => p.mode === mode) || PERMISSION_MODES[1];
+    return (
+      PERMISSION_MODES.find((p) => p.mode === mode) ||
+      PERMISSION_MODES.find((p) => p.mode === "auto") ||
+      PERMISSION_MODES[0]
+    );
   }
 
   function findModelMeta(rawModel) {
@@ -1599,7 +1802,7 @@
       "one dark pro": { background: "#282c34", foreground: "#abb2bf", primary: "#61afef", primaryForeground: "#1e222a", codeForeground: "#d193e6", card: "#2f343e", border: "rgba(171, 178, 191, 0.16)", link: "#61afef", success: "#98c379", warning: "#e5c07b", error: "#eb838c" },
       "solarized dark": { background: "#002b36", foreground: "#a6b3b3", primary: "#58ace8", primaryForeground: "#002b36", codeForeground: "#35bdb3", card: "#073642", border: "rgba(147, 161, 161, 0.2)", link: "#58ace8", success: "#a5bf15", warning: "#d9a404", error: "#f27977" },
       "tokyo night": { background: "#1a1b26", foreground: "#c0caf5", primary: "#7aa2f7", primaryForeground: "#15161e", codeForeground: "#bb9af7", card: "#24283b", border: "rgba(192, 202, 245, 0.15)", link: "#7dcfff", success: "#9ece6a", warning: "#e0af68", error: "#f7768e" },
-      "vesper": { background: "#101010", foreground: "#e4e4e4", primary: "#ffc799", primaryForeground: "#101010", codeForeground: "#99ffe4", card: "#181818", border: "rgba(228, 228, 228, 0.13)", link: "#ffc799", success: "#99ffe4", warning: "#ffc799", error: "#ff8080" },
+      "vesper": { background: "#101010", foreground: "#e4e4e4", primary: "#ffc799", primaryForeground: "#101010", codeForeground: "#ffc799", card: "#181818", border: "rgba(228, 228, 228, 0.13)", link: "#6a9fcb", success: "#99ffe4", warning: "#ffc799", error: "#ff8080" },
     },
     light: {
       "catppuccin": { background: "#eff1f5", foreground: "#4c4f69", primary: "#8839ef", primaryForeground: "#ffffff", codeForeground: "#9d2f7f", card: "#e6e9ef", border: "rgba(76, 79, 105, 0.16)", link: "#1a56d6", success: "#256d1b", warning: "#8d5500", error: "#c20e35" },
@@ -1864,6 +2067,7 @@
     pollTimer: null,
     lastConfigWorkerId: null,
     lastStreamKey: "",
+    lastModelPopoverKey: "",
     pickerOpen: false,
     pickerModelId: null,
     permOpen: false,
@@ -1951,26 +2155,184 @@
       .replace(/"/g, "&quot;");
   }
 
-  function renderMarkdown(raw) {
+  const FILE_REF_EXTENSIONS = new Set([
+    "ts", "tsx", "mts", "cts", "js", "jsx", "mjs", "cjs",
+    "html", "htm", "css", "scss", "less", "json", "jsonc",
+    "md", "mdx", "txt", "yml", "yaml", "toml", "xml", "svg",
+    "sh", "bash", "zsh", "py", "rb", "go", "rs", "java", "kt",
+    "swift", "c", "h", "cpp", "hpp", "cs", "php", "sql",
+    "graphql", "gql", "vue", "svelte", "astro", "env", "lock",
+    "log", "csv", "ini", "cfg", "conf",
+  ]);
+  const FILE_REF_BASENAMES = new Set([
+    "Dockerfile", "Makefile", "Procfile", "Gemfile", "Rakefile", "Justfile",
+    "README", "LICENSE", "CHANGELOG", ".gitignore", ".gitattributes",
+    ".editorconfig", ".npmrc", ".nvmrc", ".env", ".env.local", ".env.example",
+    ".prettierrc", ".eslintrc",
+  ]);
+
+  function fileTypeIconSvg(ext) {
+    const e = (ext || "").toLowerCase();
+    if (e === "html" || e === "htm" || e === "xml" || e === "svg" || e === "vue" || e === "svelte" || e === "astro") {
+      return `<svg viewBox="0 0 16 16" fill="none" stroke="#e44d26" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5.5 4.5L2 8l3.5 3.5"/><path d="M10.5 4.5L14 8l-3.5 3.5"/><path d="M9 3.5L7 12.5"/></svg>`;
+    }
+    if (e === "ts" || e === "tsx" || e === "mts" || e === "cts") {
+      return `<svg viewBox="0 0 16 16" fill="none" aria-hidden="true"><rect x="1.5" y="1.5" width="13" height="13" rx="2.5" fill="#3178c6"/><text x="8" y="11.2" text-anchor="middle" fill="#ffffff" font-family="system-ui, sans-serif" font-size="7.5" font-weight="700">TS</text></svg>`;
+    }
+    if (e === "js" || e === "jsx" || e === "mjs" || e === "cjs") {
+      return `<svg viewBox="0 0 16 16" fill="none" aria-hidden="true"><rect x="1.5" y="1.5" width="13" height="13" rx="2.5" fill="#eab308"/><text x="8" y="11.2" text-anchor="middle" fill="#18181b" font-family="system-ui, sans-serif" font-size="7.5" font-weight="700">JS</text></svg>`;
+    }
+    if (e === "css" || e === "scss" || e === "less") {
+      return `<svg viewBox="0 0 16 16" fill="none" stroke="#a78bfa" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M6 3L4.5 13M11.5 3L10 13M3 6h10.5M2.5 10H13"/></svg>`;
+    }
+    if (e === "json" || e === "jsonc") {
+      return `<svg viewBox="0 0 16 16" fill="none" stroke="#eab308" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5.5 3.5C4.2 3.5 4 4.3 4 5.2v1.3c0 .8-.5 1.5-1.2 1.5.7 0 1.2.7 1.2 1.5v1.3c0 .9.2 1.7 1.5 1.7"/><path d="M10.5 3.5c1.3 0 1.5.8 1.5 1.7v1.3c0 .8.5 1.5 1.2 1.5-.7 0-1.2.7-1.2 1.5v1.3c0 .9-.2 1.7-1.5 1.7"/></svg>`;
+    }
+    if (e === "md" || e === "mdx") {
+      return `<svg viewBox="0 0 16 16" fill="none" stroke="#60a5fa" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="3" width="12" height="10" rx="1.8"/><path d="M4.5 10V6l2 2 2-2v4"/><path d="M11.2 6v4m0 0l-1.3-1.3m1.3 1.3l1.3-1.3"/></svg>`;
+    }
+    if (e === "sh" || e === "bash" || e === "zsh") {
+      return `<svg viewBox="0 0 16 16" fill="none" stroke="#4ade80" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 5l3.5 3L3 11"/><path d="M8 11h5"/></svg>`;
+    }
+    return `<svg viewBox="0 0 16 16" fill="none" stroke="var(--text-tertiary)" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 2.5h5.5L13 6v7.5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-10a1 1 0 0 1 1-1z"/><path d="M9.5 2.5V6H13"/></svg>`;
+  }
+
+  function toFileHref(filePath, lineSuffix) {
+    const normalized = filePath.replace(/\\/g, "/");
+    const encoded = normalized
+      .split("/")
+      .map((seg, i) => (i === 0 && /^[a-zA-Z]:$/.test(seg) ? seg : encodeURIComponent(seg)))
+      .join("/");
+    const base = normalized.startsWith("/") ? `file://${encoded}` : `file:///${encoded}`;
+    if (!lineSuffix) return base;
+    return `${base}#L${lineSuffix.replace(/-(\d+)$/, "-L$1")}`;
+  }
+
+  function parseFileRef(raw, baseCwd) {
+    if (!raw || typeof raw !== "string") return null;
+    if (/[\s&()[\]{};=,*?'"<>]/.test(raw)) return null;
+    if (/^(?:https?|mailto):/i.test(raw)) return null;
+    let fullPath = raw;
+    if (fullPath.startsWith("file://")) {
+      fullPath = fullPath.slice("file://".length);
+      fullPath = fullPath.replace(/^\/([a-zA-Z]:\/)/, "$1");
+      try {
+        fullPath = decodeURIComponent(fullPath);
+      } catch {
+        // Keep raw slice if percent-encoding is malformed.
+      }
+    }
+    let lineSuffix = "";
+    const hashLineMatch = fullPath.match(/#L(\d+(?:-L?\d+)?)$/i);
+    if (hashLineMatch) {
+      lineSuffix = hashLineMatch[1].replace(/L/gi, "");
+      fullPath = fullPath.slice(0, -hashLineMatch[0].length);
+    } else {
+      const colonLineMatch = fullPath.match(/:(\d+(?:-\d+)?(?::\d+)?)$/);
+      if (colonLineMatch) {
+        lineSuffix = colonLineMatch[1];
+        fullPath = fullPath.slice(0, -colonLineMatch[0].length);
+      }
+    }
+    if (!fullPath || fullPath.endsWith("/") || fullPath.endsWith("\\")) return null;
+    const segments = fullPath.split(/[/\\]/);
+    const basename = segments[segments.length - 1] || "";
+    if (!basename) return null;
+    const dotIdx = basename.lastIndexOf(".");
+    const ext = dotIdx > 0 ? basename.slice(dotIdx + 1).toLowerCase() : "";
+    if (!FILE_REF_EXTENSIONS.has(ext) && !FILE_REF_BASENAMES.has(basename)) {
+      return null;
+    }
+    let resolvedPath = fullPath;
+    if (
+      !resolvedPath.startsWith("/") &&
+      !/^[a-zA-Z]:[/\\]/.test(resolvedPath) &&
+      typeof baseCwd === "string" &&
+      baseCwd.trim()
+    ) {
+      resolvedPath = `${baseCwd.trim().replace(/[/\\]+$/, "")}/${resolvedPath.replace(/^\.\/+/, "")}`;
+    }
+    return {
+      fullPath: lineSuffix ? `${resolvedPath}:${lineSuffix}` : resolvedPath,
+      href: toFileHref(resolvedPath, lineSuffix),
+      basename,
+      ext,
+      lineSuffix,
+    };
+  }
+
+  function renderFileRefChip(ref) {
+    const lineHtml = ref.lineSuffix
+      ? `<span class="file-ref-line">:${escapeHtml(ref.lineSuffix)}</span>`
+      : "";
+    return `<a class="file-ref" href="${escapeHtml(ref.href)}" title="${escapeHtml(ref.fullPath)}" data-file-href="${escapeHtml(ref.href)}" target="_blank" rel="noopener"><span class="file-ref-icon">${fileTypeIconSvg(ref.ext)}</span><span class="file-ref-name">${escapeHtml(ref.basename)}</span>${lineHtml}</a>`;
+  }
+
+  function renderMarkdown(raw, baseCwd) {
     let text = escapeHtml(raw || "");
+    const codeBlocks = [];
     text = text.replace(/```([a-zA-Z0-9_-]*)\n([\s\S]*?)```/g, (_, _lang, code) => {
-      return `<pre><code>${code}</code></pre>`;
+      const token = `\u0000CODEBLOCK${codeBlocks.length}\u0000`;
+      codeBlocks.push(`<pre><code>${code}</code></pre>`);
+      return token;
     });
-    text = text.replace(/`([^`\n]+)`/g, "<code>$1</code>");
+    text = text.replace(/\[([^\]]+)\]\((file:\/\/[^)\s]+)\)/g, (match, _label, url) => {
+      const ref = parseFileRef(url, baseCwd);
+      return ref ? renderFileRefChip(ref) : match;
+    });
+    text = text.replace(/`([^`\n]+)`/g, (_, inner) => {
+      const ref = parseFileRef(inner, baseCwd);
+      return ref ? renderFileRefChip(ref) : `<code>${inner}</code>`;
+    });
     text = text.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
     text = text.replace(/\*([^*\n]+)\*/g, "<em>$1</em>");
     text = text.replace(/^### (.+)$/gm, "<h3>$1</h3>");
     text = text.replace(/^## (.+)$/gm, "<h2>$1</h2>");
     text = text.replace(/^# (.+)$/gm, "<h1>$1</h1>");
+    text = text.replace(
+      /(^\|[^\n]+\|[ \t]*\n\|[ \t:|-]+\|[ \t]*(?:\n\|[^\n]+\|[ \t]*)*)/gm,
+      (block) => {
+        const rows = block
+          .trim()
+          .split("\n")
+          .map((line) =>
+            line
+              .trim()
+              .replace(/^\||\|$/g, "")
+              .split("|")
+              .map((cell) => cell.trim()),
+          );
+        if (rows.length < 2) return block;
+        const head = `<thead><tr>${rows[0].map((c) => `<th>${c}</th>`).join("")}</tr></thead>`;
+        const bodyRows = rows
+          .slice(2)
+          .map((r) => `<tr>${r.map((c) => `<td>${c}</td>`).join("")}</tr>`)
+          .join("");
+        return `\n\n<table>${head}${bodyRows ? `<tbody>${bodyRows}</tbody>` : ""}</table>\n\n`;
+      },
+    );
     text = text.replace(/^- (.+)$/gm, "<li>$1</li>");
     text = text.replace(/(<li>.*<\/li>\n?)+/g, (m) => `<ul>${m}</ul>`);
+    text = text.replace(/^\d+\. (.+)$/gm, "<oli>$1</oli>");
+    text = text.replace(/(<oli>.*<\/oli>\n?)+/g, (m) => `<ol>${m.replace(/<(\/?)oli>/g, "<$1li>")}</ol>`);
     const parts = text.split(/\n{2,}/).map((p) => {
       const t = p.trim();
       if (!t) return "";
-      if (t.startsWith("<pre>") || t.startsWith("<h") || t.startsWith("<ul>")) return t;
+      if (
+        t.startsWith("\u0000CODEBLOCK") ||
+        t.startsWith("<pre>") ||
+        t.startsWith("<h") ||
+        t.startsWith("<ul>") ||
+        t.startsWith("<ol>") ||
+        t.startsWith("<table>")
+      ) {
+        return t;
+      }
       return `<p>${t.replace(/\n/g, "<br>")}</p>`;
     });
-    return parts.join("");
+    return parts
+      .join("")
+      .replace(/\u0000CODEBLOCK(\d+)\u0000/g, (_, idx) => codeBlocks[Number(idx)] || "");
   }
 
   function getActiveWorker() {
@@ -2176,6 +2538,7 @@
   function closePicker() {
     state.pickerOpen = false;
     state.pickerModelId = null;
+    state.lastModelPopoverKey = "";
     els.modelPopover.classList.remove("open");
     els.modelPickerBtn.setAttribute("aria-expanded", "false");
   }
@@ -2205,7 +2568,7 @@
         <span class="perm-opt-left">
           ${opt.icon}
           <span class="perm-opt-text">
-            <span class="perm-opt-title">${escapeHtml(opt.label)}${opt.badge ? `<span class="perm-opt-badge">${escapeHtml(opt.badge)}</span>` : ""}</span>
+            <span class="perm-opt-title">${escapeHtml(opt.label)}</span>
             <span class="perm-opt-desc">${escapeHtml(opt.desc)}</span>
           </span>
         </span>
@@ -2220,8 +2583,9 @@
     }
   }
 
-  function renderModelPopover(worker) {
+  function renderModelPopover(worker, force = false) {
     if (!state.pickerOpen || !worker) {
+      state.lastModelPopoverKey = "";
       els.modelPopover.classList.remove("open");
       els.modelPickerBtn.setAttribute("aria-expanded", "false");
       return;
@@ -2230,64 +2594,115 @@
     els.modelPickerBtn.setAttribute("aria-expanded", "true");
     const activeMeta = findModelMeta(worker.model);
     const activeEffort = (worker.thought_level || activeMeta.defaultEffort).toLowerCase();
-    const flyoutModel = state.pickerModelId
-      ? GEMINI_MODELS.find((m) => m.id === state.pickerModelId) || activeMeta
-      : null;
+    const popoverKey = `${activeMeta.id}:${activeEffort}`;
+    if (!force && state.lastModelPopoverKey === popoverKey) {
+      return;
+    }
+    state.lastModelPopoverKey = popoverKey;
 
     els.modelPopover.innerHTML = `<div class="popover-header"><span>Model</span></div>`;
 
     const flyout = document.createElement("div");
-    flyout.className = "effort-flyout" + (flyoutModel ? " open" : "");
-    if (flyoutModel) {
+    flyout.className = "effort-flyout";
+    const rowByModelId = new Map();
+
+    const updateEffortFlyout = (modelId, anchorRow) => {
+      for (const [id, r] of rowByModelId.entries()) {
+        r.classList.toggle("hovered", id === modelId);
+      }
+      const flyoutModel = modelId ? GEMINI_MODELS.find((m) => m.id === modelId) : null;
+      if (!flyoutModel) {
+        flyout.classList.remove("open");
+        flyout.innerHTML = "";
+        return;
+      }
+      const checkedEffort =
+        flyoutModel.id === activeMeta.id ? activeEffort : flyoutModel.defaultEffort;
       flyout.innerHTML = `<div class="popover-header"><span>Thinking effort</span></div>`;
+      let firstEffRow = null;
       for (const eff of flyoutModel.efforts) {
-        const isCurrent = flyoutModel.id === activeMeta.id && eff === activeEffort;
+        const isChecked = eff === checkedEffort;
         const effRow = document.createElement("button");
         effRow.type = "button";
-        effRow.className = "popover-row" + (isCurrent ? " selected" : "");
+        effRow.className = "popover-row" + (isChecked ? " active" : "");
         effRow.innerHTML = `
           <span class="popover-row-left"><span class="popover-row-name">${escapeHtml(formatEffort(eff))}</span></span>
-          <span class="popover-row-right">${isCurrent ? CHECK_SVG : ""}</span>
+          <span class="popover-row-right">${isChecked ? CHECK_SVG : ""}</span>
         `;
         effRow.onclick = (e) => {
           e.stopPropagation();
           closePicker();
           void applyConfig({ model: flyoutModel.id, thought_level: eff });
         };
+        effRow.onkeydown = (e) => {
+          if (e.key === "ArrowLeft") {
+            e.preventDefault();
+            e.stopPropagation();
+            if (anchorRow && typeof anchorRow.focus === "function") {
+              anchorRow.focus();
+            }
+          }
+        };
+        if (!firstEffRow) firstEffRow = effRow;
         flyout.appendChild(effRow);
       }
-    }
+      const offsetTop = typeof anchorRow?.offsetTop === "number" ? anchorRow.offsetTop : 0;
+      flyout.style.top = `${Math.max(0, offsetTop - 4)}px`;
+      flyout.classList.add("open");
+      return firstEffRow;
+    };
 
     for (const m of GEMINI_MODELS) {
       const isActive = m.id === activeMeta.id;
-      const isFocused = state.pickerModelId === m.id;
-      const shownEffort = isActive ? formatEffort(activeEffort) : formatEffort(m.defaultEffort);
+      const targetEffort = isActive ? activeEffort : m.defaultEffort;
+      const shownEffort = formatEffort(targetEffort);
       const row = document.createElement("button");
       row.type = "button";
-      row.className = "popover-row" + (isActive || isFocused ? " selected" : "");
+      row.className = "popover-row" + (isActive ? " active" : "");
       row.innerHTML = `
         <span class="popover-row-left">
-          ${SPARKLE_SVG}
+          ${sparkleSvg(`opt-${m.id}`)}
           <span class="popover-row-name">${escapeHtml(m.name)}</span>
           <span class="popover-row-effort">${escapeHtml(shownEffort)}</span>
         </span>
-        <span class="popover-row-right">${CHEVRON_SVG}</span>
+        <span class="popover-row-right">${isActive ? CHECK_SVG : CHEVRON_SVG}</span>
       `;
       row.onmouseenter = () => {
-        if (state.pickerModelId !== m.id) {
+        state.pickerModelId = m.id;
+        updateEffortFlyout(m.id, row);
+      };
+      row.onfocus = () => {
+        state.pickerModelId = m.id;
+        updateEffortFlyout(m.id, row);
+      };
+      row.onkeydown = (e) => {
+        if (e.key === "ArrowRight") {
+          e.preventDefault();
+          e.stopPropagation();
           state.pickerModelId = m.id;
-          renderModelPopover(worker);
+          const firstEffRow = updateEffortFlyout(m.id, row);
+          if (firstEffRow && typeof firstEffRow.focus === "function") {
+            firstEffRow.focus();
+          }
         }
       };
       row.onclick = (e) => {
         e.stopPropagation();
-        state.pickerModelId = m.id;
-        renderModelPopover(worker);
+        closePicker();
+        void applyConfig({ model: m.id, thought_level: targetEffort });
       };
+      rowByModelId.set(m.id, row);
       els.modelPopover.appendChild(row);
     }
 
     els.modelPopover.appendChild(flyout);
+    els.modelPopover.onmouseleave = () => {
+      state.pickerModelId = null;
+      updateEffortFlyout(null, null);
+    };
+    if (state.pickerModelId && rowByModelId.has(state.pickerModelId)) {
+      updateEffortFlyout(state.pickerModelId, rowByModelId.get(state.pickerModelId));
+    }
   }
 
   // ---- @mention Autocomplete ----
@@ -2298,14 +2713,6 @@
     state.mentionQuery = "";
     state.mentionIndex = 0;
     els.mentionPopover.classList.remove("open");
-  }
-
-  function formatWorkerLabel(id) {
-    if (!id) return "?";
-    if (String(id).toLowerCase() === "main") return "@main";
-    const found = state.workers.find((w) => w.worker_id === id);
-    if (found && found.name) return `@${found.name}`;
-    return String(id);
   }
 
   function parseLeadingMention(text) {
@@ -2466,7 +2873,7 @@
     els.closeWorkerBtn.style.display = "inline-flex";
     const meta = findModelMeta(worker.model);
     const effortLabel = formatEffort(worker.thought_level || meta.defaultEffort);
-    els.modelPickerLabel.innerHTML = `${SPARKLE_SVG}<span class="model-name">${escapeHtml(meta.name)}</span> <span class="model-effort">${escapeHtml(effortLabel)}</span>`;
+    els.modelPickerLabel.innerHTML = `${sparkleSvg("trigger")}<span class="model-name">${escapeHtml(meta.name)}</span> <span class="model-effort">${escapeHtml(effortLabel)}</span>`;
     els.modelPickerLabel.style.display = "inline-flex";
     els.modelPickerLabel.style.alignItems = "center";
     els.modelPickerLabel.style.gap = "6px";
@@ -2578,7 +2985,8 @@
       worker.status === "steering" ||
       worker.status === "needs_permission" ||
       worker.status === "starting";
-    const streamKey = `${worker.worker_id}|${worker.status}|${events.length}|${lastEv ? lastEv.seq : 0}|${appliedCount}|${permKey}`;
+    const workersKey = state.workers.map((w) => `${w.worker_id}:${w.name || ""}`).join(",");
+    const streamKey = `${worker.worker_id}|${worker.status}|${events.length}|${lastEv ? lastEv.seq : 0}|${appliedCount}|${permKey}|${workersKey}`;
     if (streamKey === state.lastStreamKey) {
       return;
     }
@@ -2669,7 +3077,7 @@
       flushWorkGroup(false);
       const div = document.createElement("div");
       div.className = "msg-assistant md";
-      div.innerHTML = renderMarkdown(assistantBuf);
+      div.innerHTML = renderMarkdown(assistantBuf, worker.cwd);
       frag.appendChild(div);
       assistantBuf = "";
     };
@@ -2755,9 +3163,30 @@
         workGroup.body.appendChild(details);
       } else if (ev.type === "peer_message") {
         flushWorkGroup(false);
+        const formatAgentLabel = (id) => {
+          if (!id) return "?";
+          if (id === "main") return "main";
+          const match = state.workers.find((w) => w.worker_id === id);
+          if (!match) return id;
+          const name = (match.name || "").trim() || match.worker_id;
+          if (name === match.worker_id) return name;
+          const dupCount = state.workers.filter(
+            (w) => ((w.name || "").trim() || w.worker_id) === name,
+          ).length;
+          return dupCount > 1 ? `${name} (${match.worker_id})` : name;
+        };
+        const rawStatus = String(ev.status || "sent").toLowerCase();
+        const statusClass =
+          rawStatus === "delivered"
+            ? "delivered"
+            : rawStatus === "queued" || rawStatus === "pending"
+              ? "queued"
+              : rawStatus === "failed" || rawStatus === "error"
+                ? "failed"
+                : "sent";
         const div = document.createElement("div");
-        div.className = "msg-card peer";
-        div.innerHTML = `<div class="msg-role">${escapeHtml(formatWorkerLabel(ev.sender))} → ${escapeHtml(formatWorkerLabel(ev.recipient))} (${escapeHtml(ev.status || "")})</div><div>${escapeHtml(ev.text || "")}</div>`;
+        div.className = `msg-card peer peer-${statusClass}`;
+        div.innerHTML = `<div class="peer-header"><span class="peer-route">${escapeHtml(formatAgentLabel(ev.sender))} → ${escapeHtml(formatAgentLabel(ev.recipient))}</span><span class="peer-status">${escapeHtml(ev.status || "sent")}</span></div><div class="peer-body">${escapeHtml(ev.text || "")}</div>`;
         frag.appendChild(div);
       } else if (ev.type === "error") {
         flushWorkGroup(false);
@@ -2808,40 +3237,47 @@
 
   function renderComposer(worker) {
     const hasPending = state.pendingPermissions.length > 0;
-    const disabled = !worker || worker.status === "closed";
+    const hasInput = Boolean(els.promptInput.value.trim());
+    const disabled = !worker || worker.status === "closed" || !hasInput;
     const mention = parseLeadingMention(els.promptInput.value || "");
     const canMessage = Boolean(hostCapabilities.message);
 
     if (mention && mention.kind === "main") {
-      els.steerBtn.textContent = "Send → @main";
-      els.steerBtn.className = "btn btn-primary btn-sm";
-      els.steerBtn.disabled = !canMessage;
+      els.steerBtn.className = "btn btn-primary composer-icon-btn";
+      els.steerBtn.title = "Send → @main (Enter)";
+      els.steerBtn.setAttribute("aria-label", "Send to @main");
+      els.steerBtn.disabled = !canMessage || !mention.body;
       els.interruptBtn.disabled = true;
       els.promptInput.placeholder = "Send message to main chat…";
     } else if (mention && mention.kind === "ambiguous") {
-      els.steerBtn.textContent = "Ambiguous @";
-      els.steerBtn.className = "btn btn-warn btn-sm";
+      els.steerBtn.className = "btn btn-warn composer-icon-btn";
+      els.steerBtn.title = "Ambiguous @ mention";
+      els.steerBtn.setAttribute("aria-label", "Ambiguous @ mention");
       els.steerBtn.disabled = false;
       els.interruptBtn.disabled = true;
       els.promptInput.placeholder = "Multiple workers share this name — pick a worker ID…";
     } else if (mention && mention.kind === "worker" && worker && mention.worker.worker_id !== worker.worker_id) {
       const target = mention.worker;
       const isBusy = target.status === "running" || target.status === "steering";
-      els.steerBtn.textContent = `${isBusy ? "Steer" : "Send"} → @${mention.label}`;
-      els.steerBtn.className = "btn btn-primary btn-sm";
-      els.steerBtn.disabled = false;
-      els.interruptBtn.disabled = false;
+      const actionLabel = `${isBusy ? "Steer" : "Send"} → @${mention.label}`;
+      els.steerBtn.className = "btn btn-primary composer-icon-btn";
+      els.steerBtn.title = `${actionLabel} (Enter)`;
+      els.steerBtn.setAttribute("aria-label", actionLabel);
+      els.steerBtn.disabled = !mention.body;
+      els.interruptBtn.disabled = !mention.body;
       els.promptInput.placeholder = `Message @${mention.label} (Enter) or interrupt & send (⌘⇧Enter)…`;
     } else {
       els.steerBtn.disabled = disabled;
       els.interruptBtn.disabled = disabled;
       if (hasPending) {
-        els.steerBtn.textContent = "Deny & Steer";
-        els.steerBtn.className = "btn btn-warn btn-sm";
+        els.steerBtn.className = "btn btn-warn composer-icon-btn";
+        els.steerBtn.title = "Deny & Steer (Enter)";
+        els.steerBtn.setAttribute("aria-label", "Deny & Steer");
         els.promptInput.placeholder = "Permission open — Enter denies & steers…";
       } else {
-        els.steerBtn.textContent = "Steer";
-        els.steerBtn.className = "btn btn-primary btn-sm";
+        els.steerBtn.className = "btn btn-primary composer-icon-btn";
+        els.steerBtn.title = "Steer (Enter)";
+        els.steerBtn.setAttribute("aria-label", "Steer");
         els.promptInput.placeholder = "Steer active worker mid-turn (Enter) or Interrupt & Send (⌘⇧Enter)…";
       }
     }
@@ -2972,7 +3408,7 @@
       });
       if (res && res.isError) {
         els.promptInput.value = rawPrompt;
-        renderComposer(worker);
+        renderComposer(getActiveWorker());
         showToast(res.content?.[0]?.text || "Steer rejected");
       } else {
         showToast(denyPending ? "Denied & steered" : "Steer queued");
@@ -2980,7 +3416,7 @@
       void pollOnce(true);
     } catch (err) {
       els.promptInput.value = rawPrompt;
-      renderComposer(worker);
+      renderComposer(getActiveWorker());
       showToast(`Error: ${err.message}`);
     }
   }
@@ -2988,6 +3424,7 @@
   async function doInterrupt() {
     const worker = getActiveWorker();
     const rawPrompt = els.promptInput.value.trim();
+    if (!rawPrompt) return;
     const mention = parseLeadingMention(rawPrompt);
 
     if (mention && mention.kind === "ambiguous") {
@@ -3016,7 +3453,7 @@
         });
         if (res && res.isError) {
           els.promptInput.value = rawPrompt;
-          renderComposer(worker);
+          renderComposer(getActiveWorker());
           showToast(res.content?.[0]?.text || `Interrupt failed for @${mention.label}`);
         } else {
           showToast(`Interrupted & sent to @${mention.label}`);
@@ -3024,7 +3461,7 @@
         void pollOnce(true);
       } catch (err) {
         els.promptInput.value = rawPrompt;
-        renderComposer(worker);
+        renderComposer(getActiveWorker());
         showToast(`Error: ${err.message}`);
       }
       return;
@@ -3045,21 +3482,19 @@
     try {
       const res = await callServerTool("interrupt_worker", {
         worker_id: worker.worker_id,
-        ...(prompt ? { prompt } : {}),
+        prompt,
       });
       if (res && res.isError) {
         els.promptInput.value = rawPrompt;
         renderComposer(getActiveWorker());
         showToast(res.content?.[0]?.text || "Interrupt failed");
       } else {
-        showToast(prompt ? "Interrupted & sent" : "Interrupted");
+        showToast("Interrupted & sent");
       }
       void pollOnce(true);
     } catch (err) {
-      if (rawPrompt) {
-        els.promptInput.value = rawPrompt;
-        renderComposer(worker);
-      }
+      els.promptInput.value = rawPrompt;
+      renderComposer(getActiveWorker());
       showToast(`Error: ${err.message}`);
     }
   }
@@ -3178,6 +3613,17 @@
   }
 
   // ---- Wire UI Events ----
+  els.stream.addEventListener("click", (e) => {
+    const link =
+      e.target && typeof e.target.closest === "function" ? e.target.closest("a.file-ref") : null;
+    if (!link) return;
+    const url = link.getAttribute("data-file-href") || link.getAttribute("href");
+    if (!url) return;
+    if (connected) {
+      e.preventDefault();
+      void rpcRequest("ui/open-link", { url }).catch(() => {});
+    }
+  });
   els.steerBtn.addEventListener("click", () => void doSteer());
   els.interruptBtn.addEventListener("click", () => void doInterrupt());
   els.modelPickerBtn.addEventListener("click", (e) => {
@@ -3185,13 +3631,8 @@
     closePermPicker();
     closeMention();
     state.pickerOpen = !state.pickerOpen;
-    if (state.pickerOpen) {
-      const w = getActiveWorker();
-      state.pickerModelId = w ? findModelMeta(w.model).id : null;
-    } else {
-      state.pickerModelId = null;
-    }
-    renderModelPopover(getActiveWorker());
+    state.pickerModelId = null;
+    renderModelPopover(getActiveWorker(), true);
   });
   els.permPickerBtn.addEventListener("click", (e) => {
     e.stopPropagation();

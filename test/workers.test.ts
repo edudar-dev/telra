@@ -1016,6 +1016,7 @@ describe("sidebar @mention routing", () => {
       const classSet = new Set<string>();
       const listeners = new Map<string, Array<(...args: unknown[]) => void>>();
       const children: Array<Record<string, unknown>> = [];
+      const attrs = new Map<string, string>();
       const el: Record<string, unknown> = {
         tagName: tag.toUpperCase(),
         id: "",
@@ -1051,9 +1052,13 @@ describe("sidebar @mention routing", () => {
           const list = listeners.get(type) ?? [];
           for (const fn of list) fn(event);
         },
-        setAttribute: () => {},
-        removeAttribute: () => {},
-        getAttribute: () => null,
+        setAttribute: (name: string, value: string) => {
+          attrs.set(name, String(value));
+        },
+        removeAttribute: (name: string) => {
+          attrs.delete(name);
+        },
+        getAttribute: (name: string) => attrs.get(name) ?? null,
         setSelectionRange: () => {},
         appendChild: (child: Record<string, unknown>) => {
           children.push(child);
@@ -1211,7 +1216,11 @@ describe("sidebar @mention routing", () => {
       selectionStart: number;
       dispatch: (type: string, ev?: Record<string, unknown>) => void;
     };
-    const steerBtn = harness.getEl("steerBtn") as { textContent: string; disabled: boolean };
+    const steerBtn = harness.getEl("steerBtn") as {
+      title: string;
+      disabled: boolean;
+      getAttribute: (name: string) => string | null;
+    };
     const toast = harness.getEl("toast") as { textContent: string };
     const stream = harness.getEl("stream") as {
       children: Array<{ children: Array<{ innerHTML: string }> }>;
@@ -1220,9 +1229,10 @@ describe("sidebar @mention routing", () => {
       children: Array<{ innerHTML: string }>;
     };
 
-    // 1) peer_message card uses human-readable @name labels
+    // 1) peer_message card uses human-readable labels and lifecycle status pill
     const renderedHtml = JSON.stringify(stream.children);
-    assert.ok(renderedHtml.includes("@implementer → @reviewer (sent)"), renderedHtml);
+    assert.ok(renderedHtml.includes("implementer → reviewer"), renderedHtml);
+    assert.ok(renderedHtml.includes('class=\\"peer-status\\">sent</span>'), renderedHtml);
 
     // 2) getMentionCandidates filters closed workers and shows duplicate active workers
     promptInput.value = "@";
@@ -1234,21 +1244,21 @@ describe("sidebar @mention routing", () => {
     assert.ok(mentionHtml.includes("w-3") && mentionHtml.includes("w-4"));
     assert.ok(!mentionHtml.includes("closed-one"));
 
-    // 3) Composer previews update dynamically
+    // 3) Composer previews update dynamically via icon button title/aria-label
     promptInput.value = "@reviewer please check";
     promptInput.selectionStart = promptInput.value.length;
     promptInput.dispatch("input");
-    assert.equal(steerBtn.textContent, "Steer → @reviewer");
+    assert.equal(steerBtn.getAttribute("aria-label"), "Steer → @reviewer");
 
     promptInput.value = "@main status update";
     promptInput.selectionStart = promptInput.value.length;
     promptInput.dispatch("input");
-    assert.equal(steerBtn.textContent, "Send → @main");
+    assert.equal(steerBtn.getAttribute("aria-label"), "Send to @main");
 
     promptInput.value = "@dup ambiguous";
     promptInput.selectionStart = promptInput.value.length;
     promptInput.dispatch("input");
-    assert.equal(steerBtn.textContent, "Ambiguous @");
+    assert.equal(steerBtn.getAttribute("aria-label"), "Ambiguous @ mention");
 
     // 4) @main routes via ui/message
     promptInput.value = "@main status update";
@@ -1380,7 +1390,7 @@ describe("sidebar @mention routing", () => {
       value: string;
       dispatch: (type: string, ev?: Record<string, unknown>) => void;
     };
-    const steerBtn = harness.getEl("steerBtn") as { textContent: string; disabled: boolean };
+    const steerBtn = harness.getEl("steerBtn") as { title: string; disabled: boolean };
     const interruptBtn = harness.getEl("interruptBtn") as { disabled: boolean };
     const toast = harness.getEl("toast") as { textContent: string };
 
@@ -1414,7 +1424,7 @@ describe("sidebar @mention routing", () => {
     await harness.flush();
     assert.equal(promptInput.value, "urgent follow-up");
     assert.equal(toast.textContent, "WORKER_CLOSED: already stopped");
-    assert.equal(steerBtn.textContent, "Steer");
+    assert.equal(steerBtn.title, "Steer (Enter)");
     assert.equal(steerBtn.disabled, false);
     assert.equal(interruptBtn.disabled, false);
 
@@ -1456,6 +1466,8 @@ describe("sidebar @mention routing", () => {
     harness.respond(thirdInterrupt.id, { content: [{ type: "text", text: "ok" }] });
     await harness.flush();
     assert.equal(promptInput.value, "");
+    assert.equal(steerBtn.disabled, true);
+    assert.equal(interruptBtn.disabled, true);
     assert.equal(toast.textContent, "Interrupted & sent");
   });
 });
