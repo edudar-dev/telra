@@ -13,11 +13,14 @@ function renderSwitcher() {
     const selectBtn = document.createElement("button");
     selectBtn.type = "button";
     selectBtn.className = "pill-select";
+    const isStale = Boolean(state.pollStale);
     const statusDetail =
       w.last_seq !== undefined && w.last_seq !== null
         ? `${w.status} · seq ${w.last_seq}`
         : w.status;
-    const tabLabel = `${workerName} · ${statusDetail}`;
+    const tabLabel = isStale
+      ? `${workerName} · ${statusDetail} (stale)`
+      : `${workerName} · ${statusDetail}`;
     selectBtn.title = tabLabel;
     selectBtn.setAttribute("aria-label", tabLabel);
     if (w.worker_id === state.activeWorkerId) {
@@ -27,7 +30,7 @@ function renderSwitcher() {
       .filter(Boolean)
       .join("·");
     selectBtn.innerHTML = `
-      <span class="dot ${escapeHtml(w.status)}"></span>
+      <span class="dot ${escapeHtml(w.status)}${isStale ? " stale" : ""}"></span>
       <span>${escapeHtml(workerName)}</span>
       ${badge ? `<span class="pill-badge">${escapeHtml(badge)}</span>` : ""}
     `;

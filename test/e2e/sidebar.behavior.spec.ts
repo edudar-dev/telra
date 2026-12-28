@@ -1160,4 +1160,109 @@ test.describe("Telra sidebar behavior", () => {
     await harness.assertNoHorizontalOverflow();
     harness.assertHealthy();
   });
+
+  test("surfaces stale polling warning, freezes live timer, and recovers on valid poll", async ({
+    page,
+  }) => {
+    const events: MockEvent[] = [
+      {
+        seq: 1,
+        ts: "2026-12-27T11:59:55.000Z",
+        type: "tool_call",
+        tool_call_id: "tc-poll-1",
+        title: "run_checks",
+        status: "in_progress",
+      },
+    ];
+    let pollMode: "active" | "isError" | "rpcError" | "recovered" = "active";
+
+    const harness = await mountSidebar(page, {
+      initialPoll: () =>
+        makePollPayload({
+          workers: [{ ...WORKER_AUTH, status: "running", last_seq: 1 }],
+          active_worker_id: WORKER_AUTH.worker_id,
+          events,
+          next_seq: 1,
+        }),
+      onToolCall: (name) => {
+        if (name !== "poll_events") return undefined;
+        if (pollMode === "isError") {
+          return {
+            isError: true,
+            content: [{ type: "text", text: "Unknown tool: poll_events" }],
+          };
+        }
+        if (pollMode === "rpcError") {
+          throw new Error("RPC connection lost");
+        }
+        return undefined;
+      },
+    });
+
+    const warningsBar = harness.frame.locator("#warningsBar");
+    const activeDot = harness.frame.locator("#switcher .pill .dot").first();
+    const timer = harness.frame.locator(".work-group > summary .live-timer").first();
+
+    // Initially healthy and actively pulsing
+    await expect(warningsBar).toBeHidden();
+    await expect(timer).toContainText("Working for");
+    await expect(timer).toHaveAttribute("data-live-start");
+    await expect(activeDot).toHaveClass(/running/);
+    await expect(activeDot).not.toHaveClass(/stale/);
+    const initialAnim = await activeDot.evaluate((el) => getComputedStyle(el).animationName);
+    expect(initialAnim).not.toBe("none");
+
+    // First 2 failures stay below threshold
+    pollMode = "isError";
+    await harness.waitForPollCount(3);
+    await expect(warningsBar).toBeHidden();
+    await expect(activeDot).not.toHaveClass(/stale/);
+
+    // 3rd failure surfaces stale warning and pauses active indicator + live timer
+    pollMode = "rpcError";
+    await harness.waitForPollCount(4);
+    await expect(warningsBar).toBeVisible();
+    await expect(warningsBar).toContainText("Polling disconnected");
+    await expect(warningsBar).toContainText("RPC connection lost");
+    await expect(warningsBar).toContainText("Reload the panel");
+    await expect(activeDot).toHaveClass(/stale/);
+    const staleAnim = await activeDot.evaluate((el) => getComputedStyle(el).animationName);
+    expect(staleAnim).toBe("none");
+    await expect(timer).toHaveClass(/stale/);
+    await expect(timer).toContainText("(stale)");
+    await expect(timer).not.toHaveAttribute("data-live-start");
+
+    // Advancing wall clock must not keep ticking the stale timer
+    const frozenText = await timer.textContent();
+    await page.clock.runFor(3000);
+    await expect(timer).toHaveText(frozenText ?? "");
+
+    // Recovery clears warning and applies latest idle status
+    pollMode = "recovered";
+    harness.setPollHandler(
+      makePollPayload({
+        workers: [{ ...WORKER_AUTH, status: "idle", last_seq: 2 }],
+        active_worker_id: WORKER_AUTH.worker_id,
+        events: [
+          ...events,
+          {
+            seq: 2,
+            ts: "2026-12-27T11:59:59.000Z",
+            type: "tool_call_update",
+            tool_call_id: "tc-poll-1",
+            title: "run_checks",
+            status: "completed",
+          },
+        ],
+        next_seq: 2,
+      }),
+    );
+    await expect(warningsBar).toBeHidden();
+    await expect(activeDot).toHaveClass(/idle/);
+    await expect(activeDot).not.toHaveClass(/stale/);
+    await expect(timer).toContainText("Worked for");
+    await expect(timer).not.toHaveClass(/stale/);
+    await harness.assertNoHorizontalOverflow();
+    harness.assertHealthy();
+  });
 });

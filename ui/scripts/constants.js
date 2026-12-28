@@ -78,3 +78,4 @@ export function findModelMeta(rawModel) {
 export const CONTEXT_USAGE_WARN_PCT = 75;
 export const CONTEXT_USAGE_HIGH_PCT = 90;
 export const MAIN_MESSAGE_RETRY_DELAY_MS = 15000;
+export const POLL_ERROR_THRESHOLD = 3;
