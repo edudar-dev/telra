@@ -44,7 +44,7 @@
     "start:mcp": "node src/mcp-server.ts"
   },
   "engines": {
-    "node": ">=22.6.0"
+    "node": "^22.18.0 || >=23.6.0"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.12",
