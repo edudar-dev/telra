@@ -58,7 +58,8 @@ token burn.
   `list_workers`, `get_worker_result`, `open_workers_pane`.
 - **App-only (sidebar UI):** `poll_events`, `steer_worker`, `interrupt_worker`,
   `resolve_permission`, `set_worker_config`, `close_worker`.
-- **Worker-visible (`tether_bus` loopback MCP):** `post_message`.
+- **Worker-visible (`tether_bus` loopback MCP):** `post_message`, `spawn_worker`,
+  `follow_up_worker`, `get_worker_result`, `list_workers`, `close_worker`.
 
 ## Install & Reload
 
@@ -138,5 +139,7 @@ npm run validate
 - `TETHER_DATA_DIR`: Override the runtime/state directory (defaults to
   `/tmp/tether-<uid>`).
 - `TETHER_SIDEBAR_HTML`: Override the path to `ui/sidebar.html`.
+- `TETHER_MAX_SPAWN_DEPTH`: Maximum nested child-worker spawn depth allowed via
+  `tether_bus` (defaults to `2`).
 - `AGY_ACP_BIN`: Override the `agy` binary path.
 - `TETHER_DEBUG=1`: Forward `agy acp` stderr lines to daemon stderr.

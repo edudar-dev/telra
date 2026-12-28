@@ -66,6 +66,18 @@ export async function startDaemon(options: DaemonServerOptions = {}): Promise<Ru
   const token = crypto.randomBytes(24).toString("hex");
   const processPerSession =
     options.processPerSession ?? process.env.TETHER_PROCESS_PER_SESSION === "1";
+  const envMaxSpawnDepthRaw = process.env.TETHER_MAX_SPAWN_DEPTH;
+  const envMaxSpawnDepth =
+    envMaxSpawnDepthRaw !== undefined && envMaxSpawnDepthRaw.trim() !== ""
+      ? Number(envMaxSpawnDepthRaw)
+      : undefined;
+  const maxSpawnDepth =
+    options.maxSpawnDepth ??
+    (typeof envMaxSpawnDepth === "number" &&
+    Number.isInteger(envMaxSpawnDepth) &&
+    envMaxSpawnDepth >= 0
+      ? envMaxSpawnDepth
+      : undefined);
 
   const manager = new WorkerManager({
     acpCommand: options.acpCommand,
@@ -76,6 +88,7 @@ export async function startDaemon(options: DaemonServerOptions = {}): Promise<Ru
     enableLoopbackMcp: options.enableLoopbackMcp ?? true,
     enableAutoMentionHandoff: options.enableAutoMentionHandoff,
     maxAutoMentionHops: options.maxAutoMentionHops,
+    maxSpawnDepth,
     cancelSettleTimeoutMs: options.cancelSettleTimeoutMs,
   });
   await manager.start();

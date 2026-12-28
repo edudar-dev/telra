@@ -5,19 +5,10 @@ import {
   type WorkerResultPayload,
   type WorkerSummary,
 } from "./types.ts";
+import { toCompactWorkerSummaries } from "./worker-views.ts";
 
 export function toCompactList(workers: WorkerSummary[]) {
-  return workers.map((w) => ({
-    worker_id: w.worker_id,
-    conversation_id: w.conversation_id,
-    name: w.name,
-    model: w.model,
-    thought_level: w.thought_level,
-    mode: w.mode,
-    status: w.status,
-    pending_permissions: w.pending_permissions,
-    last_seq: w.last_seq,
-  }));
+  return toCompactWorkerSummaries(workers);
 }
 
 export function extractConversationIdFromMeta(meta?: Record<string, unknown>): string {

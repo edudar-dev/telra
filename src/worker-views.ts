@@ -1,5 +1,6 @@
 import {
   normalizeConversationId,
+  type CompactWorkerSummary,
   type ConversationSummary,
   type MainInboxMessage,
   type PendingPermissionSummary,
@@ -9,6 +10,22 @@ import {
   type WorkerSummary,
 } from "./types.ts";
 import type { WorkerRecord } from "./worker-record.ts";
+
+export function toCompactWorkerSummaries(workers: WorkerSummary[]): CompactWorkerSummary[] {
+  return workers.map((w) => ({
+    worker_id: w.worker_id,
+    conversation_id: w.conversation_id,
+    ...(w.parent_worker_id ? { parent_worker_id: w.parent_worker_id } : {}),
+    depth: w.depth,
+    name: w.name,
+    model: w.model,
+    thought_level: w.thought_level,
+    mode: w.mode,
+    status: w.status,
+    pending_permissions: w.pending_permissions,
+    last_seq: w.last_seq,
+  }));
+}
 
 export function toWorkerSummary(
   worker: WorkerRecord,
@@ -20,6 +37,8 @@ export function toWorkerSummary(
   return {
     worker_id: worker.workerId,
     conversation_id: worker.conversationId,
+    ...(worker.parentWorkerId ? { parent_worker_id: worker.parentWorkerId } : {}),
+    depth: worker.depth,
     name: worker.name,
     cwd: worker.cwd,
     session_id: worker.sessionId,
@@ -200,6 +219,8 @@ export function buildWorkerResult(
   return {
     worker_id: worker.workerId,
     conversation_id: worker.conversationId,
+    ...(worker.parentWorkerId ? { parent_worker_id: worker.parentWorkerId } : {}),
+    depth: worker.depth,
     name: worker.name,
     status: worker.status,
     model: worker.model,
