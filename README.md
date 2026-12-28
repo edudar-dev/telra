@@ -62,28 +62,68 @@ token burn.
 - **Worker-visible (`telra_bus` loopback MCP):** `post_message`, `spawn_worker`,
   `follow_up_worker`, `get_worker_result`, `list_workers`, `close_worker`.
 
-## Install & Reload
+## Install, Upgrade, Uninstall
 
-Requires Node.js `>=22.6.0` (native TypeScript execution; runtime has zero external
-dependencies).
+Requires Node.js `^22.18.0 || >=23.6.0` (native TypeScript execution; zero runtime
+dependencies), Antigravity's `agy` CLI and `bash` (on Windows, from Git for Windows or
+WSL; Windows is untested).
+
+### Install
+
+From the latest release, add this address as a marketplace in Antigravity's plugin
+manager, then install **telra** from it (`agy plugin install telra@telra`):
+
+```text
+https://github.com/edudar-dev/telra/releases/latest/download/marketplace.json
+```
+
+Or install straight from GitHub. This takes the current `main` branch, which may be ahead
+of the latest release:
 
 ```bash
-# Link or copy into Antigravity's global plugins directory
+agy plugin install https://github.com/edudar-dev/telra
+```
+
+To allow a single `telra-ctl` command prefix, put it on `PATH`:
+
+```bash
+mkdir -p ~/.local/bin && ln -sf ~/.gemini/config/plugins/telra/bin/telra-ctl ~/.local/bin/telra-ctl
+```
+
+### Upgrade
+
+Run the `agy plugin install` command you installed with again; it replaces the installed
+copy. Then stop the old background daemon so the next
+call starts the new one (this ends running workers):
+
+```bash
+~/.gemini/config/plugins/telra/bin/telra-ctl stop-daemon
+```
+
+### Uninstall
+
+```bash
+~/.gemini/config/plugins/telra/bin/telra-ctl stop-daemon
+agy plugin uninstall telra
+rm -f ~/.local/bin/telra-ctl
+```
+
+## Working on the plugin
+
+Link your checkout in place of an installed release:
+
+```bash
 ln -s "$(pwd)" ~/.gemini/config/plugins/telra
-
-# Optional: put telra-ctl on PATH so callers can allow a single `telra-ctl` prefix
-mkdir -p ~/.local/bin && ln -sf "$(pwd)/bin/telra-ctl" ~/.local/bin/telra-ctl
-
-# Validate strictly
-agy plugin validate --strict .
 ```
 
 To reload after edits:
 
 - Toggle **Telra** in Antigravity **MCP Servers** settings, or restart just the
   `telra_workers` server.
-- For UI-only edits to `ui/sidebar.html`, reopening the Telra pane picks up changes
-  immediately without rebuilding (read via `TELRA_SIDEBAR_HTML`).
+- For UI-only edits under `ui/`, reopening the Telra pane picks up changes immediately
+  without rebuilding (read via `TELRA_SIDEBAR_HTML`).
+
+Releases are described in [docs/releasing.md](docs/releasing.md).
 
 ## Development & Verification
 
@@ -110,6 +150,10 @@ npm run format:check
 
 # Validate plugin manifest and files strictly (requires local agy CLI)
 npm run validate
+
+# Check versions agree, and build the release assets from HEAD into dist/
+npm run check:version
+npm run build:release
 ```
 
 ## Protocol Invariants
