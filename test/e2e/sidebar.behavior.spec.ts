@@ -74,6 +74,7 @@ test.describe("Telra sidebar behavior", () => {
     await promptInput.fill("@");
     await expect(mentionPopover).toHaveClass(/open/);
 
+    const pollsBeforeClose = (await harness.getToolCalls("poll_events")).length;
     await harness.frame.locator("#switcher .pill .pill-close").click();
     await expect(harness.frame.locator("#toast")).toContainText("Worker closed");
     await expect(harness.frame.locator("#stream .empty")).toContainText(
@@ -90,15 +91,18 @@ test.describe("Telra sidebar behavior", () => {
     await page.keyboard.press("Tab");
     await expect(promptInput).not.toBeFocused();
 
-    // Spawning a new worker restores the composer
+    // Wait for the post-close poll to settle and update the mock handler before respawning
+    await harness.waitForPollCount(pollsBeforeClose + 1);
+    const respawnedPayload = makePollPayload({
+      conversation_id: "conv-closing",
+      workers: [WORKER_DB],
+      active_worker_id: WORKER_DB.worker_id,
+      events: PERMISSION_EVENTS,
+      next_seq: 7,
+    });
+    harness.setPollHandler(respawnedPayload);
     await harness.sendNotification("ui/notifications/tool-result", {
-      structuredContent: makePollPayload({
-        conversation_id: "conv-closing",
-        workers: [WORKER_DB],
-        active_worker_id: WORKER_DB.worker_id,
-        events: PERMISSION_EVENTS,
-        next_seq: 7,
-      }),
+      structuredContent: respawnedPayload,
     });
     await expect(harness.frame.locator("#switcher .pill")).toContainText("db-migrator");
     await expect(composerWrap).toBeVisible();

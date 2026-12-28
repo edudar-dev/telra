@@ -503,6 +503,15 @@ describe("sidebar unscoped conversation discovery & host lock-in", () => {
     assert.equal(interruptBtn.disabled, true);
     assert.equal(mentionPopover.classList.contains("open"), false);
 
+    // clearConversationCache() cleared promptInput on attach; re-populate @main to verify the guard on the scoped empty screen
+    promptInput.value = "@main hello";
+    promptInput.selectionStart = promptInput.value.length;
+    promptInput.dispatch("input");
+    assert.equal(composerWrap.style.display, "none");
+    assert.equal(steerBtn.disabled, true);
+    assert.equal(interruptBtn.disabled, true);
+    assert.equal(mentionPopover.classList.contains("open"), false);
+
     // Spawning an active worker restores composer; closing the last worker hides it and closes mention popover
     harness.sendFromHost({
       jsonrpc: "2.0",
