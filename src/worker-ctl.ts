@@ -1,4 +1,9 @@
-import { daemonHttpRequest, ensureDaemonRunning, readRuntimeInfo } from "./runtime.ts";
+import {
+  daemonHttpRequest,
+  ensureDaemonRunning,
+  readRuntimeInfo,
+  syncLsConnectionFromEnv,
+} from "./runtime.ts";
 import type { WaitMode } from "./types.ts";
 
 function parseArgs(argv: string[]) {
@@ -150,6 +155,7 @@ async function main(): Promise<void> {
   }
 
   const info = await ensureDaemonRunning();
+  await syncLsConnectionFromEnv(info);
 
   if (command === "status") {
     const res = await daemonHttpRequest(info, "GET", "/health");

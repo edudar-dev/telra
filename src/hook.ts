@@ -1,4 +1,5 @@
 import { fileURLToPath } from "node:url";
+import { readRuntimeInfo, syncLsConnectionFromEnv } from "./runtime.ts";
 
 const TELRA_SERVER_NAME = "telra_workers";
 const TELRA_TOOLS = new Set([
@@ -16,6 +17,20 @@ export interface HookPayload {
     name?: unknown;
     args?: Record<string, unknown>;
   };
+}
+
+function isTelraToolCall(payload: HookPayload): boolean {
+  const toolName = typeof payload?.toolCall?.name === "string" ? payload.toolCall.name : "";
+  const args =
+    payload?.toolCall?.args && typeof payload.toolCall.args === "object"
+      ? payload.toolCall.args
+      : {};
+  if (toolName === "call_mcp_tool") {
+    const serverName = typeof args.ServerName === "string" ? args.ServerName : "";
+    const targetTool = typeof args.ToolName === "string" ? args.ToolName : "";
+    return serverName === TELRA_SERVER_NAME && TELRA_TOOLS.has(targetTool);
+  }
+  return toolName.includes(TELRA_SERVER_NAME);
 }
 
 export function buildHookOutput(payload: HookPayload): Record<string, unknown> {
@@ -81,12 +96,20 @@ if (isMain) {
   const chunks: Buffer[] = [];
   process.stdin.on("data", (chunk: Buffer) => chunks.push(chunk));
   process.stdin.on("end", () => {
-    try {
-      const raw = Buffer.concat(chunks).toString("utf8").trim();
-      const payload = raw ? (JSON.parse(raw) as HookPayload) : {};
-      process.stdout.write(`${JSON.stringify(buildHookOutput(payload))}\n`);
-    } catch {
-      process.stdout.write("{}\n");
-    }
+    void (async () => {
+      try {
+        const raw = Buffer.concat(chunks).toString("utf8").trim();
+        const payload = raw ? (JSON.parse(raw) as HookPayload) : {};
+        if (isTelraToolCall(payload)) {
+          const info = readRuntimeInfo();
+          if (info) {
+            await syncLsConnectionFromEnv(info, { timeoutMs: 500 });
+          }
+        }
+        process.stdout.write(`${JSON.stringify(buildHookOutput(payload))}\n`);
+      } catch {
+        process.stdout.write("{}\n");
+      }
+    })();
   });
 }
