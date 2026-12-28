@@ -219,6 +219,7 @@ rl.on("line", async (line) => {
 
     if (text.includes("[EMIT_INVALID_USAGE]")) {
       emitUpdate(sessionId, { sessionUpdate: "usage_update", used: "bad", size: 0 });
+      emitUpdate(sessionId, { sessionUpdate: "usage_update", used: 10, size: 0.5 });
       emitChunk(sessionId, "usage:invalid");
       send({ jsonrpc: "2.0", id, result: { stopReason: "end_turn" } });
       return;

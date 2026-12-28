@@ -309,7 +309,7 @@ export class WorkerManager extends EventEmitter {
         used >= 0 &&
         typeof size === "number" &&
         Number.isFinite(size) &&
-        size > 0
+        size >= 1
       ) {
         worker.contextUsage = {
           used: Math.floor(used),

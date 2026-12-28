@@ -1671,7 +1671,7 @@
 
   <footer class="footer">
     <span id="footerStatus" class="footer-left">Connecting…</span>
-    <span id="contextUsage" class="context-usage" style="display:none"></span>
+    <span id="contextUsage" class="context-usage" style="display:none"><span class="context-usage-track" aria-hidden="true"><span id="contextUsageFill" class="context-usage-fill"></span></span><span id="contextUsageLabel"></span></span>
   </footer>
 </div>
 <div id="toast" class="toast"></div>
@@ -2156,6 +2156,8 @@
     interruptBtn: document.getElementById("interruptBtn"),
     footerStatus: document.getElementById("footerStatus"),
     contextUsage: document.getElementById("contextUsage"),
+    contextUsageFill: document.getElementById("contextUsageFill"),
+    contextUsageLabel: document.getElementById("contextUsageLabel"),
     toast: document.getElementById("toast"),
   };
 
@@ -3304,41 +3306,49 @@
 
     if (worker) {
       els.footerStatus.innerHTML = `<span class="dot ${escapeHtml(worker.status)}"></span><span>${escapeHtml(worker.status)} · seq ${escapeHtml(worker.last_seq)}</span>`;
-      const usage = worker.context_usage;
-      if (
-        usage &&
-        typeof usage.used === "number" &&
-        Number.isFinite(usage.used) &&
-        usage.used >= 0 &&
-        typeof usage.size === "number" &&
-        Number.isFinite(usage.size) &&
-        usage.size > 0
-      ) {
-        const rawPct = (usage.used / usage.size) * 100;
-        const pct = Math.round(rawPct);
-        const fillPct = Math.min(100, Math.max(0, rawPct));
-        const level = rawPct >= 90 ? "high" : rawPct >= 75 ? "warn" : "normal";
-        const label = `Context usage: ${usage.used.toLocaleString()} / ${usage.size.toLocaleString()} tokens (${pct}%)`;
-        els.contextUsage.style.display = "";
-        els.contextUsage.dataset.level = level;
-        els.contextUsage.title = label;
-        els.contextUsage.setAttribute("aria-label", label);
-        els.contextUsage.innerHTML = `<span class="context-usage-track" aria-hidden="true"><span class="context-usage-fill" style="width:${fillPct.toFixed(1)}%"></span></span><span>${pct}%</span>`;
-      } else {
-        els.contextUsage.style.display = "none";
-        delete els.contextUsage.dataset.level;
-        els.contextUsage.removeAttribute("title");
-        els.contextUsage.removeAttribute("aria-label");
-        els.contextUsage.innerHTML = "";
-      }
     } else {
       els.footerStatus.textContent = connected ? "Ready" : "Connecting…";
-      els.contextUsage.style.display = "none";
-      delete els.contextUsage.dataset.level;
-      els.contextUsage.removeAttribute("title");
-      els.contextUsage.removeAttribute("aria-label");
-      els.contextUsage.innerHTML = "";
     }
+  }
+
+  const CONTEXT_USAGE_WARN_PCT = 75;
+  const CONTEXT_USAGE_HIGH_PCT = 90;
+
+  function renderContextUsage(worker) {
+    const usage = worker?.context_usage;
+    if (
+      usage &&
+      typeof usage.used === "number" &&
+      Number.isFinite(usage.used) &&
+      usage.used >= 0 &&
+      typeof usage.size === "number" &&
+      Number.isFinite(usage.size) &&
+      usage.size >= 1
+    ) {
+      const rawPct = (usage.used / usage.size) * 100;
+      const pct = Math.round(rawPct);
+      const fillPct = Math.min(100, Math.max(0, rawPct));
+      const level =
+        rawPct >= CONTEXT_USAGE_HIGH_PCT
+          ? "high"
+          : rawPct >= CONTEXT_USAGE_WARN_PCT
+            ? "warn"
+            : "normal";
+      const label = `Context usage: ${usage.used.toLocaleString()} / ${usage.size.toLocaleString()} tokens (${pct}%)`;
+      els.contextUsage.style.display = "";
+      els.contextUsage.dataset.level = level;
+      els.contextUsage.title = label;
+      els.contextUsage.setAttribute("aria-label", label);
+      els.contextUsageFill.style.width = `${fillPct.toFixed(1)}%`;
+      els.contextUsageLabel.textContent = `${pct}%`;
+      return;
+    }
+    els.contextUsage.style.display = "none";
+    delete els.contextUsage.dataset.level;
+    els.contextUsage.removeAttribute("title");
+    els.contextUsage.removeAttribute("aria-label");
+    els.contextUsageFill.style.width = "0%";
+    els.contextUsageLabel.textContent = "";
   }
 
   function render() {
@@ -3347,6 +3357,7 @@
     renderConfigBar(worker);
     renderStream(worker);
     renderComposer(worker);
+    renderContextUsage(worker);
   }
 
   async function resolvePermission(workerId, requestId, decision) {
