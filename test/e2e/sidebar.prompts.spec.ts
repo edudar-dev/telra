@@ -10,6 +10,7 @@ import { mountSidebar, type SidebarHarness } from "./host.ts";
 
 const COLLAPSED_LINES = 6;
 const SECOND_LINE_OFFSET_PX = 32;
+const UNBROKEN_LENGTH = 200;
 
 const LONG_PROMPT = Array.from(
   { length: 12 },
@@ -155,6 +156,25 @@ test.describe("Telra sidebar large prompts", () => {
     const midway = await scrollTop();
     await appendChunk(3);
     expect(await scrollTop()).toBe(midway);
+    harness.assertHealthy();
+  });
+
+  test("keeps line breaks and blank lines, wrapping long unbroken lines", async ({ page }) => {
+    const unbroken = "x".repeat(UNBROKEN_LENGTH);
+    const harness = await mountSidebar(page, {
+      initialPoll: promptPayload([
+        { ...PROMPT_EVENTS[0], text: "Goal:\n\n- one\n- two" } as MockEvent,
+        { ...PROMPT_EVENTS[2], text: unbroken } as MockEvent,
+        { ...PROMPT_EVENTS[3], text: "line\n".repeat(COLLAPSED_LINES * 2) } as MockEvent,
+      ]),
+    });
+    const cards = harness.frame.locator(".msg-card.user");
+
+    expect(await visibleLines(cards.nth(0))).toBe(4);
+    expect(await visibleLines(cards.nth(1))).toBeGreaterThan(1);
+    await expect(cards.nth(2)).toHaveClass(/collapsible/);
+    expect(await visibleLines(cards.nth(2))).toBe(COLLAPSED_LINES);
+    await harness.assertNoHorizontalOverflow();
     harness.assertHealthy();
   });
 

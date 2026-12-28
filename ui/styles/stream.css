@@ -209,6 +209,7 @@
 .prompt-text {
   --prompt-collapsed-lines: 6;
   max-height: calc(var(--prompt-collapsed-lines) * 1lh);
+  white-space: pre-wrap;
   overflow: clip;
 }
 .msg-card.user.expanded .prompt-text {
