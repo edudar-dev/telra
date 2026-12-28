@@ -41,7 +41,7 @@
 .composer-actions {
   position: relative;
   display: flex;
-  align-items: center;
+  align-items: flex-end;
   justify-content: space-between;
   gap: 6px;
   min-width: 0;

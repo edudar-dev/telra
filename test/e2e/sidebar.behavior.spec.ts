@@ -498,4 +498,96 @@ test.describe("Tether sidebar behavior", () => {
 
     harness.assertHealthy();
   });
+
+  test("does not clip composer model effort or permission labels at 400px width", async ({
+    page,
+  }) => {
+    const workers = [WORKER_AUTH, WORKER_DB, WORKER_ERR];
+    const harness = await mountSidebar(page, {
+      hostContext: THEME_PRESETS.defaultDark,
+      initialPoll: (args) => {
+        const selected =
+          typeof args.worker_id === "string" && workers.some((w) => w.worker_id === args.worker_id)
+            ? args.worker_id
+            : WORKER_AUTH.worker_id;
+        return makePollPayload({
+          workers,
+          active_worker_id: selected,
+          events: AUTH_EVENTS,
+          next_seq: 10,
+        });
+      },
+    });
+
+    const assertNoTriggerClip = async (expectedEffort: string, expectedPerm: string) => {
+      const modelBtn = harness.frame.locator("#modelPickerBtn");
+      const permBtn = harness.frame.locator("#permPickerBtn");
+      await expect(modelBtn.locator(".model-effort")).toHaveText(expectedEffort);
+      await expect(permBtn).toContainText(expectedPerm);
+
+      const metrics = await harness.frame.locator(".composer-actions").evaluate((actionsEl) => {
+        const mb = actionsEl.querySelector("#modelPickerBtn");
+        const pb = actionsEl.querySelector("#permPickerBtn");
+        const effort = actionsEl.querySelector("#modelPickerBtn .model-effort");
+        const mChev = actionsEl.querySelector("#modelPickerBtn .chevron-down");
+        const pChev = actionsEl.querySelector("#permPickerBtn .chevron-down");
+        if (!mb || !pb || !effort || !mChev || !pChev) {
+          throw new Error("Missing composer trigger elements");
+        }
+        const actionsRect = actionsEl.getBoundingClientRect();
+        const mbRect = mb.getBoundingClientRect();
+        const pbRect = pb.getBoundingClientRect();
+        const effortRect = effort.getBoundingClientRect();
+        const mChevRect = mChev.getBoundingClientRect();
+        const pChevRect = pChev.getBoundingClientRect();
+        return {
+          modelClipped: mb.scrollWidth > mb.clientWidth,
+          permClipped: pb.scrollWidth > pb.clientWidth,
+          effortInsideBtn: effortRect.right <= mbRect.right + 1,
+          mChevInsideBtn: mChevRect.right <= mbRect.right + 1,
+          pChevInsideBtn: pChevRect.right <= pbRect.right + 1,
+          modelInsideActions: mbRect.right <= actionsRect.right + 1,
+          permInsideActions: pbRect.right <= actionsRect.right + 1,
+        };
+      });
+      expect(metrics).toEqual({
+        modelClipped: false,
+        permClipped: false,
+        effortInsideBtn: true,
+        mChevInsideBtn: true,
+        pChevInsideBtn: true,
+        modelInsideActions: true,
+        permInsideActions: true,
+      });
+      await harness.assertNoHorizontalOverflow();
+    };
+
+    await assertNoTriggerClip("High", "Auto");
+
+    await harness.frame
+      .locator("#switcher .pill .pill-select", { hasText: WORKER_DB.name })
+      .click();
+    await assertNoTriggerClip("Low", "Request Review");
+
+    await harness.frame
+      .locator("#switcher .pill .pill-select", { hasText: WORKER_ERR.name })
+      .click();
+    await assertNoTriggerClip("Extra High", "Accept Edits");
+
+    // Verify popovers still clear the wrapped config bar and stay within the 400px viewport
+    await harness.frame.locator("#modelPickerBtn").click();
+    const modelPopover = harness.frame.locator("#modelPopover.open");
+    await expect(modelPopover).toBeVisible();
+    const popBox = await modelPopover.boundingBox();
+    const actionsBox = await harness.frame.locator(".composer-actions").boundingBox();
+    expect(popBox).not.toBeNull();
+    expect(actionsBox).not.toBeNull();
+    if (popBox && actionsBox) {
+      expect(popBox.x).toBeGreaterThanOrEqual(0);
+      expect(popBox.x + popBox.width).toBeLessThanOrEqual(400);
+      expect(popBox.y + popBox.height).toBeLessThanOrEqual(actionsBox.y + 1);
+    }
+
+    harness.assertHealthy();
+  });
 });
