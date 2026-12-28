@@ -164,6 +164,39 @@ function renderStream(worker) {
     const ms = parseTs(ev.ts);
     if (ms > 0 && (grp.startMs === 0 || ms < grp.startMs)) grp.startMs = ms;
     if (ms > 0 && ms > grp.endMs) grp.endMs = ms;
+    return grp;
+  };
+
+  const toolRows = new Map();
+  const pickToolTitle = (existingTitle, ev) => {
+    const incoming = typeof ev.title === "string" ? ev.title : "";
+    if (incoming && (!ev.tool_call_id || incoming !== ev.tool_call_id || !existingTitle)) {
+      return incoming;
+    }
+    return existingTitle || incoming || ev.tool_call_id || "tool";
+  };
+
+  const renderToolDetails = (entry) => {
+    const timing = entry.toolCallId ? toolTiming.get(entry.toolCallId) : null;
+    const toolLive = Boolean(timing && !timing.done && isActiveWorker && timing.startMs > 0);
+    const toolMs =
+      timing && timing.startMs > 0
+        ? Math.max(0, (toolLive ? Date.now() : timing.endMs) - timing.startMs)
+        : 0;
+    const timerHtml =
+      timing && timing.startMs > 0
+        ? `<span class="tool-timer"${toolLive ? ` data-live-start="${timing.startMs}" data-live-compact="1"` : ""}>${formatDuration(toolMs, true)}</span>`
+        : "";
+
+    const bodyData = entry.rawOutput ?? entry.rawInput;
+    const bodyText = bodyData !== undefined ? JSON.stringify(bodyData, null, 2) : "";
+    entry.details.innerHTML = `
+        <summary>
+          <span class="tool-left">${CHEVRON_SVG}<span class="tool-title">${escapeHtml(entry.title)}</span></span>
+          <span class="tool-meta">${timerHtml}<span class="tool-status">${escapeHtml(entry.status)}</span></span>
+        </summary>
+        ${bodyText ? `<div class="tool-body">${escapeHtml(bodyText)}</div>` : ""}
+      `;
   };
 
   const flushWorkGroup = (isFinalGroup) => {
@@ -234,37 +267,37 @@ function renderStream(worker) {
       div.innerHTML = `<span class="steer-tag">${applied ? "applied" : "pending"}</span><span>${escapeHtml(ev.text || "")}</span>`;
       frag.appendChild(div);
     } else if (ev.type === "tool_call" || ev.type === "tool_call_update") {
-      touchWorkGroup(ev);
-      const details = document.createElement("details");
-      details.className = "tool";
-      const toolKey = `${worker.worker_id}:t:${ev.tool_call_id || ev.seq}`;
-      if (state.openTools.has(toolKey)) details.open = true;
-      details.addEventListener("toggle", () => {
-        if (details.open) state.openTools.add(toolKey);
-        else state.openTools.delete(toolKey);
-      });
-
-      const timing = ev.tool_call_id ? toolTiming.get(ev.tool_call_id) : null;
-      const toolLive = Boolean(timing && !timing.done && isActiveWorker && timing.startMs > 0);
-      const toolMs =
-        timing && timing.startMs > 0
-          ? Math.max(0, (toolLive ? Date.now() : timing.endMs) - timing.startMs)
-          : 0;
-      const timerHtml =
-        timing && timing.startMs > 0
-          ? `<span class="tool-timer"${toolLive ? ` data-live-start="${timing.startMs}" data-live-compact="1"` : ""}>${formatDuration(toolMs, true)}</span>`
-          : "";
-
-      const bodyData = ev.raw_output ?? ev.raw_input;
-      const bodyText = bodyData !== undefined ? JSON.stringify(bodyData, null, 2) : "";
-      details.innerHTML = `
-        <summary>
-          <span class="tool-left">${CHEVRON_SVG}<span class="tool-title">${escapeHtml(ev.title || ev.tool_call_id || "tool")}</span></span>
-          <span class="tool-meta">${timerHtml}<span class="tool-status">${escapeHtml(ev.status || "")}</span></span>
-        </summary>
-        ${bodyText ? `<div class="tool-body">${escapeHtml(bodyText)}</div>` : ""}
-      `;
-      workGroup.body.appendChild(details);
+      const existing = ev.tool_call_id ? toolRows.get(ev.tool_call_id) : null;
+      if (existing) {
+        if (existing.group === workGroup) touchWorkGroup(ev);
+        existing.title = pickToolTitle(existing.title, ev);
+        if (ev.status) existing.status = ev.status;
+        if (ev.raw_input !== undefined) existing.rawInput = ev.raw_input;
+        if (ev.raw_output !== undefined) existing.rawOutput = ev.raw_output;
+        renderToolDetails(existing);
+      } else {
+        const group = touchWorkGroup(ev);
+        const details = document.createElement("details");
+        details.className = "tool";
+        const toolKey = `${worker.worker_id}:t:${ev.tool_call_id || ev.seq}`;
+        if (state.openTools.has(toolKey)) details.open = true;
+        details.addEventListener("toggle", () => {
+          if (details.open) state.openTools.add(toolKey);
+          else state.openTools.delete(toolKey);
+        });
+        const entry = {
+          toolCallId: ev.tool_call_id || "",
+          title: pickToolTitle("", ev),
+          status: ev.status || "",
+          rawInput: ev.raw_input,
+          rawOutput: ev.raw_output,
+          details,
+          group,
+        };
+        renderToolDetails(entry);
+        if (ev.tool_call_id) toolRows.set(ev.tool_call_id, entry);
+        group.body.appendChild(details);
+      }
     } else if (ev.type === "diff") {
       touchWorkGroup(ev);
       const details = document.createElement("details");
