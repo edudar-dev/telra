@@ -165,7 +165,11 @@ export async function startDaemon(options: DaemonServerOptions = {}): Promise<Ru
           );
         }
         const updated = archiveWatcher.updateConnection(lsAddress, csrfToken);
-        if (updated && manager.listTrackedConversationIds().length > 0) {
+        if (
+          updated &&
+          archiveWatcher.isEnabled() &&
+          manager.listTrackedConversationIds().length > 0
+        ) {
           void archiveWatcher.checkOnce();
         }
         sendJson(res, 200, {

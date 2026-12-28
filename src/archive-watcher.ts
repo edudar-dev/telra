@@ -158,6 +158,8 @@ export class ConversationArchiveWatcher {
   private lastError: string | null = null;
   private lastSuccessAt: string | null = null;
   private lastDiagnosticKey: string | null = null;
+  private connectionGen = 0;
+  private recheckPending = false;
   private timer: NodeJS.Timeout | null = null;
   private inFlight = false;
   private stopped = false;
@@ -196,6 +198,10 @@ export class ConversationArchiveWatcher {
     this.onDiagnostic(message);
   }
 
+  isEnabled(): boolean {
+    return this.intervalMs > 0;
+  }
+
   updateConnection(lsAddress: string, csrfToken: string): boolean {
     const normalizedUrl = normalizeLoopbackLsUrl(lsAddress);
     const trimmedToken = csrfToken.trim();
@@ -208,8 +214,12 @@ export class ConversationArchiveWatcher {
     this.lsAddressOverride = normalizedUrl;
     this.csrfTokenOverride = trimmedToken;
     if (changed) {
+      this.connectionGen += 1;
       this.lastError = null;
       this.lastDiagnosticKey = null;
+      if (this.inFlight && this.isEnabled()) {
+        this.recheckPending = true;
+      }
     }
     return changed;
   }
@@ -222,7 +232,7 @@ export class ConversationArchiveWatcher {
 
     let state: ArchiveWatcherState;
     let lastError = this.lastError;
-    if (this.intervalMs <= 0 && !this.lastError && this.lastSuccessAt === null) {
+    if (!this.isEnabled()) {
       state = "disabled";
     } else if (!hasLsAddress || !hasCsrfToken) {
       state = "waiting_for_credentials";
@@ -247,7 +257,7 @@ export class ConversationArchiveWatcher {
 
   start(): void {
     this.stopped = false;
-    if (this.timer || this.intervalMs <= 0) {
+    if (this.timer || !this.isEnabled()) {
       return;
     }
     this.timer = setInterval(() => {
@@ -258,6 +268,7 @@ export class ConversationArchiveWatcher {
 
   stop(): void {
     this.stopped = true;
+    this.recheckPending = false;
     if (this.timer) {
       clearInterval(this.timer);
       this.timer = null;
@@ -294,28 +305,29 @@ export class ConversationArchiveWatcher {
       return [];
     }
 
+    const gen = this.connectionGen;
     this.inFlight = true;
     const archivedIds: string[] = [];
+    let cycleError: string | null = null;
+    let sawSuccess = false;
     try {
       for (const conversationId of uniqueIds) {
-        if (this.stopped) break;
+        if (this.stopped || this.connectionGen !== gen) break;
         const result = await fetchConversationArchivedResult(conversationId, {
           lsAddress: normalizedUrl,
           csrfToken,
           timeoutMs: this.requestTimeoutMs,
           fetchImpl: this.fetchImpl,
         });
-        if (this.stopped) break;
+        if (this.stopped || this.connectionGen !== gen) break;
         if (!result.ok) {
-          if (result.kind !== "not_found") {
-            this.lastError = result.error;
-            this.emitDiagnosticOnce(`error:${result.error}`, result.error);
+          if (result.kind !== "not_found" && cycleError === null) {
+            cycleError = result.error;
           }
           continue;
         }
-        this.lastError = null;
+        sawSuccess = true;
         this.lastSuccessAt = new Date().toISOString();
-        this.lastDiagnosticKey = null;
         if (!result.archived) continue;
         try {
           await this.onConversationArchived(conversationId);
@@ -324,9 +336,22 @@ export class ConversationArchiveWatcher {
           // Best-effort per conversation so one failure does not stall cleanup of others.
         }
       }
+      if (!this.stopped && this.connectionGen === gen) {
+        if (cycleError !== null) {
+          this.lastError = cycleError;
+          this.emitDiagnosticOnce(`error:${cycleError}`, cycleError);
+        } else if (sawSuccess) {
+          this.lastError = null;
+          this.lastDiagnosticKey = null;
+        }
+      }
       return archivedIds;
     } finally {
       this.inFlight = false;
+      if (!this.stopped && this.recheckPending && this.isEnabled()) {
+        this.recheckPending = false;
+        void this.checkOnce();
+      }
     }
   }
 }

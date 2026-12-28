@@ -957,4 +957,144 @@ describe("daemon archive watcher and /conversations/close route", () => {
       fs.rmSync(runtimeDir, { recursive: true, force: true });
     }
   });
+
+  it("does not trigger catch-up polling or flip status from disabled when archivePollIntervalMs is 0", async () => {
+    const runtimeDir = fs.mkdtempSync(path.join(os.tmpdir(), "telra-archive-disabled-"));
+    let fetchCalls = 0;
+    const daemon = await startDaemon({
+      runtimeDir,
+      transport: "unix",
+      acpCommand: process.execPath,
+      acpArgs: [path.resolve("test/mock-acp-server.ts")],
+      sandbox: false,
+      enableLoopbackMcp: true,
+      archivePollIntervalMs: 0,
+      lsAddress: "",
+      csrfToken: "",
+      archiveFetch: async () => {
+        fetchCalls += 1;
+        return new Response(JSON.stringify({ annotations: { archived: true } }), { status: 200 });
+      },
+    });
+    try {
+      const worker = await daemon.manager.spawnWorker({
+        conversation_id: "conv-disabled",
+        name: "disabled-w",
+        prompt: "ready",
+      });
+      await waitForStatus(daemon.manager, worker.worker_id, "idle");
+
+      const res = await daemonHttpRequest<{
+        ok: boolean;
+        updated: boolean;
+        archive_watcher: { state: string };
+      }>(daemon.info, "POST", "/archive-watcher/config", {
+        ls_address: "127.0.0.1:5555",
+        csrf_token: "tok-disabled",
+      });
+      assert.equal(res.status, 200);
+      assert.equal(res.data.updated, true);
+      assert.equal(res.data.archive_watcher.state, "disabled");
+
+      await delay(50);
+      assert.equal(fetchCalls, 0);
+      assert.equal(daemon.manager.listWorkers("conv-disabled", { strict: true }).length, 1);
+
+      // Even after an explicit checkOnce(), status remains "disabled".
+      await daemon.archiveWatcher.checkOnce();
+      assert.equal(daemon.archiveWatcher.getStatus().state, "disabled");
+      const health = await daemonHttpRequest<{ archive_watcher: { state: string } }>(
+        daemon.info,
+        "GET",
+        "/health",
+      );
+      assert.equal(health.data.archive_watcher.state, "disabled");
+    } finally {
+      await daemon.close();
+      fs.rmSync(runtimeDir, { recursive: true, force: true });
+    }
+  });
+
+  it("drops stale in-flight poll results and runs a follow-up check when credentials change mid-poll", async () => {
+    let releaseFirst!: () => void;
+    const firstGate = new Promise<void>((resolve) => {
+      releaseFirst = resolve;
+    });
+    const diagnostics: string[] = [];
+    const closed: string[] = [];
+    const seenTokens: string[] = [];
+
+    const watcher = new ConversationArchiveWatcher({
+      getConversationIds: () => ["conv-1", "conv-2"],
+      onConversationArchived: (id) => {
+        closed.push(id);
+      },
+      getLsAddress: () => "127.0.0.1:4321",
+      getCsrfToken: () => "tok-old",
+      intervalMs: 60_000,
+      onDiagnostic: (msg) => diagnostics.push(msg),
+      fetchImpl: async (_input, init) => {
+        const headers = init?.headers as Record<string, string>;
+        const token = headers["x-antigravity-csrf-token"] ?? "";
+        seenTokens.push(token);
+        if (token === "tok-old") {
+          await firstGate;
+          return new Response("unauthorized", { status: 401 });
+        }
+        return new Response(JSON.stringify({ annotations: { archived: true } }), { status: 200 });
+      },
+    });
+
+    const firstPoll = watcher.checkOnce();
+    await delay(10);
+
+    // Refresh credentials while the stale poll is still blocked.
+    assert.equal(watcher.updateConnection("127.0.0.1:4322", "tok-new"), true);
+    releaseFirst();
+    await firstPoll;
+
+    // Wait briefly for the queued follow-up checkOnce() to finish.
+    const deadline = Date.now() + 1_000;
+    while (closed.length < 2 && Date.now() < deadline) {
+      await delay(10);
+    }
+
+    // Stale 401 must not have emitted a diagnostic or overwritten status; both archived conversations close on fresh creds.
+    assert.deepEqual(diagnostics, []);
+    assert.equal(watcher.getStatus().state, "active");
+    assert.equal(watcher.getStatus().last_error, null);
+    assert.deepEqual(closed, ["conv-1", "conv-2"]);
+    assert.equal(seenTokens.filter((t) => t === "tok-old").length, 1);
+  });
+
+  it("keeps diagnostic deduplication and error state across cycles when one conversation succeeds and another fails", async () => {
+    const diagnostics: string[] = [];
+    const watcher = new ConversationArchiveWatcher({
+      getConversationIds: () => ["conv-fail", "conv-ok"],
+      onConversationArchived: () => {
+        throw new Error("should not close");
+      },
+      getLsAddress: () => "127.0.0.1:4321",
+      getCsrfToken: () => "tok-ok",
+      intervalMs: 60_000,
+      onDiagnostic: (msg) => diagnostics.push(msg),
+      fetchImpl: async (_input, init) => {
+        const body = JSON.parse(String(init?.body ?? "{}")) as { conversationId?: string };
+        if (body.conversationId === "conv-fail") {
+          return new Response("server error", { status: 500 });
+        }
+        return new Response(JSON.stringify({ annotations: { archived: false } }), { status: 200 });
+      },
+    });
+
+    await watcher.checkOnce();
+    await watcher.checkOnce();
+
+    assert.equal(diagnostics.length, 1);
+    assert.match(diagnostics[0] ?? "", /500/);
+    const status = watcher.getStatus();
+    assert.equal(status.state, "error");
+    assert.match(status.last_error ?? "", /500/);
+    assert.ok(status.last_success_at);
+  });
 });
