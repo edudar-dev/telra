@@ -33,7 +33,7 @@ test.describe("Tether sidebar behavior", () => {
     harness.assertHealthy();
   });
 
-  test("auto-attaches sole conversation and hides switchConvBtn on host lock-in", async ({
+  test("waits on unscoped launch with sole conversation and binds on host tool-input", async ({
     page,
   }) => {
     const harness = await mountSidebar(page, {
@@ -54,18 +54,27 @@ test.describe("Tether sidebar behavior", () => {
       },
     });
 
-    await expect(harness.frame.locator("#switcher .pill")).toContainText("auth-auditor");
-    await expect(harness.frame.locator("#switchConvBtn")).toBeVisible();
+    await expect(harness.frame.locator("#stream .empty")).toContainText(
+      "Waiting for sub-agents in this conversation",
+    );
+    await expect(harness.frame.locator("#stream .empty-browse-btn")).toHaveText(
+      "Select another conversation (1)",
+    );
+    await expect(harness.frame.locator("#switcher .pill")).toHaveCount(0);
+    await expect(harness.frame.locator("#switchConvBtn")).toBeHidden();
 
     await harness.sendNotification("ui/notifications/tool-input", {
       arguments: { conversation_id: "conv-sole-99" },
     });
 
+    await expect(harness.frame.locator("#switcher .pill")).toContainText("auth-auditor");
     await expect(harness.frame.locator("#switchConvBtn")).toBeHidden();
     harness.assertHealthy();
   });
 
-  test("picks from multiple conversations and respects manual detach", async ({ page }) => {
+  test("keeps multi-conversation picker as explicit last-resort fallback and supports Back and Switch detach", async ({
+    page,
+  }) => {
     const harness = await mountSidebar(page, {
       initialPoll: (args) => {
         if (args.conversation_id === "conv-db-migration-02") {
@@ -85,12 +94,28 @@ test.describe("Tether sidebar behavior", () => {
       },
     });
 
+    await expect(harness.frame.locator("#stream .empty")).toContainText(
+      "Waiting for sub-agents in this conversation",
+    );
+    await expect(harness.frame.locator("#stream .conv-item")).toHaveCount(0);
+    await expect(harness.frame.locator("#stream .empty-browse-btn")).toHaveText(
+      "Select another conversation (2)",
+    );
+    await harness.assertNoHorizontalOverflow();
+
+    await harness.frame.locator("#stream .empty-browse-btn").click();
     const items = harness.frame.locator("#stream .conv-item");
     await expect(items).toHaveCount(2);
     await expect(items.nth(1)).toContainText("db-migrator");
     await expect(items.nth(1)).toContainText("1 permission");
     await harness.assertNoHorizontalOverflow();
 
+    await harness.frame.locator("#stream .empty-picker-back").click();
+    await expect(harness.frame.locator("#stream .empty")).toContainText(
+      "Waiting for sub-agents in this conversation",
+    );
+
+    await harness.frame.locator("#stream .empty-browse-btn").click();
     await items.nth(1).click();
     await expect(harness.frame.locator("#switcher .pill")).toContainText("db-migrator");
     await expect(harness.frame.locator("#switchConvBtn")).toBeVisible();

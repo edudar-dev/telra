@@ -23,6 +23,10 @@ test.describe("Tether sidebar visuals", () => {
         available_conversations: MULTI_CONVERSATIONS,
       }),
     });
+    await expect(harness.frame.locator("#stream .empty")).toContainText(
+      "Waiting for sub-agents in this conversation",
+    );
+    await harness.frame.locator("#stream .empty-browse-btn").click();
     await expect(harness.frame.locator("#stream .conv-item")).toHaveCount(2);
     await expect(page).toHaveScreenshot("empty-picker.png");
     harness.assertHealthy();

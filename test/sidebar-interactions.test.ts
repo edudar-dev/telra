@@ -3,7 +3,7 @@ import { describe, it } from "node:test";
 import { createSidebarHarness } from "./helpers/sidebar-harness.ts";
 
 describe("sidebar unscoped conversation discovery & host lock-in", () => {
-  it("auto-attaches sole conversation, hides switchConvBtn on same-ID host upgrade, and blocks detach", async () => {
+  it("waits instead of auto-attaching a sole conversation, and binds immediately on host tool-input", async () => {
     const harness = createSidebarHarness();
     const initReq = harness.postedMessages.find(
       (m): m is { id: number; method: string } =>
@@ -36,7 +36,7 @@ describe("sidebar unscoped conversation discovery & host lock-in", () => {
     assert.ok(firstPoll, "expected initial unscoped poll_events call");
     assert.equal(firstPoll.params.arguments.conversation_id, undefined);
 
-    // Respond with a single available conversation -> triggers auto-attach
+    // Respond with a single available conversation -> must stay in waiting state (no silent auto-attach)
     harness.sendFromHost({
       jsonrpc: "2.0",
       id: firstPoll.id,
@@ -68,8 +68,47 @@ describe("sidebar unscoped conversation discovery & host lock-in", () => {
       style: Record<string, string>;
       listeners: Map<string, Array<() => void>>;
     };
-    assert.equal(switchBtn.style.display, "inline-flex");
+    const stream = harness.elementsById.get("stream") as {
+      children: Array<{
+        className?: string;
+        innerHTML?: string;
+        children: Array<{
+          className?: string;
+          children: Array<{ className?: string; textContent?: string; onclick?: () => void }>;
+        }>;
+      }>;
+    };
+    assert.equal(switchBtn.style.display, "none");
+    const waiting = stream.children.at(-1);
+    assert.equal(waiting?.className, "empty");
+    assert.match(waiting?.innerHTML ?? "", /Waiting for sub-agents in this conversation/);
+    const browseBtn = waiting?.children[0]?.children[0];
+    assert.equal(browseBtn?.textContent, "Select another conversation (1)");
 
+    const pollsBeforeHost = harness.postedMessages.filter(
+      (
+        m,
+      ): m is {
+        id: number;
+        method: string;
+        params: { name: string; arguments: Record<string, unknown> };
+      } =>
+        typeof m === "object" &&
+        m !== null &&
+        (m as { method?: string }).method === "tools/call" &&
+        (m as { params?: { name?: string } }).params?.name === "poll_events",
+    );
+    assert.equal(pollsBeforeHost.length, 1);
+
+    // Host sends conversation_id via tool-input -> binds and polls scoped immediately
+    harness.sendFromHost({
+      jsonrpc: "2.0",
+      method: "ui/notifications/tool-input",
+      params: { arguments: { conversation_id: "conv-sole" } },
+    });
+    await new Promise((r) => setImmediate(r));
+
+    assert.equal(switchBtn.style.display, "none");
     const scopedPoll = harness.postedMessages
       .filter(
         (
@@ -87,14 +126,6 @@ describe("sidebar unscoped conversation discovery & host lock-in", () => {
       .at(-1);
     assert.equal(scopedPoll?.params.arguments.conversation_id, "conv-sole");
 
-    // Host upgrades the same conversation_id via tool-input -> must hide switchConvBtn immediately
-    harness.sendFromHost({
-      jsonrpc: "2.0",
-      method: "ui/notifications/tool-input",
-      params: { arguments: { conversation_id: "conv-sole" } },
-    });
-    assert.equal(switchBtn.style.display, "none");
-
     // Clicking switchConvBtn while host-scoped must be a no-op
     const pollCountBefore = harness.postedMessages.length;
     for (const fn of switchBtn.listeners.get("click") ?? []) fn();
@@ -102,7 +133,7 @@ describe("sidebar unscoped conversation discovery & host lock-in", () => {
     assert.equal(switchBtn.style.display, "none");
   });
 
-  it("renders picker for multiple conversations and respects manual detach without re-auto-attaching", async () => {
+  it("shows waiting fallback by default, opens picker only on explicit action, supports Back and Switch detach", async () => {
     const harness = createSidebarHarness();
     const initReq = harness.postedMessages.find(
       (m): m is { id: number; method: string } =>
@@ -177,15 +208,42 @@ describe("sidebar unscoped conversation discovery & host lock-in", () => {
     const stream = harness.elementsById.get("stream") as {
       children: Array<{
         className?: string;
-        children: Array<{ children: Array<{ onclick?: () => void }> }>;
+        children: Array<{
+          className?: string;
+          children: Array<{
+            className?: string;
+            textContent?: string;
+            onclick?: () => void;
+            children?: Array<{ onclick?: () => void; textContent?: string }>;
+          }>;
+        }>;
       }>;
     };
-    const picker = stream.children.at(-1);
-    assert.equal(picker?.className, "empty-picker");
-    const convList = picker?.children[0];
-    assert.equal(convList?.children.length, 2);
+    const waiting = stream.children.at(-1);
+    assert.equal(waiting?.className, "empty");
+    const browseBtn = waiting?.children[0]?.children[0];
+    assert.equal(browseBtn?.textContent, "Select another conversation (2)");
 
-    // Click second conversation -> manually attaches and shows switchConvBtn
+    // Open picker explicitly -> shows 2 sessions and Back button
+    browseBtn?.onclick?.();
+    await new Promise((r) => setImmediate(r));
+
+    let picker = stream.children.at(-1);
+    assert.equal(picker?.className, "empty-picker");
+    const backBtn = picker?.children[0]?.children[0]?.children?.[1];
+    assert.equal(backBtn?.textContent, "Back");
+    assert.equal(picker?.children[1]?.children.length, 2);
+
+    // Clicking Back returns to waiting state
+    backBtn?.onclick?.();
+    await new Promise((r) => setImmediate(r));
+    assert.equal(stream.children.at(-1)?.className, "empty");
+
+    // Re-open picker and click second conversation -> manually attaches and shows switchConvBtn
+    stream.children.at(-1)?.children[0]?.children[0]?.onclick?.();
+    await new Promise((r) => setImmediate(r));
+    picker = stream.children.at(-1);
+    const convList = picker?.children[1];
     convList?.children[1]?.onclick?.();
     await new Promise((r) => setImmediate(r));
 
@@ -197,7 +255,7 @@ describe("sidebar unscoped conversation discovery & host lock-in", () => {
     const p2 = getLastPoll();
     assert.equal(p2?.params.arguments.conversation_id, "conv-b");
 
-    // Resolve p2 then manually detach -> userDetached prevents re-auto-attaching even with 1 conv
+    // Resolve p2 then manually detach -> opens picker directly even with 1 conv
     harness.sendFromHost({
       jsonrpc: "2.0",
       id: p2?.id,
@@ -248,9 +306,30 @@ describe("sidebar unscoped conversation discovery & host lock-in", () => {
     });
     await new Promise((r) => setImmediate(r));
 
-    // Must remain detached (showing picker) instead of re-auto-attaching
+    // Must remain detached showing picker instead of auto-attaching
     assert.equal(switchBtn.style.display, "none");
+    assert.equal(stream.children.at(-1)?.className, "empty-picker");
     assert.equal(getLastPoll()?.id, p3?.id);
+
+    // If available_conversations becomes empty, picker collapses back to waiting state
+    harness.sendFromHost({
+      jsonrpc: "2.0",
+      method: "ui/notifications/tool-result",
+      params: {
+        structuredContent: {
+          conversation_id: null,
+          workers: [],
+          active_worker_id: null,
+          events: [],
+          pending_permissions: [],
+          next_seq: 0,
+          main_messages: [],
+          available_conversations: [],
+        },
+      },
+    });
+    await new Promise((r) => setImmediate(r));
+    assert.equal(stream.children.at(-1)?.className, "empty");
   });
 
   it("uses unique SVG mask/filter IDs across model selector trigger and popover rows", async () => {

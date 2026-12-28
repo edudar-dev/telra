@@ -17,7 +17,11 @@ function updateLiveTimers() {
 
 function renderStream(worker) {
   if (!worker) {
-    if (!state.conversationId && state.availableConversations.length > 0) {
+    if (
+      !state.conversationId &&
+      state.showConversationPicker &&
+      state.availableConversations.length > 0
+    ) {
       const pickerKey =
         "__picker__:" +
         state.availableConversations
@@ -31,12 +35,30 @@ function renderStream(worker) {
 
       const wrap = document.createElement("div");
       wrap.className = "empty-picker";
-      wrap.innerHTML = `
-        <div class="empty-picker-header">
-          <div class="empty-picker-title">Select a conversation</div>
-          <div class="empty-picker-desc">Opened without a conversation scope. Choose a session with workers to attach.</div>
-        </div>
-      `;
+      const header = document.createElement("div");
+      header.className = "empty-picker-header";
+      const topRow = document.createElement("div");
+      topRow.className = "empty-picker-top";
+      const title = document.createElement("div");
+      title.className = "empty-picker-title";
+      title.textContent = "Select a conversation";
+      const backBtn = document.createElement("button");
+      backBtn.type = "button";
+      backBtn.className = "btn btn-ghost btn-sm empty-picker-back";
+      backBtn.textContent = "Back";
+      backBtn.onclick = () => {
+        state.showConversationPicker = false;
+        render();
+      };
+      topRow.appendChild(title);
+      topRow.appendChild(backBtn);
+      const desc = document.createElement("div");
+      desc.className = "empty-picker-desc";
+      desc.textContent =
+        "No conversation scope provided by the host. Choose another session with workers to attach as a fallback.";
+      header.appendChild(topRow);
+      header.appendChild(desc);
+      wrap.appendChild(header);
       const list = document.createElement("div");
       list.className = "conv-list";
       for (const conv of state.availableConversations) {
@@ -77,7 +99,6 @@ function renderStream(worker) {
           <span class="conv-item-chevron">${CHEVRON_SVG}</span>
         `;
         btn.onclick = () => {
-          state.userDetached = false;
           if (setConversationScope(conv.conversation_id, "manual")) {
             render();
             if (connected) void pollOnce(true);
@@ -99,8 +120,40 @@ function renderStream(worker) {
       return;
     }
 
-    if (state.lastStreamKey === "__empty__") return;
-    state.lastStreamKey = "__empty__";
+    const otherCount = state.availableConversations.length;
+    const showBrowseFallback = !state.conversationId && otherCount > 0;
+    const emptyKey = state.conversationId
+      ? "__empty_scoped__"
+      : showBrowseFallback
+        ? `__empty_waiting__:${otherCount}`
+        : "__empty_waiting__:0";
+    if (state.lastStreamKey === emptyKey) return;
+    state.lastStreamKey = emptyKey;
+
+    if (!state.conversationId) {
+      const wrap = document.createElement("div");
+      wrap.className = "empty";
+      wrap.innerHTML =
+        "Waiting for sub-agents in this conversation. Ask the main agent to call <code>spawn_worker</code>, and workers will stream live here.";
+      if (showBrowseFallback) {
+        const actions = document.createElement("div");
+        actions.className = "empty-actions";
+        const browseBtn = document.createElement("button");
+        browseBtn.type = "button";
+        browseBtn.className = "btn btn-ghost btn-sm empty-browse-btn";
+        browseBtn.textContent = `Select another conversation (${otherCount})`;
+        browseBtn.onclick = () => {
+          state.showConversationPicker = true;
+          render();
+        };
+        actions.appendChild(browseBtn);
+        wrap.appendChild(actions);
+      }
+      els.stream.innerHTML = "";
+      els.stream.appendChild(wrap);
+      return;
+    }
+
     els.stream.innerHTML = `<div class="empty">No workers in this conversation yet. Ask the main agent to call <code>spawn_worker</code>, and workers will stream live here.</div>`;
     return;
   }

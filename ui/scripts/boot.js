@@ -114,7 +114,7 @@ handlers.ontoolresult = (result) => {
       if (state.scopeSource === "host") {
         state.conversationId = null;
         state.scopeSource = null;
-        state.userDetached = false;
+        state.showConversationPicker = false;
         clearConversationCache();
       } else if (state.conversationId) {
         return;
