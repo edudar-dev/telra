@@ -71,10 +71,11 @@ hook injects.
   prompt. A `name` already used by an open worker gets a `-2`, `-3` suffix. `model`,
   `thought_level` and `mode` apply in that order; `mode` defaults to `auto`. Without a
   `prompt`, it only shows the pane and lists workers.
-- **`follow_up_worker`** (`worker_id`, `prompt`, `interrupt?`): sends another prompt and
-  returns at once. An idle worker starts a new turn and a running one is steered
-  mid-turn, which fails while a permission request is open. With `interrupt: true`, open
-  permission requests and the current turn are cancelled before the prompt is sent.
+- **`follow_up_worker`** (`worker_id`, `prompt`, `interrupt?`): sends another prompt
+  without waiting for the reply. An idle worker starts a new turn and a running one is
+  steered mid-turn, which fails while a permission request is open. With
+  `interrupt: true`, open permission requests and the current turn are cancelled before
+  the prompt is sent, and the call waits up to 5s by default for that turn to settle.
 - **`list_workers`**: compact summaries of the conversation's workers, including closed
   ones: name, status, model, effort, mode, parent, depth and pending permission count.
 - **`get_worker_result`** (`worker_id`, `tail_lines?`): the worker's assistant text from
