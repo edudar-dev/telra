@@ -64,6 +64,28 @@ describe("PreToolUse conversation_id hook", () => {
     });
     assert.deepEqual(otherServer, {});
 
+    // Supports close_worker via call_mcp_tool
+    const closeInjected = buildHookOutput({
+      conversationId: "conv-123",
+      toolCall: {
+        name: "call_mcp_tool",
+        args: {
+          ServerName: "tether_workers",
+          ToolName: "close_worker",
+          Arguments: { worker_id: "w-123" },
+        },
+      },
+    });
+    assert.deepEqual(closeInjected, {
+      decision: "allow",
+      overwrite: {
+        Arguments: {
+          worker_id: "w-123",
+          conversation_id: "conv-123",
+        },
+      },
+    });
+
     // Supports direct MCP tool calls
     const direct = buildHookOutput({
       conversationId: "conv-456",
@@ -288,7 +310,155 @@ describe("daemon + worker-ctl wait", () => {
       });
       assert.equal(daemon.manager.pollEvents(undefined, 0, "conv-ctl-a").main_messages.length, 0);
 
-      // 7) Pane focus handoff: open_workers_pane and top-level spawn_worker bump focus_seq on unscoped polls
+      // 7) worker-ctl close enforces scoping, --conversation-id, --all, and arg validation
+      const noDaemonDir = fs.mkdtempSync("/tmp/agy-no-daemon-");
+      try {
+        const missingNoDaemon = await runCtl(noDaemonDir, ["close"]);
+        assert.equal(missingNoDaemon.code, 2);
+        assert.equal(readRuntimeInfo(noDaemonDir), null);
+
+        const extraNoDaemon = await runCtl(noDaemonDir, [
+          "close",
+          wConvA.worker_id,
+          wConvB.worker_id,
+        ]);
+        assert.equal(extraNoDaemon.code, 2);
+        assert.equal(readRuntimeInfo(noDaemonDir), null);
+      } finally {
+        fs.rmSync(noDaemonDir, { recursive: true, force: true });
+      }
+
+      const missingIdClose = await runCtl(runtimeDir, ["close"]);
+      assert.equal(missingIdClose.code, 2);
+
+      const extraIdClose = await runCtl(runtimeDir, ["close", wConvA.worker_id, wConvB.worker_id]);
+      assert.equal(extraIdClose.code, 2);
+
+      const wrongEnvClose = await runCtl(runtimeDir, ["close", wConvA.worker_id], {
+        ANTIGRAVITY_CONVERSATION_ID: "conv-ctl-b",
+      });
+      assert.equal(wrongEnvClose.code, 1);
+      assert.equal(JSON.parse(wrongEnvClose.stdout).error?.code, "WORKER_NOT_FOUND");
+
+      const unscopedCtlClose = await runCtl(runtimeDir, ["close", wConvA.worker_id]);
+      assert.equal(unscopedCtlClose.code, 1);
+      assert.equal(JSON.parse(unscopedCtlClose.stdout).error?.code, "WORKER_NOT_FOUND");
+
+      const explicitConvClose = await runCtl(runtimeDir, [
+        "close",
+        wConvA.worker_id,
+        "--conversation-id",
+        "conv-ctl-a",
+      ]);
+      assert.equal(
+        explicitConvClose.code,
+        0,
+        `worker-ctl close failed: ${explicitConvClose.stderr}`,
+      );
+      assert.deepEqual(JSON.parse(explicitConvClose.stdout), {
+        worker_id: wConvA.worker_id,
+        status: "closed",
+      });
+
+      const envScopedClose = await runCtl(runtimeDir, ["close", wConvB.worker_id], {
+        ANTIGRAVITY_CONVERSATION_ID: "conv-ctl-b",
+      });
+      assert.equal(envScopedClose.code, 0, `worker-ctl close env failed: ${envScopedClose.stderr}`);
+      assert.deepEqual(JSON.parse(envScopedClose.stdout), {
+        worker_id: wConvB.worker_id,
+        status: "closed",
+      });
+
+      const wConvC = await daemon.manager.spawnWorker({
+        conversation_id: "conv-ctl-c",
+        name: "ctl-c",
+        prompt: "quick-c",
+      });
+      const allFlagClose = await runCtl(runtimeDir, ["close", wConvC.worker_id, "--all"], {
+        ANTIGRAVITY_CONVERSATION_ID: "conv-ctl-other",
+      });
+      assert.equal(allFlagClose.code, 0, `worker-ctl close --all failed: ${allFlagClose.stderr}`);
+      assert.deepEqual(JSON.parse(allFlagClose.stdout), {
+        worker_id: wConvC.worker_id,
+        status: "closed",
+      });
+
+      const wConvC2 = await daemon.manager.spawnWorker({
+        conversation_id: "conv-ctl-c2",
+        name: "ctl-c2",
+        prompt: "quick-c2",
+      });
+      const allFlagBeforeId = await runCtl(runtimeDir, ["close", "--all", wConvC2.worker_id]);
+      assert.equal(allFlagBeforeId.code, 0);
+      assert.deepEqual(JSON.parse(allFlagBeforeId.stdout), {
+        worker_id: wConvC2.worker_id,
+        status: "closed",
+      });
+
+      const wConvD = await daemon.manager.spawnWorker({
+        conversation_id: "conv-ctl-d",
+        name: "ctl-d",
+        prompt: "quick-d",
+      });
+      const mcpCloseResponses = await runMcpSession(
+        [
+          {
+            jsonrpc: "2.0",
+            id: 1,
+            method: "initialize",
+            params: { protocolVersion: "2024-11-05" },
+          },
+          {
+            jsonrpc: "2.0",
+            id: 2,
+            method: "tools/call",
+            params: {
+              name: "close_worker",
+              arguments: { worker_id: wConvD.worker_id, conversation_id: "conv-ctl-d" },
+            },
+          },
+        ],
+        { TETHER_RUNTIME_DIR: runtimeDir },
+      );
+      const mcpCloseRes = mcpCloseResponses.find((r) => r.id === 2)?.result as
+        | { structuredContent?: { worker_id?: string; status?: string } }
+        | undefined;
+      assert.deepEqual(mcpCloseRes?.structuredContent, {
+        worker_id: wConvD.worker_id,
+        status: "closed",
+      });
+
+      const wUnscoped = await daemon.manager.spawnWorker({
+        name: "unscoped-close",
+        prompt: "quick-unscoped",
+      });
+      const listEmptyConv = await runCtl(runtimeDir, ["list", "--conversation-id", ""], {
+        ANTIGRAVITY_CONVERSATION_ID: "conv-ctl-a",
+      });
+      assert.equal(listEmptyConv.code, 0, `worker-ctl list empty failed: ${listEmptyConv.stderr}`);
+      const listEmptyJson = JSON.parse(listEmptyConv.stdout) as {
+        workers: Array<{ worker_id: string }>;
+      };
+      assert.ok(listEmptyJson.workers.some((w) => w.worker_id === wUnscoped.worker_id));
+      assert.ok(!listEmptyJson.workers.some((w) => w.worker_id === wConvA.worker_id));
+      assert.ok(!listEmptyJson.workers.some((w) => w.worker_id === wConvB.worker_id));
+
+      const explicitEmptyConvClose = await runCtl(
+        runtimeDir,
+        ["close", wUnscoped.worker_id, "--conversation-id", ""],
+        { ANTIGRAVITY_CONVERSATION_ID: "conv-ctl-a" },
+      );
+      assert.equal(
+        explicitEmptyConvClose.code,
+        0,
+        `worker-ctl close explicit empty conv failed: ${explicitEmptyConvClose.stderr}`,
+      );
+      assert.deepEqual(JSON.parse(explicitEmptyConvClose.stdout), {
+        worker_id: wUnscoped.worker_id,
+        status: "closed",
+      });
+
+      // 8) Pane focus handoff: open_workers_pane and top-level spawn_worker bump focus_seq on unscoped polls
       const initialUnscoped = daemon.manager.pollEvents(undefined, 0, "");
       assert.equal(initialUnscoped.focus_seq, 0);
       assert.equal(initialUnscoped.focus_conversation_id, null);
@@ -395,6 +565,7 @@ describe("MCP server metadata & visibility split", () => {
       "follow_up_worker",
       "list_workers",
       "get_worker_result",
+      "close_worker",
       "open_workers_pane",
     ]) {
       const tool = byName.get(modelTool);
@@ -409,7 +580,6 @@ describe("MCP server metadata & visibility split", () => {
       "interrupt_worker",
       "resolve_permission",
       "set_worker_config",
-      "close_worker",
       "ack_main_messages",
     ]) {
       const tool = byName.get(appTool);

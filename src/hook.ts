@@ -6,6 +6,7 @@ const TETHER_TOOLS = new Set([
   "follow_up_worker",
   "list_workers",
   "get_worker_result",
+  "close_worker",
   "open_workers_pane",
 ]);
 
