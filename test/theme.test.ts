@@ -1660,6 +1660,10 @@ describe("sidebar unscoped conversation discovery & host lock-in", () => {
     assert.match(html, /--text-md:\s*var\(--font-text-md-size,/);
     assert.match(html, /--text-md-lh:\s*var\(--font-text-md-line-height,/);
     assert.match(html, /--fw-semibold:\s*var\(--font-weight-semibold,/);
+    assert.match(
+      html,
+      /\.msg-card\.user\s*\{[^}]*align-self:\s*flex-end[^}]*border-radius:\s*18px/s,
+    );
   });
 
   it("renders multi-row GFM markdown tables with file-ref chips and inline code in tbody", async () => {
