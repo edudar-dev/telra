@@ -39,13 +39,14 @@ function syncPromptToggle(toggle, expanded) {
   toggle.setAttribute("aria-label", expanded ? "Collapse prompt" : "Show full prompt");
 }
 
+// Compares against the collapsed height instead of collapsing the card: even a momentary collapse
+// shortens the stream and makes the browser clamp its scroll position.
 function overflowsWhenCollapsed(card) {
-  const expanded = card.classList.contains("expanded");
-  card.classList.remove("expanded");
   const body = card.querySelector(".prompt-text");
-  const overflows = body.scrollHeight > body.clientHeight + OVERFLOW_TOLERANCE_PX;
-  card.classList.toggle("expanded", expanded);
-  return overflows;
+  const style = getComputedStyle(body);
+  const collapsedLines = Number(style.getPropertyValue("--prompt-collapsed-lines"));
+  const collapsedHeight = collapsedLines * Number.parseFloat(style.lineHeight);
+  return body.scrollHeight > collapsedHeight + OVERFLOW_TOLERANCE_PX;
 }
 
 // Only a prompt that is actually cut off gets the fade, the pointer and the button.

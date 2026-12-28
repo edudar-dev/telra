@@ -124,6 +124,40 @@ test.describe("Telra sidebar large prompts", () => {
     harness.assertHealthy();
   });
 
+  test("an expanded prompt taller than the pane keeps the scroll position", async ({ page }) => {
+    const tallEvents: MockEvent[] = [
+      { ...PROMPT_EVENTS[0], text: LONG_PROMPT.repeat(5) } as MockEvent,
+    ];
+    const harness = await mountSidebar(page, { initialPoll: promptPayload(tallEvents) });
+    const stream = harness.frame.locator("#stream");
+    const scrollTop = () => stream.evaluate((el) => Math.round(el.scrollTop));
+    const distanceFromBottom = () =>
+      stream.evaluate((el) => Math.round(el.scrollHeight - el.clientHeight - el.scrollTop));
+    const appendChunk = async (seq: number) => {
+      tallEvents.push({
+        seq,
+        ts: "2026-12-27T11:59:40.000Z",
+        type: "assistant_chunk",
+        text: `Chunk ${seq}. `,
+      });
+      harness.setPollHandler(promptPayload(tallEvents));
+      await expect(stream).toContainText(`Chunk ${seq}.`);
+      // Let the resize observer's first callback run before reading the position.
+      await stream.evaluate(() => new Promise((done) => requestAnimationFrame(() => done(null))));
+    };
+
+    await harness.frame.locator(".msg-card.user").click();
+    await stream.evaluate((el) => el.scrollTo(0, el.scrollHeight));
+    await appendChunk(2);
+    expect(await distanceFromBottom()).toBe(0);
+
+    await stream.evaluate((el) => el.scrollTo(0, el.scrollHeight / 2));
+    const midway = await scrollTop();
+    await appendChunk(3);
+    expect(await scrollTop()).toBe(midway);
+    harness.assertHealthy();
+  });
+
   test("updates collapsibility when the pane is resized", async ({ page }) => {
     const harness = await mountPrompts(page);
     const card = harness.frame.locator(".msg-card.user").first();

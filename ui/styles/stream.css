@@ -207,7 +207,8 @@
 }
 /* Every prompt is clipped so that overflow can be measured; short ones never reach the limit. */
 .prompt-text {
-  max-height: 6lh;
+  --prompt-collapsed-lines: 6;
+  max-height: calc(var(--prompt-collapsed-lines) * 1lh);
   overflow: clip;
 }
 .msg-card.user.expanded .prompt-text {
