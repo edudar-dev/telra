@@ -5,8 +5,7 @@
   background: var(--bg-primary);
 }
 
-:root[data-conversation-width] .composer-wrap,
-:root[data-conversation-width] .footer {
+:root[data-conversation-width] .composer-wrap {
   width: 100%;
   max-width: calc(var(--conversation-max-width) + 24px);
   margin-inline: auto;

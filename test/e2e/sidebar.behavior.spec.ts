@@ -515,9 +515,7 @@ test.describe("Tether sidebar behavior", () => {
     harness.assertHealthy();
   });
 
-  test("steps down main conversation width setting for stream, composer, and footer", async ({
-    page,
-  }) => {
+  test("steps down main conversation width setting for stream and composer", async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 720 });
     const harness = await mountSidebar(page, {
       hostContext: { theme: "dark" },
@@ -533,7 +531,6 @@ test.describe("Tether sidebar behavior", () => {
     const composerWrap = harness.frame.locator(".composer-wrap");
     const composer = harness.frame.locator(".composer");
     const stream = harness.frame.locator("#stream");
-    const footer = harness.frame.locator(".footer");
 
     // Fallback: no host width setting -> attribute absent and composer spans full viewport
     await expect(docEl).not.toHaveAttribute("data-conversation-width");
@@ -554,18 +551,15 @@ test.describe("Tether sidebar behavior", () => {
       await expect(docEl).toHaveAttribute("data-conversation-width", expectedAttr);
 
       const composerBox = await composer.boundingBox();
-      const footerBox = await footer.boundingBox();
       const streamPadding = await stream.evaluate((el) => {
         const cs = getComputedStyle(el);
         return Number.parseFloat(cs.paddingLeft) + Number.parseFloat(cs.paddingRight);
       });
       const streamBox = await stream.boundingBox();
       expect(composerBox).not.toBeNull();
-      expect(footerBox).not.toBeNull();
       expect(streamBox).not.toBeNull();
-      if (composerBox && footerBox && streamBox) {
+      if (composerBox && streamBox) {
         expect(Math.abs(composerBox.width - expectedContentWidth)).toBeLessThanOrEqual(2);
-        expect(Math.abs(footerBox.width - (expectedContentWidth + 24))).toBeLessThanOrEqual(2);
         expect(
           Math.abs(streamBox.width - streamPadding - expectedContentWidth),
         ).toBeLessThanOrEqual(2);
