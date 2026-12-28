@@ -369,6 +369,141 @@ describe("tether state machine", () => {
       await manager.shutdown();
     }
   });
+
+  it("rejects followUpWorker with WORKER_CLOSED when worker is closed and idle", async () => {
+    const manager = createManager();
+    try {
+      const spawned = await manager.spawnWorker({
+        name: "close-followup-test",
+        prompt: "initial-task",
+      });
+      await waitForStatus(manager, spawned.worker_id, "idle");
+      await manager.closeWorker(spawned.worker_id);
+
+      const beforePoll = manager.pollEvents(spawned.worker_id, 0);
+      const seqBefore = beforePoll.next_seq;
+      const summaryBefore = manager.listWorkers().find((w) => w.worker_id === spawned.worker_id);
+      assert.equal(summaryBefore?.status, "closed");
+      assert.equal(summaryBefore?.in_flight_prompts, 0);
+
+      await assert.rejects(
+        () => manager.followUpWorker(spawned.worker_id, "after-close", false),
+        (err: unknown) =>
+          err instanceof WorkerError && err.code === "WORKER_CLOSED" && err.statusCode === 409,
+      );
+
+      const afterPoll = manager.pollEvents(spawned.worker_id, seqBefore);
+      assert.equal(afterPoll.events.length, 0);
+      assert.equal(
+        manager.listWorkers().find((w) => w.worker_id === spawned.worker_id)?.status,
+        "closed",
+      );
+    } finally {
+      await manager.shutdown();
+    }
+  });
+
+  it("rejects setWorkerConfig with WORKER_CLOSED when worker is closed", async () => {
+    const manager = createManager();
+    try {
+      const spawned = await manager.spawnWorker({
+        name: "close-config-test",
+        prompt: "initial-task",
+      });
+      await waitForStatus(manager, spawned.worker_id, "idle");
+      await manager.closeWorker(spawned.worker_id);
+
+      const beforePoll = manager.pollEvents(spawned.worker_id, 0);
+      const seqBefore = beforePoll.next_seq;
+      const summaryBefore = manager.listWorkers().find((w) => w.worker_id === spawned.worker_id);
+      assert.equal(summaryBefore?.status, "closed");
+
+      await assert.rejects(
+        () => manager.setWorkerConfig(spawned.worker_id, { model: "claude-sonnet", mode: "plan" }),
+        (err: unknown) =>
+          err instanceof WorkerError && err.code === "WORKER_CLOSED" && err.statusCode === 409,
+      );
+
+      const afterPoll = manager.pollEvents(spawned.worker_id, seqBefore);
+      assert.equal(afterPoll.events.length, 0);
+      assert.equal(
+        manager.listWorkers().find((w) => w.worker_id === spawned.worker_id)?.status,
+        "closed",
+      );
+    } finally {
+      await manager.shutdown();
+    }
+  });
+
+  it("rejects interruptWorker with WORKER_CLOSED when worker closes while awaiting cancel settlement", async () => {
+    const manager = createManager();
+    try {
+      const spawned = await manager.spawnWorker({
+        name: "close-during-interrupt",
+        prompt: "[SLOW_TASK]",
+      });
+      await delay(60);
+
+      const interruptPromise = manager.interruptWorker(spawned.worker_id, "should-not-dispatch");
+      const closePromise = manager.closeWorker(spawned.worker_id);
+
+      await Promise.all([
+        closePromise,
+        assert.rejects(
+          () => interruptPromise,
+          (err: unknown) =>
+            err instanceof WorkerError && err.code === "WORKER_CLOSED" && err.statusCode === 409,
+        ),
+      ]);
+
+      const summary = manager.listWorkers().find((w) => w.worker_id === spawned.worker_id);
+      assert.equal(summary?.status, "closed");
+      assert.equal(summary?.in_flight_prompts, 0);
+      const events = manager.pollEvents(spawned.worker_id, 0).events;
+      assert.equal(
+        events.some((e) => e.type === "user_prompt" && e.text === "should-not-dispatch"),
+        false,
+      );
+    } finally {
+      await manager.shutdown();
+    }
+  });
+
+  it("rejects steerWorker with WORKER_CLOSED when worker closes while flushing denied permissions", async () => {
+    const manager = createManager();
+    try {
+      const spawned = await manager.spawnWorker({
+        name: "close-during-steer",
+        prompt: "[ASK_PERMISSION]",
+      });
+      await waitForStatus(manager, spawned.worker_id, "needs_permission");
+
+      const steerPromise = manager.steerWorker(spawned.worker_id, "should-not-dispatch", {
+        denyPendingAndSteer: true,
+      });
+      const closePromise = manager.closeWorker(spawned.worker_id);
+
+      await Promise.all([
+        closePromise,
+        assert.rejects(
+          () => steerPromise,
+          (err: unknown) =>
+            err instanceof WorkerError && err.code === "WORKER_CLOSED" && err.statusCode === 409,
+        ),
+      ]);
+
+      const summary = manager.listWorkers().find((w) => w.worker_id === spawned.worker_id);
+      assert.equal(summary?.status, "closed");
+      assert.equal(summary?.in_flight_prompts, 0);
+      const events = manager.pollEvents(spawned.worker_id, 0).events;
+      assert.equal(
+        events.some((e) => e.type === "user_steer"),
+        false,
+      );
+    } finally {
+      await manager.shutdown();
+    }
+  });
 });
 
 describe("PreToolUse conversation_id hook", () => {
@@ -1356,6 +1491,317 @@ describe("sidebar @mention routing", () => {
       noMsgHarness.postedMessages.some((m) => m.method === "ui/message"),
       false,
     );
+  });
+
+  it("restores prompt and toasts error when active-worker interrupt_worker returns isError", async () => {
+    const harness = createSidebarHarness({ canMessage: true });
+    await harness.flush();
+
+    const pollMsg = harness.postedMessages.find(
+      (m) => m.method === "tools/call" && (m.params as { name?: string })?.name === "poll_events",
+    );
+    assert.ok(pollMsg?.id, "expected initial poll_events");
+    harness.respond(pollMsg.id, {
+      structuredContent: {
+        conversation_id: "conv-ui",
+        workers: [
+          {
+            worker_id: "w-1",
+            conversation_id: "conv-ui",
+            name: "implementer",
+            status: "running",
+            last_seq: 2,
+          },
+        ],
+        active_worker_id: "w-1",
+        events: [],
+        pending_permissions: [],
+        next_seq: 2,
+      },
+    });
+    await harness.flush();
+
+    const promptInput = harness.getEl("promptInput") as {
+      value: string;
+      dispatch: (type: string, ev?: Record<string, unknown>) => void;
+    };
+    const steerBtn = harness.getEl("steerBtn") as { title: string; disabled: boolean };
+    const interruptBtn = harness.getEl("interruptBtn") as { disabled: boolean };
+    const toast = harness.getEl("toast") as { textContent: string };
+
+    // 1) isError with message restores prompt, re-renders composer, and toasts error text
+    promptInput.value = "urgent follow-up";
+    promptInput.dispatch("keydown", {
+      key: "Enter",
+      metaKey: true,
+      shiftKey: true,
+      preventDefault: () => {},
+    });
+    await harness.flush();
+    assert.equal(promptInput.value, "");
+    const firstInterrupt = harness.postedMessages.find(
+      (m) =>
+        m.method === "tools/call" && (m.params as { name?: string })?.name === "interrupt_worker",
+    );
+    assert.ok(firstInterrupt?.id, "expected interrupt_worker RPC");
+    assert.deepEqual(
+      { ...((firstInterrupt.params as { arguments?: Record<string, unknown> })?.arguments ?? {}) },
+      {
+        worker_id: "w-1",
+        prompt: "urgent follow-up",
+        conversation_id: "conv-ui",
+      },
+    );
+    harness.respond(firstInterrupt.id, {
+      isError: true,
+      content: [{ type: "text", text: "WORKER_CLOSED: already stopped" }],
+    });
+    await harness.flush();
+    assert.equal(promptInput.value, "urgent follow-up");
+    assert.equal(toast.textContent, "WORKER_CLOSED: already stopped");
+    assert.equal(steerBtn.title, "Steer (Enter)");
+    assert.equal(steerBtn.disabled, false);
+    assert.equal(interruptBtn.disabled, false);
+
+    // 2) isError without text falls back to "Interrupt failed"
+    promptInput.dispatch("keydown", {
+      key: "Enter",
+      metaKey: true,
+      shiftKey: true,
+      preventDefault: () => {},
+    });
+    await harness.flush();
+    const interruptCalls = harness.postedMessages.filter(
+      (m) =>
+        m.method === "tools/call" && (m.params as { name?: string })?.name === "interrupt_worker",
+    );
+    assert.equal(interruptCalls.length, 2, "expected second interrupt_worker RPC");
+    const secondInterrupt = interruptCalls[1];
+    assert.ok(secondInterrupt?.id);
+    harness.respond(secondInterrupt.id, { isError: true, content: [] });
+    await harness.flush();
+    assert.equal(promptInput.value, "urgent follow-up");
+    assert.equal(toast.textContent, "Interrupt failed");
+
+    // 3) Success clears prompt and toasts "Interrupted & sent"
+    promptInput.dispatch("keydown", {
+      key: "Enter",
+      metaKey: true,
+      shiftKey: true,
+      preventDefault: () => {},
+    });
+    await harness.flush();
+    const afterSuccessCalls = harness.postedMessages.filter(
+      (m) =>
+        m.method === "tools/call" && (m.params as { name?: string })?.name === "interrupt_worker",
+    );
+    assert.equal(afterSuccessCalls.length, 3, "expected third interrupt_worker RPC");
+    const thirdInterrupt = afterSuccessCalls[2];
+    assert.ok(thirdInterrupt?.id);
+    harness.respond(thirdInterrupt.id, { content: [{ type: "text", text: "ok" }] });
+    await harness.flush();
+    assert.equal(promptInput.value, "");
+    assert.equal(steerBtn.disabled, true);
+    assert.equal(interruptBtn.disabled, true);
+    assert.equal(toast.textContent, "Interrupted & sent");
+  });
+
+  it("toasts error text or fallback when resolvePermission, applyConfig, or closeActiveWorker returns isError", async () => {
+    const harness = createSidebarHarness({ canMessage: true });
+    await harness.flush();
+
+    const pollMsg = harness.postedMessages.find(
+      (m) => m.method === "tools/call" && (m.params as { name?: string })?.name === "poll_events",
+    );
+    assert.ok(pollMsg?.id, "expected initial poll_events");
+    harness.respond(pollMsg.id, {
+      structuredContent: {
+        conversation_id: "conv-ui",
+        workers: [
+          {
+            worker_id: "w-1",
+            conversation_id: "conv-ui",
+            name: "implementer",
+            status: "needs_permission",
+            mode: "auto",
+            last_seq: 2,
+          },
+        ],
+        active_worker_id: "w-1",
+        events: [],
+        pending_permissions: [
+          {
+            request_id: "req-1",
+            tool_call_id: "tc-1",
+            title: "Run command",
+            options: [],
+            ts: new Date().toISOString(),
+          },
+        ],
+        next_seq: 2,
+      },
+    });
+    await harness.flush();
+
+    const toast = harness.getEl("toast") as { textContent: string };
+    const stream = harness.getEl("stream") as {
+      children: Array<{
+        children: Array<{
+          className?: string;
+          children: Array<{
+            children: Array<{ textContent?: string; onclick?: () => void }>;
+          }>;
+        }>;
+      }>;
+    };
+    const permPickerBtn = harness.getEl("permPickerBtn") as {
+      dispatch: (type: string, ev?: Record<string, unknown>) => void;
+    };
+    const permPopover = harness.getEl("permPopover") as {
+      children: Array<{ onclick?: (ev: { stopPropagation: () => void }) => void }>;
+    };
+    const switcher = harness.getEl("switcher") as {
+      children: Array<{
+        children: Array<{
+          className: string;
+          onclick?: (ev: { stopPropagation: () => void }) => void;
+        }>;
+      }>;
+    };
+
+    const getToolCalls = (name: string) =>
+      harness.postedMessages.filter(
+        (m) => m.method === "tools/call" && (m.params as { name?: string })?.name === name,
+      );
+
+    // 1) resolvePermission: error text, fallback, and success
+    const permCard = stream.children[0]?.children.find((c) => c.className === "perm-card");
+    const permButtons = permCard?.children[0]?.children ?? [];
+    const allowClick = permButtons.find((b) => b.textContent === "Allow")?.onclick;
+    const denyClick = permButtons.find((b) => b.textContent === "Deny")?.onclick;
+    assert.ok(allowClick, "expected Allow button onclick");
+    assert.ok(denyClick, "expected Deny button onclick");
+
+    allowClick();
+    await harness.flush();
+    let permCalls = getToolCalls("resolve_permission");
+    assert.equal(permCalls.length, 1);
+    const firstPerm = permCalls[0];
+    assert.ok(firstPerm?.id);
+    harness.respond(firstPerm.id, {
+      isError: true,
+      content: [{ type: "text", text: "PERMISSION_NOT_FOUND: already resolved" }],
+    });
+    await harness.flush();
+    assert.equal(toast.textContent, "PERMISSION_NOT_FOUND: already resolved");
+
+    denyClick();
+    await harness.flush();
+    permCalls = getToolCalls("resolve_permission");
+    assert.equal(permCalls.length, 2);
+    const secondPerm = permCalls[1];
+    assert.ok(secondPerm?.id);
+    harness.respond(secondPerm.id, { isError: true, content: [] });
+    await harness.flush();
+    assert.equal(toast.textContent, "Permission deny failed");
+
+    allowClick();
+    await harness.flush();
+    permCalls = getToolCalls("resolve_permission");
+    assert.equal(permCalls.length, 3);
+    const thirdPerm = permCalls[2];
+    assert.ok(thirdPerm?.id);
+    harness.respond(thirdPerm.id, { content: [{ type: "text", text: "ok" }] });
+    await harness.flush();
+    assert.equal(toast.textContent, "Permission allow");
+
+    // 2) applyConfig: error text, fallback, and success (with warnings cleared)
+    const triggerPermOption = () => {
+      permPopover.children.length = 0;
+      permPickerBtn.dispatch("click", { stopPropagation: () => {} });
+      const onClick = permPopover.children[0]?.onclick;
+      assert.ok(onClick, "expected permission mode option button");
+      onClick({ stopPropagation: () => {} });
+    };
+
+    triggerPermOption();
+    await harness.flush();
+    let configCalls = getToolCalls("set_worker_config");
+    assert.equal(configCalls.length, 1);
+    const firstConfig = configCalls[0];
+    assert.ok(firstConfig?.id);
+    harness.respond(firstConfig.id, {
+      isError: true,
+      content: [{ type: "text", text: "WORKER_CLOSED: cannot configure closed worker" }],
+    });
+    await harness.flush();
+    assert.equal(toast.textContent, "WORKER_CLOSED: cannot configure closed worker");
+
+    triggerPermOption();
+    await harness.flush();
+    configCalls = getToolCalls("set_worker_config");
+    assert.equal(configCalls.length, 2);
+    const secondConfig = configCalls[1];
+    assert.ok(secondConfig?.id);
+    harness.respond(secondConfig.id, { isError: true, content: [] });
+    await harness.flush();
+    assert.equal(toast.textContent, "Config update failed");
+
+    triggerPermOption();
+    await harness.flush();
+    configCalls = getToolCalls("set_worker_config");
+    assert.equal(configCalls.length, 3);
+    const thirdConfig = configCalls[2];
+    assert.ok(thirdConfig?.id);
+    harness.respond(thirdConfig.id, {
+      structuredContent: { warnings: [] },
+      content: [{ type: "text", text: "ok" }],
+    });
+    await harness.flush();
+    assert.equal(toast.textContent, "Config updated");
+
+    // 3) closeWorkerById: error text, fallback, and success
+    const clickActiveClose = () => {
+      const tab = [...switcher.children]
+        .reverse()
+        .find((t) => t.children.some((c) => c.className === "pill-close"));
+      const closeBtn = tab?.children.find((c) => c.className === "pill-close");
+      assert.ok(closeBtn?.onclick, "expected per-tab .pill-close button onclick");
+      closeBtn.onclick({ stopPropagation: () => {} });
+    };
+
+    clickActiveClose();
+    await harness.flush();
+    let closeCalls = getToolCalls("close_worker");
+    assert.equal(closeCalls.length, 1);
+    const firstClose = closeCalls[0];
+    assert.ok(firstClose?.id);
+    harness.respond(firstClose.id, {
+      isError: true,
+      content: [{ type: "text", text: "WORKER_NOT_FOUND: missing worker" }],
+    });
+    await harness.flush();
+    assert.equal(toast.textContent, "WORKER_NOT_FOUND: missing worker");
+
+    clickActiveClose();
+    await harness.flush();
+    closeCalls = getToolCalls("close_worker");
+    assert.equal(closeCalls.length, 2);
+    const secondClose = closeCalls[1];
+    assert.ok(secondClose?.id);
+    harness.respond(secondClose.id, { isError: true, content: [] });
+    await harness.flush();
+    assert.equal(toast.textContent, "Close failed");
+
+    clickActiveClose();
+    await harness.flush();
+    closeCalls = getToolCalls("close_worker");
+    assert.equal(closeCalls.length, 3);
+    const thirdClose = closeCalls[2];
+    assert.ok(thirdClose?.id);
+    harness.respond(thirdClose.id, { content: [{ type: "text", text: "ok" }] });
+    await harness.flush();
+    assert.equal(toast.textContent, "Worker closed");
   });
 });
 
