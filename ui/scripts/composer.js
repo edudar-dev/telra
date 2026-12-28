@@ -50,13 +50,9 @@ function renderComposer(worker) {
         "Steer active worker mid-turn (Enter) or Interrupt & Send (⌘⇧Enter)…";
     }
   }
-
-  if (worker) {
-    els.footerStatus.innerHTML = `<span class="dot ${escapeHtml(worker.status)}"></span><span>${escapeHtml(worker.status)} · seq ${escapeHtml(worker.last_seq)}</span>`;
-  } else {
-    els.footerStatus.textContent = connected ? "Ready" : "Connecting…";
-  }
 }
+
+const CONTEXT_RING_CIRCUMFERENCE = 2 * Math.PI * 7;
 
 function renderContextUsage(worker) {
   const usage = worker?.context_usage;
@@ -79,20 +75,27 @@ function renderContextUsage(worker) {
           ? "warn"
           : "normal";
     const label = `Context usage: ${usage.used.toLocaleString()} / ${usage.size.toLocaleString()} tokens (${pct}%)`;
+    const offset = CONTEXT_RING_CIRCUMFERENCE * (1 - fillPct / 100);
     els.contextUsage.style.display = "";
     els.contextUsage.dataset.level = level;
     els.contextUsage.title = label;
     els.contextUsage.setAttribute("aria-label", label);
-    els.contextUsageFill.style.width = `${fillPct.toFixed(1)}%`;
-    els.contextUsageLabel.textContent = `${pct}%`;
+    els.contextUsage.setAttribute("aria-valuenow", String(pct));
+    els.contextUsage.setAttribute("aria-valuetext", label);
+    els.contextUsageFill.style.strokeDasharray = CONTEXT_RING_CIRCUMFERENCE.toFixed(2);
+    els.contextUsageFill.style.strokeDashoffset = offset.toFixed(2);
+    els.contextUsageFill.style.strokeOpacity = fillPct > 0 ? "" : "0";
     return;
   }
   els.contextUsage.style.display = "none";
   delete els.contextUsage.dataset.level;
   els.contextUsage.removeAttribute("title");
   els.contextUsage.removeAttribute("aria-label");
-  els.contextUsageFill.style.width = "0%";
-  els.contextUsageLabel.textContent = "";
+  els.contextUsage.setAttribute("aria-valuenow", "0");
+  els.contextUsage.removeAttribute("aria-valuetext");
+  els.contextUsageFill.style.strokeDasharray = CONTEXT_RING_CIRCUMFERENCE.toFixed(2);
+  els.contextUsageFill.style.strokeDashoffset = CONTEXT_RING_CIRCUMFERENCE.toFixed(2);
+  els.contextUsageFill.style.strokeOpacity = "0";
 }
 
 async function resolvePermission(workerId, requestId, decision) {

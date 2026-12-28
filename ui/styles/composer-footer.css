@@ -1,6 +1,6 @@
 /* ---- Antigravity-style Floating Composer Card ---- */
 .composer-wrap {
-  padding: 6px 12px 4px;
+  padding: 6px 12px 10px;
   flex-shrink: 0;
   background: var(--bg-primary);
 }
@@ -77,29 +77,19 @@
   color: var(--text-primary);
 }
 
-.footer-left {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 10.5px;
-  color: var(--text-tertiary);
-  font-family: var(--mono);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  min-width: 0;
-}
 .context-usage {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  font-size: 10.5px;
-  line-height: 1;
-  color: var(--text-tertiary);
-  font-family: var(--mono);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 999px;
+  color: var(--text-primary);
   flex-shrink: 0;
+  transition: background 120ms ease;
+}
+.context-usage:hover {
+  background: var(--bg-tertiary);
 }
 .context-usage[data-level="warn"] {
   color: var(--warning);
@@ -107,37 +97,27 @@
 .context-usage[data-level="high"] {
   color: var(--danger);
 }
+.context-usage-ring {
+  width: 16px;
+  height: 16px;
+  display: block;
+  transform: rotate(-90deg);
+}
 .context-usage-track {
-  width: 28px;
-  height: 4px;
-  border-radius: 999px;
-  background: var(--bg-tertiary);
-  border: 1px solid var(--border-secondary);
-  overflow: hidden;
-  flex-shrink: 0;
+  fill: none;
+  stroke: color-mix(in oklab, var(--text-tertiary) 35%, transparent);
+  stroke-width: 2.2;
 }
 .context-usage-fill {
-  display: block;
-  height: 100%;
-  border-radius: 999px;
-  background: var(--accent);
-  transition: width 160ms ease;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.2;
+  stroke-linecap: round;
 }
-.context-usage[data-level="warn"] .context-usage-fill {
-  background: var(--warning);
-}
-.context-usage[data-level="high"] .context-usage-fill {
-  background: var(--danger);
-}
-/* ---- Footer ---- */
-.footer {
-  background: var(--bg-primary);
-  padding: 4px 12px 8px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  flex-shrink: 0;
+@media (prefers-reduced-motion: no-preference) {
+  .context-usage-fill {
+    transition: stroke-dashoffset 180ms ease;
+  }
 }
 
 /* ---- Toast ---- */
@@ -175,5 +155,11 @@
   }
   button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, summary:focus-visible {
     outline: 2px solid Highlight;
+  }
+  .context-usage-track {
+    stroke: GrayText;
+  }
+  .context-usage-fill {
+    stroke: CanvasText;
   }
 }

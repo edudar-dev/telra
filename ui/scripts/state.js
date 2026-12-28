@@ -24,6 +24,7 @@ export const state = {
   mentionStart: -1,
   mentionIndex: 0,
   mentionItems: [],
+  initError: null,
 };
 
 export function getOpenWorkers(workers = state.workers) {
