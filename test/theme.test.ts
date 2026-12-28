@@ -1820,12 +1820,14 @@ describe("Sidebar tab close button", () => {
       switcher.children.map((tab) => tab.dataset.workerId),
       ["w-1", "w-3"],
     );
-    assert.equal(switcher.children[0].tagName, "DIV");
-    assert.ok(switcher.children[0].className.includes("active"));
-    assert.equal(switcher.children[0].children[0].className, "pill-select");
-    assert.equal(switcher.children[0].children[1].className, "pill-close");
-    assert.equal(switcher.children[0].children[1].getAttribute("aria-label"), "Close alpha");
-    assert.equal(switcher.children[1].children[1].getAttribute("aria-label"), "Close gamma");
+    const [firstTab, secondTab] = switcher.children;
+    assert.ok(firstTab && secondTab);
+    assert.equal(firstTab.tagName, "DIV");
+    assert.ok(firstTab.className.includes("active"));
+    assert.equal(firstTab.children[0]?.className, "pill-select");
+    assert.equal(firstTab.children[1]?.className, "pill-close");
+    assert.equal(firstTab.children[1]?.getAttribute("aria-label"), "Close alpha");
+    assert.equal(secondTab.children[1]?.getAttribute("aria-label"), "Close gamma");
   });
 
   it("closes the clicked worker, stops propagation, and falls back when active is closed", async () => {
@@ -1890,7 +1892,9 @@ describe("Sidebar tab close button", () => {
 
     let stopped = false;
     const beforeLen = harness.postedMessages.length;
-    switcher.children[0].children[1].onclick?.({
+    const firstCloseBtn = switcher.children[0]?.children[1];
+    assert.ok(firstCloseBtn?.onclick);
+    firstCloseBtn.onclick({
       stopPropagation: () => {
         stopped = true;
       },
@@ -1917,11 +1921,15 @@ describe("Sidebar tab close button", () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
 
     assert.equal(switcher.children.length, 1);
-    assert.equal(switcher.children[0].dataset.workerId, "w-2");
-    assert.ok(switcher.children[0].className.includes("active"));
+    const remainingTab = switcher.children[0];
+    assert.ok(remainingTab);
+    assert.equal(remainingTab.dataset.workerId, "w-2");
+    assert.ok(remainingTab.className.includes("active"));
 
     const beforeSecondLen = harness.postedMessages.length;
-    switcher.children[0].children[1].onclick?.({ stopPropagation: () => {} });
+    const secondCloseBtn = remainingTab.children[1];
+    assert.ok(secondCloseBtn?.onclick);
+    secondCloseBtn.onclick({ stopPropagation: () => {} });
     const closeReq2 = harness.postedMessages
       .slice(beforeSecondLen)
       .find(
