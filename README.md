@@ -50,15 +50,15 @@ token burn.
    polling loop (400ms active / 1500ms idle) with at most one `poll_events` call in
    flight.
 5. **Thin CLI Waiter (`bin/worker-ctl`):** Connects to the daemon socket for `wait`,
-   `list`, `status`, and `stop-daemon`, auto-scoping to `ANTIGRAVITY_CONVERSATION_ID`
-   (override with `--conversation-id <id>` or `--all`).
+   `list`, `close`, `status`, and `stop-daemon`, auto-scoping to
+   `ANTIGRAVITY_CONVERSATION_ID` (override with `--conversation-id <id>` or `--all`).
 
 ## Tools
 
 - **Model-visible (`tether_workers`):** `spawn_worker`, `follow_up_worker`,
-  `list_workers`, `get_worker_result`, `open_workers_pane`.
+  `list_workers`, `get_worker_result`, `close_worker`, `open_workers_pane`.
 - **App-only (sidebar UI):** `poll_events`, `steer_worker`, `interrupt_worker`,
-  `resolve_permission`, `set_worker_config`, `close_worker`, `ack_main_messages`.
+  `resolve_permission`, `set_worker_config`, `ack_main_messages`.
 - **Worker-visible (`tether_bus` loopback MCP):** `post_message`, `spawn_worker`,
   `follow_up_worker`, `get_worker_result`, `list_workers`, `close_worker`.
 

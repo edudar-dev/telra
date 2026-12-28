@@ -4,9 +4,11 @@ import type { WaitMode } from "./types.ts";
 function parseArgs(argv: string[]) {
   const command = argv[0] ?? "help";
   const ids: string[] = [];
+  const positionals: string[] = [];
   const selectedModes: WaitMode[] = [];
   let all = false;
   let conversationId = "";
+  let hasConversationId = false;
   let timeoutSec = 60;
 
   for (let i = 1; i < argv.length; i++) {
@@ -21,11 +23,13 @@ function parseArgs(argv: string[]) {
       selectedModes.push("all_idle");
     } else if (arg === "--all") {
       all = true;
-    } else if (arg === "--conversation-id" && next) {
+    } else if (arg === "--conversation-id" && next !== undefined) {
       conversationId = next.trim();
+      hasConversationId = true;
       i++;
     } else if (arg.startsWith("--conversation-id=")) {
       conversationId = arg.slice(18).trim();
+      hasConversationId = true;
     } else if (arg === "--ids" && next) {
       ids.push(
         ...next
@@ -49,10 +53,12 @@ function parseArgs(argv: string[]) {
     } else if (arg.startsWith("--timeout=")) {
       const n = Number(arg.slice(10));
       if (Number.isFinite(n) && n > 0) timeoutSec = n;
+    } else if (!arg.startsWith("-")) {
+      positionals.push(arg.trim());
     }
   }
 
-  if (!all && !conversationId) {
+  if (!all && !hasConversationId) {
     conversationId = process.env.ANTIGRAVITY_CONVERSATION_ID?.trim() ?? "";
   }
 
@@ -64,6 +70,7 @@ function parseArgs(argv: string[]) {
     all,
     conversationId,
     ids,
+    positionals,
     timeoutSec,
   };
 }
@@ -74,6 +81,7 @@ function usage(): void {
       "Usage:",
       "  worker-ctl wait [--any | --until-message | --all-idle] [--ids id1,id2] [--conversation-id ID | --all] [--timeout SEC]",
       "  worker-ctl list [--conversation-id ID | --all]",
+      "  worker-ctl close <worker_id> [--conversation-id ID | --all]",
       "  worker-ctl status",
       "  worker-ctl stop-daemon",
       "",
@@ -82,9 +90,8 @@ function usage(): void {
 }
 
 async function main(): Promise<void> {
-  const { command, mode, modeConflict, all, conversationId, ids, timeoutSec } = parseArgs(
-    process.argv.slice(2),
-  );
+  const { command, mode, modeConflict, all, conversationId, ids, positionals, timeoutSec } =
+    parseArgs(process.argv.slice(2));
 
   if (command === "help" || command === "--help" || command === "-h") {
     usage();
@@ -135,6 +142,25 @@ async function main(): Promise<void> {
       !all && conversationId ? `?conversation_id=${encodeURIComponent(conversationId)}` : "";
     const res = await daemonHttpRequest(info, "GET", `/workers${query}`);
     process.stdout.write(`${JSON.stringify(res.data)}\n`);
+    return;
+  }
+
+  if (command === "close") {
+    const workerId = positionals[0] ?? "";
+    if (positionals.length !== 1 || !workerId) {
+      process.stderr.write(
+        `${JSON.stringify({ error: "Usage: worker-ctl close <worker_id> [--conversation-id ID | --all]" })}\n`,
+      );
+      process.exit(2);
+    }
+    const body = all
+      ? { worker_id: workerId }
+      : { worker_id: workerId, conversation_id: conversationId };
+    const res = await daemonHttpRequest(info, "POST", "/workers/close", body);
+    process.stdout.write(`${JSON.stringify(res.data)}\n`);
+    if (res.status >= 400) {
+      process.exit(1);
+    }
     return;
   }
 

@@ -116,6 +116,20 @@ export const TOOLS = [
     },
   },
   {
+    name: "close_worker",
+    title: "Close Worker",
+    description:
+      "Cancel and close/archive a worker session in the current conversation and hide it from the sidebar.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        conversation_id: CONVERSATION_ID_PROP,
+        worker_id: { type: "string" },
+      },
+      required: ["worker_id"],
+    },
+  },
+  {
     name: "open_workers_pane",
     title: "Tether",
     description:
@@ -205,20 +219,6 @@ export const TOOLS = [
           type: "string",
           enum: ["default", "accept-edits", "auto", "always-proceed", "plan"],
         },
-      },
-      required: ["worker_id"],
-    },
-    _meta: APP_ONLY_META,
-  },
-  {
-    name: "close_worker",
-    title: "Close Worker",
-    description: "App-only action to cancel and close/archive a worker session.",
-    inputSchema: {
-      type: "object",
-      properties: {
-        conversation_id: CONVERSATION_ID_PROP,
-        worker_id: { type: "string" },
       },
       required: ["worker_id"],
     },
