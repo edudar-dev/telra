@@ -356,6 +356,10 @@ export class WorkerManager extends EventEmitter {
     });
   }
 
+  private isWorkerActive(worker: WorkerRecord): boolean {
+    return this.workers.has(worker.workerId) && worker.status !== "closed";
+  }
+
   private async applyOrderedConfig(
     worker: WorkerRecord,
     config: WorkerConfigInput,
@@ -364,12 +368,18 @@ export class WorkerManager extends EventEmitter {
     const warnings: string[] = [];
 
     for (const [key, value] of ordered) {
+      if (!this.isWorkerActive(worker)) {
+        break;
+      }
       try {
         await this.acp.setConfigOption({
           sessionId: worker.sessionId,
           configId: key,
           value,
         });
+        if (!this.isWorkerActive(worker)) {
+          break;
+        }
         if (key === "model") worker.model = value;
         if (key === "thought_level") worker.thoughtLevel = value;
         if (key === "mode") worker.mode = value;
@@ -379,6 +389,9 @@ export class WorkerManager extends EventEmitter {
           config_value: value,
         });
       } catch (err) {
+        if (!this.isWorkerActive(worker)) {
+          break;
+        }
         const msg = err instanceof Error ? err.message : String(err);
         const warning =
           key === "thought_level"
@@ -404,6 +417,9 @@ export class WorkerManager extends EventEmitter {
     promptId: string,
     options?: { isPeerDelivery?: boolean; autoMentionHopCount?: number },
   ): void {
+    if (!this.isWorkerActive(worker)) {
+      return;
+    }
     if (options?.isPeerDelivery) {
       if (typeof options.autoMentionHopCount === "number") {
         worker.autoMentionHopCount = options.autoMentionHopCount;
@@ -419,7 +435,7 @@ export class WorkerManager extends EventEmitter {
     this.acp
       .prompt({ sessionId: worker.sessionId, text })
       .then((res) => {
-        if (!this.workers.has(worker.workerId) || worker.status === "closed") {
+        if (!this.isWorkerActive(worker)) {
           worker.inFlightPrompts = 0;
           return;
         }
@@ -452,7 +468,7 @@ export class WorkerManager extends EventEmitter {
         this.emit("prompt_settled", worker.workerId, promptId, stopReason, worker.inFlightPrompts);
       })
       .catch((err: unknown) => {
-        if (!this.workers.has(worker.workerId) || worker.status === "closed") {
+        if (!this.isWorkerActive(worker)) {
           worker.inFlightPrompts = 0;
           return;
         }
@@ -597,8 +613,21 @@ export class WorkerManager extends EventEmitter {
     }
 
     const sessionRes = await this.acp.newSession({ cwd, mcpServers });
+    if (parentWorkerId) {
+      const currentParent = this.workers.get(parentWorkerId);
+      if (!currentParent || currentParent.status === "closed") {
+        this.loopbackMcp?.unregisterWorker(workerId);
+        throw new WorkerError(
+          "WORKER_CLOSED",
+          `Parent worker was closed while spawning child: ${parentWorkerId}`,
+          undefined,
+          409,
+        );
+      }
+    }
     const sessionId = sessionRes.sessionId;
     if (!sessionId) {
+      this.loopbackMcp?.unregisterWorker(workerId);
       throw new Error("ACP session/new did not return sessionId");
     }
 
@@ -649,6 +678,14 @@ export class WorkerManager extends EventEmitter {
       thought_level: input.thought_level,
       mode: effectiveMode,
     });
+    if (!this.isWorkerActive(worker)) {
+      throw new WorkerError(
+        "WORKER_CLOSED",
+        `Worker was closed during spawn: ${workerId}`,
+        undefined,
+        409,
+      );
+    }
 
     const promptId = `p-${crypto.randomUUID().slice(0, 8)}`;
     this.appendEvent(worker, {
@@ -940,7 +977,6 @@ export class WorkerManager extends EventEmitter {
 
     const closedWorkerIds: string[] = [];
     for (const worker of targets.values()) {
-      this.closeWorkerRecord(worker);
       this.workers.delete(worker.workerId);
       this.sessionToWorker.delete(worker.sessionId);
       closedWorkerIds.push(worker.workerId);
@@ -951,6 +987,10 @@ export class WorkerManager extends EventEmitter {
     const prevInboxLength = this.mainInbox.length;
     this.mainInbox = this.mainInbox.filter((m) => m.conversation_id !== scope);
     const removedMessages = prevInboxLength - this.mainInbox.length;
+
+    for (const worker of targets.values()) {
+      this.closeWorkerRecord(worker);
+    }
 
     return {
       conversation_id: scope,

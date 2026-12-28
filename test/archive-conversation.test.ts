@@ -11,7 +11,7 @@ import {
 } from "../src/archive-watcher.ts";
 import { startDaemon } from "../src/daemon.ts";
 import { daemonHttpRequest } from "../src/runtime.ts";
-import type { CloseConversationResult, WorkerStatus } from "../src/types.ts";
+import type { CloseConversationResult, WorkerStatus, WorkerSummary } from "../src/types.ts";
 import { createManager, delay, waitForStatus } from "./helpers/worker-test-utils.ts";
 
 describe("fetchConversationArchived and resolveArchivePollIntervalMs", () => {
@@ -201,6 +201,97 @@ describe("ConversationArchiveWatcher", () => {
     assert.deepEqual(closed, ["conv-archived"]);
     assert.deepEqual(seenIds, ["conv-active", "conv-archived", "conv-404", "conv-err"]);
   });
+
+  it("suppresses overlapping checkOnce calls while a poll is already in flight", async () => {
+    let releaseFirst!: () => void;
+    const firstGate = new Promise<void>((resolve) => {
+      releaseFirst = resolve;
+    });
+    let fetchCalls = 0;
+    const closed: string[] = [];
+
+    const watcher = new ConversationArchiveWatcher({
+      getConversationIds: () => ["conv-1"],
+      onConversationArchived: (id) => {
+        closed.push(id);
+      },
+      getLsAddress: () => "127.0.0.1:4321",
+      getCsrfToken: () => "tok",
+      intervalMs: 0,
+      fetchImpl: async () => {
+        fetchCalls += 1;
+        await firstGate;
+        return new Response(JSON.stringify({ annotations: { archived: true } }), { status: 200 });
+      },
+    });
+
+    const first = watcher.checkOnce();
+    const overlapping = await watcher.checkOnce();
+    assert.deepEqual(overlapping, []);
+    assert.equal(fetchCalls, 1);
+
+    releaseFirst();
+    assert.deepEqual(await first, ["conv-1"]);
+    assert.deepEqual(closed, ["conv-1"]);
+  });
+
+  it("stops an in-progress checkOnce before closing remaining conversations", async () => {
+    let releaseFirst!: () => void;
+    const firstGate = new Promise<void>((resolve) => {
+      releaseFirst = resolve;
+    });
+    const closed: string[] = [];
+    const seenIds: string[] = [];
+
+    const watcher = new ConversationArchiveWatcher({
+      getConversationIds: () => ["conv-1", "conv-2"],
+      onConversationArchived: (id) => {
+        closed.push(id);
+      },
+      getLsAddress: () => "127.0.0.1:4321",
+      getCsrfToken: () => "tok",
+      intervalMs: 0,
+      fetchImpl: async (_input, init) => {
+        const body = JSON.parse(String(init?.body ?? "{}")) as { conversationId?: string };
+        const id = body.conversationId ?? "";
+        seenIds.push(id);
+        if (id === "conv-1") {
+          await firstGate;
+        }
+        return new Response(JSON.stringify({ annotations: { archived: true } }), { status: 200 });
+      },
+    });
+
+    const pending = watcher.checkOnce();
+    await delay(10);
+    watcher.stop();
+    releaseFirst();
+
+    assert.deepEqual(await pending, []);
+    assert.deepEqual(closed, []);
+    assert.deepEqual(seenIds, ["conv-1"]);
+  });
+
+  it("isolates errors thrown by onConversationArchived so subsequent conversations still close", async () => {
+    const closed: string[] = [];
+    const watcher = new ConversationArchiveWatcher({
+      getConversationIds: () => ["conv-throw", "conv-ok"],
+      onConversationArchived: (id) => {
+        if (id === "conv-throw") {
+          throw new Error("boom");
+        }
+        closed.push(id);
+      },
+      getLsAddress: () => "127.0.0.1:4321",
+      getCsrfToken: () => "tok",
+      intervalMs: 0,
+      fetchImpl: async () =>
+        new Response(JSON.stringify({ annotations: { archived: true } }), { status: 200 }),
+    });
+
+    assert.deepEqual(await watcher.checkOnce(), ["conv-ok"]);
+    assert.deepEqual(closed, ["conv-ok"]);
+  });
 });
 
 describe("WorkerManager.closeConversation", () => {
@@ -319,6 +410,173 @@ describe("WorkerManager.closeConversation", () => {
         removed_messages: 0,
       });
       assert.equal(manager.listWorkers("", { strict: true }).length, 1);
+    } finally {
+      await manager.shutdown();
+    }
+  });
+
+  it("purges all conversation state before emitting closed status so waitForEvent(all_idle) does not falsely resolve", async () => {
+    const manager = await createManager();
+    try {
+      const conv = "conv-teardown-order";
+      const running = await manager.spawnWorker({
+        conversation_id: conv,
+        name: "running-w",
+        prompt: "[SLOW_TASK]",
+      });
+      await waitForStatus(manager, running.worker_id, "running");
+
+      const idle = await manager.spawnWorker({
+        conversation_id: conv,
+        name: "idle-w",
+        prompt: "[POST_MAIN] hello",
+      });
+      await waitForStatus(manager, idle.worker_id, "idle");
+
+      const observedDuringListener: Array<{
+        workerId: string;
+        remainingWorkers: number;
+        remainingInbox: number;
+        unreadMain: number;
+      }> = [];
+      manager.on("worker_status", (id: string, status: WorkerStatus, summary: WorkerSummary) => {
+        if (status === "closed" && summary.conversation_id === conv) {
+          observedDuringListener.push({
+            workerId: id,
+            remainingWorkers: manager.listWorkers(conv, { strict: true }).length,
+            remainingInbox: manager.getMainMessages(false, conv).length,
+            unreadMain: summary.unread_main_messages,
+          });
+        }
+      });
+
+      const waitPromise = manager.waitForEvent({
+        conversationId: conv,
+        mode: "all_idle",
+        timeoutSec: 0.2,
+      });
+      // Drain existing inbox message first so waitForEvent blocks until status changes.
+      manager.getMainMessages(true, conv);
+      const waitBlocked = manager.waitForEvent({
+        conversationId: conv,
+        mode: "all_idle",
+        timeoutSec: 0.2,
+      });
+
+      manager.closeConversation(conv);
+
+      assert.equal(observedDuringListener.length, 2);
+      for (const obs of observedDuringListener) {
+        assert.equal(obs.remainingWorkers, 0);
+        assert.equal(obs.remainingInbox, 0);
+        assert.equal(obs.unreadMain, 0);
+      }
+
+      const [firstWait, secondWait] = await Promise.all([waitPromise, waitBlocked]);
+      assert.notEqual(firstWait.reason, "all_idle");
+      assert.equal(secondWait.reason, "timeout");
+      assert.deepEqual(secondWait.workers, []);
+    } finally {
+      await manager.shutdown();
+    }
+  });
+
+  it("aborts spawnWorker with WORKER_CLOSED when conversation closes during config or child session setup", async () => {
+    const manager = await createManager();
+    try {
+      const acp = (
+        manager as unknown as {
+          acp: {
+            setConfigOption: (params: {
+              sessionId: string;
+              configId: string;
+              value: string;
+            }) => Promise<unknown>;
+            newSession: (params: {
+              cwd: string;
+              mcpServers?: unknown[];
+            }) => Promise<{ sessionId: string }>;
+            prompt: (params: { sessionId: string; text: string }) => Promise<unknown>;
+          };
+        }
+      ).acp;
+
+      const origSetConfig = acp.setConfigOption.bind(acp);
+      const origPrompt = acp.prompt.bind(acp);
+      const origNewSession = acp.newSession.bind(acp);
+
+      let promptCallsDuringConfigClose = 0;
+      const convConfigRace = "conv-config-race";
+      acp.setConfigOption = async (params) => {
+        const res = await origSetConfig(params);
+        manager.closeConversation(convConfigRace);
+        return res;
+      };
+      acp.prompt = async (params) => {
+        promptCallsDuringConfigClose += 1;
+        return origPrompt(params);
+      };
+
+      await assert.rejects(
+        () =>
+          manager.spawnWorker({
+            conversation_id: convConfigRace,
+            name: "racy-config-worker",
+            model: "gemini-4-neon",
+            prompt: "should never start",
+          }),
+        (err: unknown) =>
+          Boolean(
+            err &&
+              typeof err === "object" &&
+              "code" in err &&
+              (err as { code?: string }).code === "WORKER_CLOSED",
+          ),
+      );
+      assert.equal(promptCallsDuringConfigClose, 0);
+      assert.deepEqual(manager.listWorkers(convConfigRace, { strict: true }), []);
+
+      // Restore config/prompt for child session/new race test.
+      acp.setConfigOption = origSetConfig;
+      acp.prompt = origPrompt;
+
+      const convChildRace = "conv-child-race";
+      const parent = await manager.spawnWorker({
+        conversation_id: convChildRace,
+        name: "parent-w",
+        prompt: "ready",
+      });
+      await waitForStatus(manager, parent.worker_id, "idle");
+
+      let childPromptCalls = 0;
+      acp.newSession = async (params) => {
+        const res = await origNewSession(params);
+        manager.closeConversation(convChildRace);
+        return res;
+      };
+      acp.prompt = async (params) => {
+        childPromptCalls += 1;
+        return origPrompt(params);
+      };
+
+      await assert.rejects(
+        () =>
+          manager.spawnWorker({
+            conversation_id: convChildRace,
+            parent_worker_id: parent.worker_id,
+            name: "child-w",
+            prompt: "should never start",
+          }),
+        (err: unknown) =>
+          Boolean(
+            err &&
+              typeof err === "object" &&
+              "code" in err &&
+              (err as { code?: string }).code === "WORKER_CLOSED",
+          ),
+      );
+      assert.equal(childPromptCalls, 0);
+      assert.deepEqual(manager.listWorkers(convChildRace, { strict: true }), []);
     } finally {
       await manager.shutdown();
     }

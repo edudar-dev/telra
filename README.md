@@ -149,5 +149,8 @@ npm run validate
   `tether_bus` (defaults to `2`).
 - `TETHER_MAX_AUTO_MENTION_HOPS`: Maximum `@name` auto-handoff hops before stopping
   (defaults to `10`).
+- `TETHER_ARCHIVE_POLL_MS`: Interval in milliseconds for polling Antigravity
+  `ConversationService/GetConversation` to automatically close and remove sub-agents
+  when their conversation is archived (defaults to `5000`; set `0` to disable).
 - `AGY_ACP_BIN`: Override the `agy` binary path.
 - `TETHER_DEBUG=1`: Forward `agy acp` stderr lines to daemon stderr.
