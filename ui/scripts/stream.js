@@ -109,10 +109,29 @@ function renderStream(worker) {
     }
 
     if (!connected) {
-      const connKey = state.initError ? "__init_error__" : "__connecting__";
+      const initErr = state.initError;
+      const connKey = initErr
+        ? `__init_error__:${initErr.kind}:${initErr.title}:${initErr.guidance}`
+        : "__connecting__";
       if (state.lastStreamKey === connKey) return;
       state.lastStreamKey = connKey;
-      els.stream.innerHTML = `<div class="empty">${state.initError ? "Unable to connect to host." : "Connecting…"}</div>`;
+      if (!initErr) {
+        els.stream.innerHTML = `<div class="empty">Connecting…</div>`;
+        return;
+      }
+      const wrap = document.createElement("div");
+      wrap.className = "empty empty-error";
+      wrap.setAttribute("role", "alert");
+      const title = document.createElement("div");
+      title.className = "empty-error-title";
+      title.textContent = initErr.title;
+      const desc = document.createElement("div");
+      desc.className = "empty-error-desc";
+      desc.textContent = initErr.guidance;
+      wrap.appendChild(title);
+      wrap.appendChild(desc);
+      els.stream.innerHTML = "";
+      els.stream.appendChild(wrap);
       return;
     }
 

@@ -6,13 +6,17 @@ export interface SidebarHarnessOptions {
   autoInit?: boolean;
   canMessage?: boolean;
   conversationId?: string;
+  transformScript?: (script: string) => string;
 }
 
 export function createSidebarHarness(opts: SidebarHarnessOptions = {}) {
   const html = assembleSidebarHtml();
   const scriptMatch = html.match(/<script>([\s\S]*?)<\/script>/);
-  const scriptSource = scriptMatch?.[1];
-  assert.ok(scriptSource, "expected inline <script> in assembled sidebar HTML");
+  const rawScriptSource = scriptMatch?.[1];
+  assert.ok(rawScriptSource, "expected inline <script> in assembled sidebar HTML");
+  const scriptSource = opts.transformScript
+    ? opts.transformScript(rawScriptSource)
+    : rawScriptSource;
 
   const attrs = new Map<string, string>();
   const styleProps = new Map<string, string>();
