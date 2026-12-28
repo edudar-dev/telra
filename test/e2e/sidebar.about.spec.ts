@@ -229,3 +229,42 @@ test.describe("Telra About dialog", () => {
     harness.assertHealthy();
   });
 });
+
+test.describe("Telra About dialog fallbacks", () => {
+  test("copies through execCommand when the Clipboard API is blocked", async ({ page }) => {
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, "clipboard", {
+        configurable: true,
+        value: { writeText: () => Promise.reject(new Error("blocked")) },
+      });
+      document.addEventListener("copy", () => {
+        const field = document.activeElement as HTMLTextAreaElement | null;
+        document.documentElement.dataset.copied =
+          field?.value?.slice(field.selectionStart, field.selectionEnd) ?? "";
+      });
+    });
+    const harness = await mountSidebar(page, {
+      hostContext: THEME_PRESETS.defaultDark,
+      initialPoll: makePollPayload({ diagnostics: HEALTHY_DIAGNOSTICS }),
+    });
+    await harness.frame.locator("#aboutBtn").click();
+    await harness.frame.locator("#aboutCopyBtn").click();
+    await expect(harness.frame.locator("#aboutCopyStatus")).toHaveText("Copied");
+    await expect(harness.frame.locator("html")).toHaveAttribute(
+      "data-copied",
+      /### Telra Diagnostics/,
+    );
+    harness.assertHealthy();
+  });
+
+  test("hides the server version badge when no server version is known", async ({ page }) => {
+    const harness = await mountSidebar(page, {
+      hostContext: THEME_PRESETS.defaultDark,
+      initialPoll: makePollPayload({}),
+    });
+    await harness.frame.locator("#aboutBtn").click();
+    await expect(harness.frame.locator("#aboutServerVersionValue")).toHaveText("unknown");
+    await expect(harness.frame.locator("#aboutServerVersionBadge")).toBeHidden();
+    harness.assertHealthy();
+  });
+});

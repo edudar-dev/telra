@@ -325,7 +325,8 @@ function legacyCopyText(text) {
   field.value = text;
   field.setAttribute("readonly", "");
   field.style.cssText = "position:fixed;inset-block-start:0;opacity:0";
-  document.body.appendChild(field);
+  // showModal() makes the rest of the page inert, so the field must live inside the dialog.
+  els.aboutDialog.appendChild(field);
   field.select();
   try {
     return document.execCommand("copy");
