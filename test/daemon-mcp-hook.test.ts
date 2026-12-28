@@ -311,6 +311,23 @@ describe("daemon + worker-ctl wait", () => {
       assert.equal(daemon.manager.pollEvents(undefined, 0, "conv-ctl-a").main_messages.length, 0);
 
       // 7) worker-ctl close enforces scoping, --conversation-id, --all, and arg validation
+      const noDaemonDir = fs.mkdtempSync("/tmp/agy-no-daemon-");
+      try {
+        const missingNoDaemon = await runCtl(noDaemonDir, ["close"]);
+        assert.equal(missingNoDaemon.code, 2);
+        assert.equal(readRuntimeInfo(noDaemonDir), null);
+
+        const extraNoDaemon = await runCtl(noDaemonDir, [
+          "close",
+          wConvA.worker_id,
+          wConvB.worker_id,
+        ]);
+        assert.equal(extraNoDaemon.code, 2);
+        assert.equal(readRuntimeInfo(noDaemonDir), null);
+      } finally {
+        fs.rmSync(noDaemonDir, { recursive: true, force: true });
+      }
+
       const missingIdClose = await runCtl(runtimeDir, ["close"]);
       assert.equal(missingIdClose.code, 2);
 
@@ -415,6 +432,17 @@ describe("daemon + worker-ctl wait", () => {
         name: "unscoped-close",
         prompt: "quick-unscoped",
       });
+      const listEmptyConv = await runCtl(runtimeDir, ["list", "--conversation-id", ""], {
+        ANTIGRAVITY_CONVERSATION_ID: "conv-ctl-a",
+      });
+      assert.equal(listEmptyConv.code, 0, `worker-ctl list empty failed: ${listEmptyConv.stderr}`);
+      const listEmptyJson = JSON.parse(listEmptyConv.stdout) as {
+        workers: Array<{ worker_id: string }>;
+      };
+      assert.ok(listEmptyJson.workers.some((w) => w.worker_id === wUnscoped.worker_id));
+      assert.ok(!listEmptyJson.workers.some((w) => w.worker_id === wConvA.worker_id));
+      assert.ok(!listEmptyJson.workers.some((w) => w.worker_id === wConvB.worker_id));
+
       const explicitEmptyConvClose = await runCtl(
         runtimeDir,
         ["close", wUnscoped.worker_id, "--conversation-id", ""],

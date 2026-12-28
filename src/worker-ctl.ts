@@ -69,6 +69,7 @@ function parseArgs(argv: string[]) {
     modeConflict: uniqueModes.length > 1,
     all,
     conversationId,
+    hasConversationId,
     ids,
     positionals,
     timeoutSec,
@@ -90,8 +91,17 @@ function usage(): void {
 }
 
 async function main(): Promise<void> {
-  const { command, mode, modeConflict, all, conversationId, ids, positionals, timeoutSec } =
-    parseArgs(process.argv.slice(2));
+  const {
+    command,
+    mode,
+    modeConflict,
+    all,
+    conversationId,
+    hasConversationId,
+    ids,
+    positionals,
+    timeoutSec,
+  } = parseArgs(process.argv.slice(2));
 
   if (command === "help" || command === "--help" || command === "-h") {
     usage();
@@ -129,6 +139,16 @@ async function main(): Promise<void> {
     process.exit(2);
   }
 
+  if (command === "close") {
+    const workerId = positionals[0] ?? "";
+    if (positionals.length !== 1 || !workerId) {
+      process.stderr.write(
+        `${JSON.stringify({ error: "Usage: worker-ctl close <worker_id> [--conversation-id ID | --all]" })}\n`,
+      );
+      process.exit(2);
+    }
+  }
+
   const info = await ensureDaemonRunning();
 
   if (command === "status") {
@@ -139,7 +159,9 @@ async function main(): Promise<void> {
 
   if (command === "list") {
     const query =
-      !all && conversationId ? `?conversation_id=${encodeURIComponent(conversationId)}` : "";
+      !all && (hasConversationId || conversationId)
+        ? `?conversation_id=${encodeURIComponent(conversationId)}`
+        : "";
     const res = await daemonHttpRequest(info, "GET", `/workers${query}`);
     process.stdout.write(`${JSON.stringify(res.data)}\n`);
     return;
@@ -147,12 +169,6 @@ async function main(): Promise<void> {
 
   if (command === "close") {
     const workerId = positionals[0] ?? "";
-    if (positionals.length !== 1 || !workerId) {
-      process.stderr.write(
-        `${JSON.stringify({ error: "Usage: worker-ctl close <worker_id> [--conversation-id ID | --all]" })}\n`,
-      );
-      process.exit(2);
-    }
     const body = all
       ? { worker_id: workerId }
       : { worker_id: workerId, conversation_id: conversationId };
