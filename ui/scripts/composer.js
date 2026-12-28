@@ -1,4 +1,14 @@
 function renderComposer(worker) {
+  const showPicker = isConversationPickerVisible(worker);
+  els.composerWrap.style.display = showPicker ? "none" : "";
+  els.promptInput.disabled = showPicker;
+  if (showPicker) {
+    closeMention();
+    els.steerBtn.disabled = true;
+    els.interruptBtn.disabled = true;
+    return;
+  }
+
   const hasPending = state.pendingPermissions.length > 0;
   const hasInput = Boolean(els.promptInput.value.trim());
   const disabled = !worker || worker.status === "closed" || !hasInput;

@@ -10,6 +10,7 @@ const els = {
   permPickerLabel: document.getElementById("permPickerLabel"),
   warningsBar: document.getElementById("warningsBar"),
   stream: document.getElementById("stream"),
+  composerWrap: document.getElementById("composerWrap"),
   mentionPopover: document.getElementById("mentionPopover"),
   promptInput: document.getElementById("promptInput"),
   steerBtn: document.getElementById("steerBtn"),

@@ -185,7 +185,24 @@ describe("sidebar unscoped conversation discovery & host lock-in", () => {
     const convList = picker?.children[0];
     assert.equal(convList?.children.length, 2);
 
-    // Click second conversation -> manually attaches and shows switchConvBtn
+    const composerWrap = harness.getEl("composerWrap") as { style: Record<string, string> };
+    const promptInput = harness.getEl("promptInput") as {
+      value: string;
+      disabled: boolean;
+      selectionStart: number;
+      dispatch: (type: string) => void;
+    };
+    const steerBtn = harness.getEl("steerBtn") as { disabled: boolean };
+    const interruptBtn = harness.getEl("interruptBtn") as { disabled: boolean };
+    const mentionPopover = harness.getEl("mentionPopover") as {
+      classList: { contains: (name: string) => boolean };
+    };
+    assert.equal(composerWrap.style.display, "none");
+    assert.equal(promptInput.disabled, true);
+    assert.equal(steerBtn.disabled, true);
+    assert.equal(interruptBtn.disabled, true);
+
+    // Click second conversation -> manually attaches, shows switchConvBtn and composer
     convList?.children[1]?.onclick?.();
     await new Promise((r) => setImmediate(r));
 
@@ -194,10 +211,12 @@ describe("sidebar unscoped conversation discovery & host lock-in", () => {
       listeners: Map<string, Array<() => void>>;
     };
     assert.equal(switchBtn.style.display, "inline-flex");
+    assert.equal(composerWrap.style.display, "");
+    assert.equal(promptInput.disabled, false);
     const p2 = getLastPoll();
     assert.equal(p2?.params.arguments.conversation_id, "conv-b");
 
-    // Resolve p2 then manually detach -> userDetached prevents re-auto-attaching even with 1 conv
+    // Resolve p2, open mention popover, then manually detach -> hides composer and closes popover
     harness.sendFromHost({
       jsonrpc: "2.0",
       id: p2?.id,
@@ -215,9 +234,16 @@ describe("sidebar unscoped conversation discovery & host lock-in", () => {
     });
     await new Promise((r) => setImmediate(r));
 
+    promptInput.value = "@";
+    promptInput.selectionStart = 1;
+    promptInput.dispatch("input");
+    assert.equal(mentionPopover.classList.contains("open"), true);
+
     for (const fn of switchBtn.listeners.get("click") ?? []) fn();
     await new Promise((r) => setImmediate(r));
     assert.equal(switchBtn.style.display, "none");
+    assert.equal(promptInput.value, "");
+    assert.equal(mentionPopover.classList.contains("open"), false);
 
     const p3 = getLastPoll();
     assert.equal(p3?.params.arguments.conversation_id, undefined);
@@ -248,8 +274,13 @@ describe("sidebar unscoped conversation discovery & host lock-in", () => {
     });
     await new Promise((r) => setImmediate(r));
 
-    // Must remain detached (showing picker) instead of re-auto-attaching
+    // Must remain detached (showing picker) instead of re-auto-attaching, with composer hidden
     assert.equal(switchBtn.style.display, "none");
+    assert.equal(composerWrap.style.display, "none");
+    assert.equal(promptInput.disabled, true);
+    assert.equal(steerBtn.disabled, true);
+    assert.equal(interruptBtn.disabled, true);
+    assert.equal(mentionPopover.classList.contains("open"), false);
     assert.equal(getLastPoll()?.id, p3?.id);
   });
 

@@ -41,6 +41,10 @@ export function getActiveEvents() {
   return state.eventsByWorker.get(state.activeWorkerId) || [];
 }
 
+export function isConversationPickerVisible(worker = getActiveWorker()) {
+  return !worker && !state.conversationId && state.availableConversations.length > 0;
+}
+
 export function applyWorkerEvents(eventsByWorker, cursorByWorker, targetId, events, nextSeq) {
   if (targetId && Array.isArray(events) && events.length > 0) {
     const existing = eventsByWorker.get(targetId) || [];
