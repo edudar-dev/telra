@@ -637,3 +637,246 @@ describe("sidebar unscoped conversation discovery & host lock-in", () => {
     assert.equal(interruptBtn.disabled, true);
   });
 });
+
+describe("sidebar main_inbox wakeup forwarding", () => {
+  const getUiMessages = (
+    posted: Array<{ id?: number; method?: string; params?: Record<string, unknown> }>,
+  ) => posted.filter((m) => m.method === "ui/message");
+
+  const getAckCalls = (
+    posted: Array<{ id?: number; method?: string; params?: Record<string, unknown> }>,
+  ) =>
+    posted.filter(
+      (m) =>
+        m.method === "tools/call" &&
+        (m.params as { name?: string } | undefined)?.name === "ack_main_messages",
+    );
+
+  const sendPoll = (
+    harness: ReturnType<typeof createSidebarHarness>,
+    payload: Record<string, unknown>,
+  ) => {
+    harness.sendFromHost({
+      jsonrpc: "2.0",
+      method: "ui/notifications/tool-result",
+      params: { structuredContent: payload },
+    });
+  };
+
+  it("forwards eligible main_messages to ui/message with sender label, deduplicates across polls, and acks after success", async () => {
+    const harness = createSidebarHarness({
+      autoInit: true,
+      canMessage: true,
+      conversationId: "conv-ui",
+    });
+    await harness.flush();
+
+    const msg = {
+      id: "msg-1",
+      conversation_id: "conv-ui",
+      sender: "w-1",
+      sender_name: "impl",
+      body: "ready for review",
+      ts: new Date().toISOString(),
+    };
+    const payload = {
+      conversation_id: "conv-ui",
+      workers: [{ worker_id: "w-1", name: "impl", status: "idle", last_seq: 1 }],
+      active_worker_id: "w-1",
+      events: [],
+      pending_permissions: [],
+      next_seq: 1,
+      main_messages: [msg],
+    };
+
+    sendPoll(harness, payload);
+    // Second poll while first ui/message is still in flight must NOT send a duplicate
+    sendPoll(harness, payload);
+    await harness.flush();
+
+    const uiMsgs = getUiMessages(harness.postedMessages);
+    assert.equal(uiMsgs.length, 1);
+    assert.deepEqual(JSON.parse(JSON.stringify(uiMsgs[0]?.params)), {
+      role: "user",
+      content: [{ type: "text", text: "[Message from impl (w-1)]\nready for review" }],
+    });
+    assert.equal(getAckCalls(harness.postedMessages).length, 0);
+
+    // Resolve ui/message -> triggers ack_main_messages scoped to conv-ui
+    assert.ok(uiMsgs[0]?.id);
+    harness.respond(uiMsgs[0].id, {});
+    await harness.flush();
+
+    const ackCalls = getAckCalls(harness.postedMessages);
+    assert.equal(ackCalls.length, 1);
+    assert.deepEqual(JSON.parse(JSON.stringify(ackCalls[0]?.params?.arguments)), {
+      conversation_id: "conv-ui",
+      message_ids: ["msg-1"],
+    });
+
+    // Fail the first ack response transiently -> next poll retries ack ONLY without re-sending ui/message
+    assert.ok(ackCalls[0]?.id);
+    harness.respond(ackCalls[0].id, { isError: true });
+    await harness.flush();
+
+    sendPoll(harness, payload);
+    await harness.flush();
+
+    assert.equal(getUiMessages(harness.postedMessages).length, 1);
+    const ackCallsAfter = getAckCalls(harness.postedMessages);
+    assert.equal(ackCallsAfter.length, 2);
+    assert.ok(ackCallsAfter[1]?.id);
+    harness.respond(ackCallsAfter[1].id, {
+      structuredContent: { acked_ids: ["msg-1"], remaining: 0 },
+    });
+    await harness.flush();
+
+    // Even if a stale payload arrives again, msg-1 is never sent or acked again
+    sendPoll(harness, payload);
+    await harness.flush();
+    assert.equal(getUiMessages(harness.postedMessages).length, 1);
+    assert.equal(getAckCalls(harness.postedMessages).length, 2);
+  });
+
+  it("enforces hostCapabilities.message guard, conversation scoping, and delivered_to_waiter skip", async () => {
+    // 1) hostCapabilities.message = false -> never forwards or acks
+    const noCap = createSidebarHarness({
+      autoInit: true,
+      canMessage: false,
+      conversationId: "conv-nocap",
+    });
+    await noCap.flush();
+    sendPoll(noCap, {
+      conversation_id: "conv-nocap",
+      workers: [],
+      active_worker_id: null,
+      events: [],
+      pending_permissions: [],
+      next_seq: 0,
+      main_messages: [
+        {
+          id: "msg-nocap",
+          conversation_id: "conv-nocap",
+          sender: "w-1",
+          body: "keep in inbox",
+          ts: new Date().toISOString(),
+        },
+      ],
+    });
+    await noCap.flush();
+    assert.equal(getUiMessages(noCap.postedMessages).length, 0);
+    assert.equal(getAckCalls(noCap.postedMessages).length, 0);
+
+    // 2) Cross-conversation message and delivered_to_waiter message are ignored
+    const scoped = createSidebarHarness({
+      autoInit: true,
+      canMessage: true,
+      conversationId: "conv-scope",
+    });
+    await scoped.flush();
+    sendPoll(scoped, {
+      conversation_id: "conv-scope",
+      workers: [],
+      active_worker_id: null,
+      events: [],
+      pending_permissions: [],
+      next_seq: 0,
+      main_messages: [
+        {
+          id: "msg-other-conv",
+          conversation_id: "conv-other",
+          sender: "w-x",
+          body: "wrong conv",
+          ts: new Date().toISOString(),
+        },
+        {
+          id: "msg-waiter",
+          conversation_id: "conv-scope",
+          sender: "w-1",
+          body: "already delivered to wait",
+          ts: new Date().toISOString(),
+          delivered_to_waiter: true,
+        },
+      ],
+    });
+    await scoped.flush();
+    assert.equal(getUiMessages(scoped.postedMessages).length, 0);
+    assert.equal(getAckCalls(scoped.postedMessages).length, 0);
+
+    // 3) Unscoped response (conversation_id: null) never forwards
+    const unscoped = createSidebarHarness({ autoInit: false });
+    const initMsg = unscoped.postedMessages.find((m) => m.method === "ui/initialize");
+    assert.ok(initMsg?.id);
+    unscoped.respond(initMsg.id, { hostCapabilities: { message: true }, hostContext: {} });
+    await unscoped.flush();
+    sendPoll(unscoped, {
+      conversation_id: null,
+      workers: [],
+      active_worker_id: null,
+      events: [],
+      pending_permissions: [],
+      next_seq: 0,
+      main_messages: [
+        {
+          id: "msg-unscoped",
+          conversation_id: "",
+          sender: "w-1",
+          body: "should not forward",
+          ts: new Date().toISOString(),
+        },
+      ],
+    });
+    await unscoped.flush();
+    assert.equal(getUiMessages(unscoped.postedMessages).length, 0);
+    assert.equal(getAckCalls(unscoped.postedMessages).length, 0);
+  });
+
+  it("preserves failed ui/message delivery in main_inbox without acking and applies retry backoff", async () => {
+    const harness = createSidebarHarness({
+      autoInit: true,
+      canMessage: true,
+      conversationId: "conv-fail",
+    });
+    await harness.flush();
+
+    const payload = {
+      conversation_id: "conv-fail",
+      workers: [{ worker_id: "w-1", name: "impl", status: "idle", last_seq: 1 }],
+      active_worker_id: "w-1",
+      events: [],
+      pending_permissions: [],
+      next_seq: 1,
+      main_messages: [
+        {
+          id: "msg-fail",
+          conversation_id: "conv-fail",
+          sender: "w-1",
+          sender_name: "impl",
+          body: "quota hit",
+          ts: new Date().toISOString(),
+        },
+      ],
+    };
+
+    sendPoll(harness, payload);
+    await harness.flush();
+
+    const firstMsg = getUiMessages(harness.postedMessages)[0];
+    assert.ok(firstMsg?.id);
+    harness.sendFromHost({
+      jsonrpc: "2.0",
+      id: firstMsg.id,
+      error: { code: -32000, message: "quota exhausted" },
+    });
+    await harness.flush();
+
+    // Must NOT ack a failed ui/message
+    assert.equal(getAckCalls(harness.postedMessages).length, 0);
+
+    // Immediate next poll should back off rather than hammering the host
+    sendPoll(harness, payload);
+    await harness.flush();
+    assert.equal(getUiMessages(harness.postedMessages).length, 1);
+    assert.equal(getAckCalls(harness.postedMessages).length, 0);
+  });
+});

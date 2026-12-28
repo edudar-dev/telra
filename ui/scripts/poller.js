@@ -18,6 +18,95 @@ function detachConversation() {
   if (connected) void pollOnce(true);
 }
 
+function getEligibleMainMessages(messages, convId) {
+  if (!connected || !hostCapabilities.message) return { toSend: [], toAck: [] };
+  if (!convId || !state.conversationId || convId !== state.conversationId) {
+    return { toSend: [], toAck: [] };
+  }
+  if (!Array.isArray(messages) || messages.length === 0) {
+    return { toSend: [], toAck: [] };
+  }
+  const now = Date.now();
+  const toSend = [];
+  const toAck = [];
+  for (const msg of messages) {
+    if (!msg || typeof msg !== "object" || typeof msg.id !== "string" || !msg.id) continue;
+    if (msg.conversation_id !== convId) continue;
+    if (msg.delivered_to_waiter === true) continue;
+    if (state.forwardedMainMessageIds.has(msg.id)) {
+      if (state.pendingAckMainMessageIds.has(msg.id) && !state.inFlightMainMessageIds.has(msg.id)) {
+        toAck.push(msg.id);
+      }
+      continue;
+    }
+    if (state.inFlightMainMessageIds.has(msg.id)) continue;
+    const retryAt = state.failedMainMessageRetryAt.get(msg.id) || 0;
+    if (now < retryAt) continue;
+    toSend.push(msg);
+  }
+  return { toSend, toAck };
+}
+
+async function ackMainMessages(convId, messageIds) {
+  if (!convId || !Array.isArray(messageIds) || messageIds.length === 0) return;
+  for (const id of messageIds) state.pendingAckMainMessageIds.add(id);
+  try {
+    const res = await callServerTool("ack_main_messages", {
+      conversation_id: convId,
+      message_ids: messageIds,
+    });
+    if (res && !res.isError) {
+      for (const id of messageIds) state.pendingAckMainMessageIds.delete(id);
+    }
+  } catch {
+    // Keep IDs in pendingAckMainMessageIds so the next poll retries ack-only without re-sending.
+  }
+}
+
+async function forwardMainMessages(messages, convId) {
+  const { toSend, toAck } = getEligibleMainMessages(messages, convId);
+  if (toSend.length === 0 && toAck.length === 0) return;
+
+  for (const msg of toSend) {
+    state.inFlightMainMessageIds.add(msg.id);
+  }
+  for (const id of toAck) {
+    state.inFlightMainMessageIds.add(id);
+  }
+
+  const ackIds = [...toAck];
+  try {
+    for (const msg of toSend) {
+      if (!connected || !hostCapabilities.message || state.conversationId !== convId) {
+        break;
+      }
+      const text = formatMainInboxWakeMessage(msg, state.workers);
+      try {
+        await sendToMain(text);
+        state.forwardedMainMessageIds.add(msg.id);
+        state.failedMainMessageRetryAt.delete(msg.id);
+        state.pendingAckMainMessageIds.add(msg.id);
+        ackIds.push(msg.id);
+      } catch {
+        // Preserve unacked message in main_inbox and back off before retrying.
+        state.failedMainMessageRetryAt.set(msg.id, Date.now() + MAIN_MESSAGE_RETRY_DELAY_MS);
+      } finally {
+        state.inFlightMainMessageIds.delete(msg.id);
+      }
+    }
+    if (ackIds.length > 0) {
+      await ackMainMessages(convId, ackIds);
+    }
+  } finally {
+    for (const msg of toSend) {
+      state.inFlightMainMessageIds.delete(msg.id);
+    }
+    for (const id of toAck) {
+      state.inFlightMainMessageIds.delete(id);
+    }
+  }
+}
+
 function mergePollResult(data, expectedConvId) {
   if (!data || typeof data !== "object") return;
   const incomingConv = extractConversationId(data);
@@ -82,6 +171,9 @@ function mergePollResult(data, expectedConvId) {
     state.pendingPermissions = [];
   }
   render();
+  if (incomingConv && state.conversationId && incomingConv === state.conversationId) {
+    void forwardMainMessages(data.main_messages, incomingConv);
+  }
   if (state.activeWorkerId && targetId !== state.activeWorkerId && connected) {
     void pollOnce(true);
   }

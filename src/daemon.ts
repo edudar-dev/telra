@@ -309,6 +309,23 @@ export async function startDaemon(options: DaemonServerOptions = {}): Promise<Ru
         return;
       }
 
+      if (req.method === "POST" && url.pathname === "/main-messages/ack") {
+        const body = await readJsonBody(req);
+        if (!Array.isArray(body.message_ids)) {
+          throw new WorkerError(
+            "INVALID_INPUT",
+            "message_ids must be an array of strings",
+            undefined,
+            400,
+          );
+        }
+        const messageIds = body.message_ids.filter((id): id is string => typeof id === "string");
+        const conversationId =
+          typeof body.conversation_id === "string" ? body.conversation_id : undefined;
+        sendJson(res, 200, manager.ackMainMessages(messageIds, conversationId));
+        return;
+      }
+
       if (req.method === "POST" && url.pathname === "/shutdown") {
         sendJson(res, 200, { ok: true });
         setTimeout(() => {

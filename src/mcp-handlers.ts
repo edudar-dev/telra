@@ -253,6 +253,15 @@ export async function handleToolCall(
       };
     }
 
+    case "ack_main_messages": {
+      const res = await daemonHttpRequest(info, "POST", "/main-messages/ack", scopedArgs);
+      if (res.status >= 400) return toolError(res.data);
+      return {
+        content: [{ type: "text", text: JSON.stringify(res.data) }],
+        structuredContent: res.data,
+      };
+    }
+
     default:
       return toolError({ error: { code: "UNKNOWN_TOOL", message: `Unknown tool: ${name}` } });
   }

@@ -224,4 +224,23 @@ export const TOOLS = [
     },
     _meta: APP_ONLY_META,
   },
+  {
+    name: "ack_main_messages",
+    title: "Acknowledge Main Messages",
+    description:
+      "App-only action to remove delivered main_inbox messages for the owning conversation after ui/message succeeds.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        conversation_id: CONVERSATION_ID_PROP,
+        message_ids: {
+          type: "array",
+          items: { type: "string" },
+          description: "IDs of main_inbox messages successfully forwarded via ui/message.",
+        },
+      },
+      required: ["message_ids"],
+    },
+    _meta: APP_ONLY_META,
+  },
 ];

@@ -24,6 +24,10 @@ export const state = {
   mentionStart: -1,
   mentionIndex: 0,
   mentionItems: [],
+  forwardedMainMessageIds: new Set(),
+  inFlightMainMessageIds: new Set(),
+  pendingAckMainMessageIds: new Set(),
+  failedMainMessageRetryAt: new Map(),
   initError: null,
 };
 

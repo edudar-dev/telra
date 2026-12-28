@@ -720,4 +720,62 @@ test.describe("Tether sidebar behavior", () => {
 
     harness.assertHealthy();
   });
+
+  test("forwards subagent @main inbox messages to ui/message once and acknowledges them", async ({
+    page,
+  }) => {
+    const inbox = [
+      {
+        id: "msg-e2e-1",
+        conversation_id: "conv-e2e-wake",
+        sender: WORKER_AUTH.worker_id,
+        sender_name: WORKER_AUTH.name,
+        body: "All checks passed",
+        ts: "2026-12-28T12:00:00.000Z",
+      },
+    ];
+    const harness = await mountSidebar(page, {
+      hostContext: { theme: "dark", conversationId: "conv-e2e-wake" },
+      initialPoll: () =>
+        makePollPayload({
+          conversation_id: "conv-e2e-wake",
+          workers: [WORKER_AUTH],
+          active_worker_id: WORKER_AUTH.worker_id,
+          events: AUTH_EVENTS,
+          next_seq: 10,
+          main_messages: [...inbox],
+        }),
+      onToolCall: (name, args) => {
+        if (name === "ack_main_messages") {
+          const ids = Array.isArray(args.message_ids) ? args.message_ids : [];
+          for (let i = inbox.length - 1; i >= 0; i--) {
+            if (ids.includes(inbox[i]?.id)) inbox.splice(i, 1);
+          }
+          return { structuredContent: { acked_ids: ids, remaining: inbox.length } };
+        }
+        return undefined;
+      },
+    });
+
+    await expect.poll(async () => (await harness.getToolCalls("ack_main_messages")).length).toBe(1);
+
+    const log = await harness.getLog();
+    const uiMessages = log.filter((m) => m.method === "ui/message");
+    expect(uiMessages).toHaveLength(1);
+    expect(uiMessages[0]?.params).toEqual({
+      role: "user",
+      content: [
+        {
+          type: "text",
+          text: `[Message from ${WORKER_AUTH.name} (${WORKER_AUTH.worker_id})]\nAll checks passed`,
+        },
+      ],
+    });
+    const ackCalls = await harness.getToolCalls("ack_main_messages");
+    expect(ackCalls[0]?.args).toEqual({
+      conversation_id: "conv-e2e-wake",
+      message_ids: ["msg-e2e-1"],
+    });
+    harness.assertHealthy();
+  });
 });

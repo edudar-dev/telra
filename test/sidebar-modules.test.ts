@@ -108,6 +108,10 @@ describe("ui/scripts/format.js", () => {
       formatDuration: (ms: number, compact?: boolean) => string;
       formatShortConvId: (id: string) => string;
       formatRelativeTime: (iso: string) => string;
+      formatMainInboxWakeMessage: (
+        msg: { sender?: string; sender_name?: string; body?: string },
+        workers?: Array<{ worker_id: string; name?: string }>,
+      ) => string;
       extractConversationId: (obj: unknown) => string;
     }>("format");
 
@@ -122,6 +126,22 @@ describe("ui/scripts/format.js", () => {
     assert.equal(fmt.formatShortConvId("short-id"), "short-id");
     assert.equal(fmt.formatShortConvId("12345678-aaaa-bbbb-cccc-999988887777"), "12345678…");
     assert.equal(fmt.formatRelativeTime(new Date().toISOString()), "just now");
+    assert.equal(
+      fmt.formatMainInboxWakeMessage({ sender: "w-1", sender_name: "impl", body: "done" }, [
+        { worker_id: "w-1", name: "other" },
+      ]),
+      "[Message from impl (w-1)]\ndone",
+    );
+    assert.equal(
+      fmt.formatMainInboxWakeMessage({ sender: "w-2", body: "hi" }, [
+        { worker_id: "w-2", name: "reviewer" },
+      ]),
+      "[Message from reviewer (w-2)]\nhi",
+    );
+    assert.equal(
+      fmt.formatMainInboxWakeMessage({ sender: "w-3", body: "raw" }, []),
+      "[Message from w-3]\nraw",
+    );
     assert.equal(fmt.extractConversationId({ conversation_id: " conv-1 " }), "conv-1");
     assert.equal(fmt.extractConversationId({ conversationId: "conv-2" }), "conv-2");
     assert.equal(fmt.extractConversationId({ conversation: { id: "conv-3" } }), "conv-3");

@@ -44,6 +44,22 @@ export function formatRelativeTime(iso, nowMs = Date.now()) {
   return `${Math.floor(hr / 24)}d ago`;
 }
 
+export function formatMainInboxWakeMessage(msg, workers) {
+  const senderId = msg && typeof msg.sender === "string" ? msg.sender.trim() : "";
+  const matched =
+    senderId && Array.isArray(workers)
+      ? workers.find((w) => w && w.worker_id === senderId)
+      : null;
+  const rawName =
+    (msg && typeof msg.sender_name === "string" && msg.sender_name.trim()) ||
+    (matched && typeof matched.name === "string" && matched.name.trim()) ||
+    "";
+  const label =
+    rawName && rawName !== senderId ? `${rawName} (${senderId || rawName})` : senderId || "worker";
+  const body = msg && typeof msg.body === "string" ? msg.body : "";
+  return `[Message from ${label}]\n${body}`;
+}
+
 export function extractConversationId(obj) {
   if (!obj || typeof obj !== "object") return "";
   const direct =

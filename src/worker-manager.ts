@@ -10,6 +10,7 @@ import {
   extractOrderedConfigEntries,
   normalizeConversationId,
   WorkerError,
+  type AckMainMessagesResult,
   type CloseWorkerResult,
   type ConversationSummary,
   type FollowUpWorkerResult,
@@ -84,6 +85,7 @@ export class WorkerManager extends EventEmitter {
   private workers = new Map<string, WorkerRecord>();
   private sessionToWorker = new Map<string, string>();
   private mainInbox: MainInboxMessage[] = [];
+  private waiterDeliveredIds = new Set<string>();
   private activeWorkerByConversation = new Map<string, string>();
   private started = false;
 
@@ -899,6 +901,7 @@ export class WorkerManager extends EventEmitter {
     return buildPollEventsResult({
       workers: this.workers,
       mainInbox: this.mainInbox,
+      waiterDeliveredIds: this.waiterDeliveredIds,
       activeWorkerByConversation: this.activeWorkerByConversation,
       workerId,
       sinceSeq,
@@ -912,7 +915,7 @@ export class WorkerManager extends EventEmitter {
     conversationId?: string,
   ): WorkerResultPayload {
     const worker = this.getWorkerOrThrow(workerId, conversationId);
-    return buildWorkerResult(worker, this.mainInbox, tailLines);
+    return buildWorkerResult(worker, this.mainInbox, tailLines, this.waiterDeliveredIds);
   }
 
   async handlePostMessage(
@@ -954,6 +957,7 @@ export class WorkerManager extends EventEmitter {
         id: messageId,
         conversation_id: senderConv,
         sender: senderWorkerId,
+        ...(sender?.name && sender.name !== sender.workerId ? { sender_name: sender.name } : {}),
         body,
         ts,
       };
@@ -1040,6 +1044,7 @@ export class WorkerManager extends EventEmitter {
       const scope = normalizeConversationId(conversationId);
       const matching = this.mainInbox.filter((m) => m.conversation_id === scope);
       if (clear) {
+        for (const m of matching) this.waiterDeliveredIds.delete(m.id);
         this.mainInbox = this.mainInbox.filter((m) => m.conversation_id !== scope);
       }
       return matching;
@@ -1047,8 +1052,33 @@ export class WorkerManager extends EventEmitter {
     const msgs = [...this.mainInbox];
     if (clear) {
       this.mainInbox = [];
+      this.waiterDeliveredIds.clear();
     }
     return msgs;
+  }
+
+  ackMainMessages(messageIds: string[], conversationId?: string): AckMainMessagesResult {
+    const scope = normalizeConversationId(conversationId);
+    const idSet = new Set(
+      messageIds
+        .filter((id) => typeof id === "string" && id.trim().length > 0)
+        .map((id) => id.trim()),
+    );
+    const ackedIds: string[] = [];
+    if (idSet.size > 0) {
+      const remainingInbox: MainInboxMessage[] = [];
+      for (const msg of this.mainInbox) {
+        if (msg.conversation_id === scope && idSet.has(msg.id)) {
+          ackedIds.push(msg.id);
+          this.waiterDeliveredIds.delete(msg.id);
+        } else {
+          remainingInbox.push(msg);
+        }
+      }
+      this.mainInbox = remainingInbox;
+    }
+    const remaining = this.mainInbox.filter((m) => m.conversation_id === scope).length;
+    return { acked_ids: ackedIds, remaining };
   }
 
   waitForEvent(options?: {
@@ -1118,6 +1148,7 @@ export class WorkerManager extends EventEmitter {
           (!hasConvFilter || m.conversation_id === scope) && (!watchIds || watchIds.has(m.sender)),
       );
       if (matching) {
+        this.waiterDeliveredIds.add(matching.id);
         return Promise.resolve({
           reason: "main_message",
           message: matching,
@@ -1178,6 +1209,7 @@ export class WorkerManager extends EventEmitter {
       const onMainMessage = (msg: MainInboxMessage) => {
         if (hasConvFilter && msg.conversation_id !== scope) return;
         if (watchIds && !watchIds.has(msg.sender)) return;
+        this.waiterDeliveredIds.add(msg.id);
         cleanup();
         resolve({ reason: "main_message", message: msg, workers: listScoped() });
       };

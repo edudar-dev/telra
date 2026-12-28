@@ -111,9 +111,20 @@ export function buildConversationSummaries(workers: Iterable<WorkerRecord>): Con
   return summaries;
 }
 
+function projectMainMessage(
+  msg: MainInboxMessage,
+  waiterDeliveredIds?: ReadonlySet<string>,
+): MainInboxMessage {
+  if (waiterDeliveredIds?.has(msg.id)) {
+    return { ...msg, delivered_to_waiter: true };
+  }
+  return msg;
+}
+
 export interface PollEventsContext {
   workers: ReadonlyMap<string, WorkerRecord>;
   mainInbox: readonly MainInboxMessage[];
+  waiterDeliveredIds?: ReadonlySet<string>;
   activeWorkerByConversation: Map<string, string>;
   workerId?: string;
   sinceSeq: number;
@@ -128,7 +139,9 @@ export function buildPollEventsResult(ctx: PollEventsContext): PollEventsResult 
   const workers = Array.from(ctx.workers.values())
     .filter((w) => w.conversationId === scope)
     .map((w) => toWorkerSummary(w, ctx.mainInbox));
-  const scopedMessages = ctx.mainInbox.filter((m) => m.conversation_id === scope);
+  const scopedMessages = ctx.mainInbox
+    .filter((m) => m.conversation_id === scope)
+    .map((m) => projectMainMessage(m, ctx.waiterDeliveredIds));
   const requested = ctx.workerId ? ctx.workers.get(ctx.workerId) : undefined;
   const rememberedId = ctx.activeWorkerByConversation.get(scope);
   const remembered = rememberedId ? ctx.workers.get(rememberedId) : undefined;
@@ -196,6 +209,7 @@ export function buildWorkerResult(
   worker: WorkerRecord,
   mainInbox: readonly MainInboxMessage[],
   tailLines?: number,
+  waiterDeliveredIds?: ReadonlySet<string>,
 ): WorkerResultPayload {
   const combined =
     worker.currentTurnText.trim().length > 0
@@ -232,8 +246,8 @@ export function buildWorkerResult(
     warnings: [...worker.warnings],
     ...(worker.error ? { error: worker.error } : {}),
     last_seq: worker.nextSeq - 1,
-    main_messages: mainInbox.filter(
-      (m) => m.sender === worker.workerId && m.conversation_id === worker.conversationId,
-    ),
+    main_messages: mainInbox
+      .filter((m) => m.sender === worker.workerId && m.conversation_id === worker.conversationId)
+      .map((m) => projectMainMessage(m, waiterDeliveredIds)),
   };
 }
