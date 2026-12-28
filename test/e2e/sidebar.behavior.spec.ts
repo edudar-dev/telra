@@ -27,7 +27,8 @@ test.describe("Tether sidebar behavior", () => {
     await expect(harness.frame.locator("#configBar")).toBeHidden();
     await expect(harness.frame.locator("#closeWorkerBtn")).toHaveCount(0);
     await expect(harness.frame.locator("#switchConvBtn")).toBeHidden();
-    await expect(harness.frame.locator("#footerStatus")).toHaveText("Ready");
+    await expect(harness.frame.locator("#footerStatus")).toHaveCount(0);
+    await expect(harness.frame.locator("footer.footer")).toHaveCount(0);
     await harness.assertNoHorizontalOverflow();
     harness.assertHealthy();
   });
@@ -428,7 +429,7 @@ test.describe("Tether sidebar behavior", () => {
     harness.assertHealthy();
   });
 
-  test("renders context usage indicator with levels, tooltip, no clipping at 400px, and hides when absent", async ({
+  test("renders context usage ring in composer actions with levels, tooltip, no clipping at 400px, and hides when absent", async ({
     page,
   }) => {
     const workerNormal = {
@@ -441,7 +442,7 @@ test.describe("Tether sidebar behavior", () => {
     };
     const workerHigh = {
       ...WORKER_ERR,
-      context_usage: { used: 186000, size: 200000 },
+      context_usage: { used: 220000, size: 200000 },
     };
     const workerNone = { ...WORKER_DB };
 
@@ -462,40 +463,58 @@ test.describe("Tether sidebar behavior", () => {
       },
     });
 
+    const activeTab = harness.frame.locator("#switcher .pill.active .pill-select");
+    await expect(activeTab).toHaveAttribute(
+      "title",
+      `${workerNormal.name} · ${workerNormal.status} · seq ${workerNormal.last_seq}`,
+    );
+    await expect(activeTab).toHaveAttribute(
+      "aria-label",
+      `${workerNormal.name} · ${workerNormal.status} · seq ${workerNormal.last_seq}`,
+    );
+
     const indicator = harness.frame.locator("#contextUsage");
     await expect(indicator).toBeVisible();
-    await expect(indicator).toHaveText("27%");
+    await expect(indicator).toHaveAttribute("role", "meter");
+    await expect(indicator).toHaveAttribute("aria-label", "Context usage");
+    await expect(indicator).toHaveAttribute("aria-valuenow", "27");
+    await expect(indicator).toHaveAttribute("aria-valuetext", "53,000 / 200,000 tokens (27%)");
     await expect(indicator).toHaveAttribute("data-level", "normal");
     await expect(indicator).toHaveAttribute("title", /53,000 \/ 200,000 tokens \(27%\)/);
 
-    const footerBox = await harness.frame.locator(".footer").boundingBox();
-    const statusBox = await harness.frame.locator("#footerStatus").boundingBox();
+    const actionsBox = await harness.frame.locator(".composer-actions").boundingBox();
+    const configBox = await harness.frame.locator("#configBar").boundingBox();
+    const interruptBox = await harness.frame.locator("#interruptBtn").boundingBox();
     const indicatorBox = await indicator.boundingBox();
-    expect(footerBox).not.toBeNull();
-    expect(statusBox).not.toBeNull();
+    expect(actionsBox).not.toBeNull();
+    expect(configBox).not.toBeNull();
+    expect(interruptBox).not.toBeNull();
     expect(indicatorBox).not.toBeNull();
-    if (!footerBox || !statusBox || !indicatorBox) {
-      throw new Error("Expected footer, status, and indicator bounding boxes");
+    if (!actionsBox || !configBox || !interruptBox || !indicatorBox) {
+      throw new Error("Expected composer-actions, configBar, interruptBtn, and indicator boxes");
     }
-    expect(statusBox.x + statusBox.width).toBeLessThanOrEqual(indicatorBox.x + 1);
+    expect(configBox.x + configBox.width).toBeLessThanOrEqual(indicatorBox.x + 1);
+    expect(indicatorBox.x + indicatorBox.width).toBeLessThanOrEqual(interruptBox.x + 1);
     expect(indicatorBox.x + indicatorBox.width).toBeLessThanOrEqual(
-      footerBox.x + footerBox.width + 1,
+      actionsBox.x + actionsBox.width + 1,
     );
 
     // Warn level
     await harness.frame.locator("#switcher button", { hasText: workerWarn.name }).click();
-    await expect(indicator).toHaveText("80%");
+    await expect(indicator).toHaveAttribute("aria-valuenow", "80");
     await expect(indicator).toHaveAttribute("data-level", "warn");
 
-    // High level
+    // High level (>100% clamps aria-valuenow to 100 while preserving exact valuetext)
     await harness.frame.locator("#switcher button", { hasText: workerHigh.name }).click();
-    await expect(indicator).toHaveText("93%");
+    await expect(indicator).toHaveAttribute("aria-valuenow", "100");
+    await expect(indicator).toHaveAttribute("aria-valuetext", "220,000 / 200,000 tokens (110%)");
     await expect(indicator).toHaveAttribute("data-level", "high");
 
     // Absent usage hides cleanly
     await harness.frame.locator("#switcher button", { hasText: workerNone.name }).click();
     await expect(indicator).toBeHidden();
 
+    await harness.assertNoHorizontalOverflow();
     harness.assertHealthy();
   });
 
@@ -636,9 +655,7 @@ test.describe("Tether sidebar behavior", () => {
     harness.assertHealthy();
   });
 
-  test("steps down main conversation width setting for stream, composer, and footer", async ({
-    page,
-  }) => {
+  test("steps down main conversation width setting for stream and composer", async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 720 });
     const harness = await mountSidebar(page, {
       hostContext: { theme: "dark" },
@@ -654,7 +671,6 @@ test.describe("Tether sidebar behavior", () => {
     const composerWrap = harness.frame.locator(".composer-wrap");
     const composer = harness.frame.locator(".composer");
     const stream = harness.frame.locator("#stream");
-    const footer = harness.frame.locator(".footer");
 
     // Fallback: no host width setting -> attribute absent and composer spans full viewport
     await expect(docEl).not.toHaveAttribute("data-conversation-width");
@@ -675,18 +691,15 @@ test.describe("Tether sidebar behavior", () => {
       await expect(docEl).toHaveAttribute("data-conversation-width", expectedAttr);
 
       const composerBox = await composer.boundingBox();
-      const footerBox = await footer.boundingBox();
       const streamPadding = await stream.evaluate((el) => {
         const cs = getComputedStyle(el);
         return Number.parseFloat(cs.paddingLeft) + Number.parseFloat(cs.paddingRight);
       });
       const streamBox = await stream.boundingBox();
       expect(composerBox).not.toBeNull();
-      expect(footerBox).not.toBeNull();
       expect(streamBox).not.toBeNull();
-      if (composerBox && footerBox && streamBox) {
+      if (composerBox && streamBox) {
         expect(Math.abs(composerBox.width - expectedContentWidth)).toBeLessThanOrEqual(2);
-        expect(Math.abs(footerBox.width - (expectedContentWidth + 24))).toBeLessThanOrEqual(2);
         expect(
           Math.abs(streamBox.width - streamPadding - expectedContentWidth),
         ).toBeLessThanOrEqual(2);
