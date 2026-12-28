@@ -215,7 +215,7 @@ async function boot() {
   try {
     const init = await rpcRequest("ui/initialize", {
       protocolVersion: "2026-01-26",
-      appInfo: { name: "tether", version: "0.1.0" },
+      appInfo: { name: "telra", version: "0.1.0" },
       appCapabilities: {},
     });
     connected = true;

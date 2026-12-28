@@ -9,10 +9,10 @@ import type { RuntimeInfo } from "./types.ts";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 export function getRuntimeDir(): string {
-  const envDir = process.env.TETHER_RUNTIME_DIR?.trim();
+  const envDir = process.env.TELRA_RUNTIME_DIR?.trim();
   if (envDir) return envDir;
   const uid = typeof process.getuid === "function" ? process.getuid() : 0;
-  return path.join(os.tmpdir(), `tether-${uid}`);
+  return path.join(os.tmpdir(), `telra-${uid}`);
 }
 
 export function getRuntimeFilePath(runtimeDir = getRuntimeDir()): string {
@@ -177,12 +177,12 @@ export async function ensureDaemonRunning(options?: {
     }
     if (probe.errorCode === "EPERM" || probe.errorCode === "EACCES") {
       throw new Error(
-        `Existing tether daemon (pid=${existing.pid}, runtimeDir=${runtimeDir}) is unreachable (${probe.errorCode}): ${probe.errorMessage}. Refusing to overwrite live daemon state.`,
+        `Existing telra daemon (pid=${existing.pid}, runtimeDir=${runtimeDir}) is unreachable (${probe.errorCode}): ${probe.errorMessage}. Refusing to overwrite live daemon state.`,
       );
     }
     if (isProcessAlive(existing.pid)) {
       throw new Error(
-        `Existing tether daemon (pid=${existing.pid}, runtimeDir=${runtimeDir}) is still running but failed health check (${probe.errorMessage ?? "unhealthy"}). Refusing to overwrite live daemon state.`,
+        `Existing telra daemon (pid=${existing.pid}, runtimeDir=${runtimeDir}) is still running but failed health check (${probe.errorMessage ?? "unhealthy"}). Refusing to overwrite live daemon state.`,
       );
     }
   }
@@ -197,7 +197,7 @@ export async function ensureDaemonRunning(options?: {
     stdio: ["ignore", logFd, logFd],
     env: {
       ...process.env,
-      TETHER_RUNTIME_DIR: runtimeDir,
+      TELRA_RUNTIME_DIR: runtimeDir,
     },
   });
   child.unref();
@@ -212,5 +212,5 @@ export async function ensureDaemonRunning(options?: {
     await new Promise((r) => setTimeout(r, 80));
   }
 
-  throw new Error(`Timed out waiting for tether daemon to start (runtimeDir=${runtimeDir})`);
+  throw new Error(`Timed out waiting for telra daemon to start (runtimeDir=${runtimeDir})`);
 }

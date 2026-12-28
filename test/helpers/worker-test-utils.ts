@@ -5,8 +5,8 @@ import { WorkerManager } from "../../src/worker-manager.ts";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 export const MOCK_ACP = path.resolve(__dirname, "..", "mock-acp-server.ts");
-export const WORKER_CTL = path.resolve(__dirname, "..", "..", "bin", "worker-ctl");
-export const MCP_BIN = path.resolve(__dirname, "..", "..", "bin", "tether-mcp");
+export const WORKER_CTL = path.resolve(__dirname, "..", "..", "bin", "telra-ctl");
+export const MCP_BIN = path.resolve(__dirname, "..", "..", "bin", "telra-mcp");
 
 export function createManager(
   overrides: Partial<ConstructorParameters<typeof WorkerManager>[0]> = {},
@@ -55,7 +55,7 @@ export function runCtl(
   extraEnv?: Record<string, string>,
 ): Promise<{ code: number | null; stdout: string; stderr: string }> {
   return new Promise((resolve) => {
-    const env: NodeJS.ProcessEnv = { ...process.env, TETHER_RUNTIME_DIR: runtimeDir, ...extraEnv };
+    const env: NodeJS.ProcessEnv = { ...process.env, TELRA_RUNTIME_DIR: runtimeDir, ...extraEnv };
     if (!extraEnv || !("ANTIGRAVITY_CONVERSATION_ID" in extraEnv)) {
       delete env.ANTIGRAVITY_CONVERSATION_ID;
     }

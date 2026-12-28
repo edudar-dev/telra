@@ -28,7 +28,7 @@ describe("agent role loading and frontmatter stripping", () => {
   });
 
   it("loads <agent>.md from configured directory and rejects missing or unsafe agent names", () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "tether-agents-"));
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "telra-agents-"));
     try {
       fs.writeFileSync(
         path.join(dir, "reviewer.md"),
@@ -64,7 +64,7 @@ describe("agent role loading and frontmatter stripping", () => {
 
 describe("spawn_worker agent role injection and unique active naming", () => {
   it("prepends stripped agent role body to the initial turn and returns resolved name", async () => {
-    const agentsDir = fs.mkdtempSync(path.join(os.tmpdir(), "tether-agents-spawn-"));
+    const agentsDir = fs.mkdtempSync(path.join(os.tmpdir(), "telra-agents-spawn-"));
     fs.writeFileSync(
       path.join(agentsDir, "reviewer.md"),
       "---\nname: reviewer\nthought_level: high\n---\nROLE_HEADER: Review PR carefully.\n",
@@ -92,7 +92,7 @@ describe("spawn_worker agent role injection and unique active naming", () => {
   });
 
   it("returns AGENT_NOT_FOUND without opening a session when agent file is missing", async () => {
-    const agentsDir = fs.mkdtempSync(path.join(os.tmpdir(), "tether-agents-missing-"));
+    const agentsDir = fs.mkdtempSync(path.join(os.tmpdir(), "telra-agents-missing-"));
     const manager = createManager({ agentsDir });
     try {
       await assert.rejects(
@@ -113,7 +113,7 @@ describe("spawn_worker agent role injection and unique active naming", () => {
   });
 
   it("disambiguates active worker names per conversation, defaults name to agent, and reuses closed names", async () => {
-    const agentsDir = fs.mkdtempSync(path.join(os.tmpdir(), "tether-agents-names-"));
+    const agentsDir = fs.mkdtempSync(path.join(os.tmpdir(), "telra-agents-names-"));
     fs.writeFileSync(
       path.join(agentsDir, "visual-inspector.md"),
       "---\nname: visual-inspector\n---\nInspect screenshots.\n",
@@ -170,9 +170,9 @@ describe("spawn_worker agent role injection and unique active naming", () => {
     }
   });
 
-  it("supports agent role loading and name disambiguation via tether_bus child spawns and startDaemon", async () => {
-    const agentsDir = fs.mkdtempSync(path.join(os.tmpdir(), "tether-agents-bus-"));
-    const runtimeDir = fs.mkdtempSync(path.join(os.tmpdir(), "tether-agents-runtime-"));
+  it("supports agent role loading and name disambiguation via telra_bus child spawns and startDaemon", async () => {
+    const agentsDir = fs.mkdtempSync(path.join(os.tmpdir(), "telra-agents-bus-"));
+    const runtimeDir = fs.mkdtempSync(path.join(os.tmpdir(), "telra-agents-runtime-"));
     fs.writeFileSync(
       path.join(agentsDir, "visual-inspector.md"),
       "---\nname: visual-inspector\n---\nBUS_ROLE: Check layout.\n",
@@ -194,7 +194,7 @@ describe("spawn_worker agent role injection and unique active naming", () => {
       });
       await waitForStatus(daemon.manager, parent.worker_id, "idle");
 
-      // Spawn child 1 with agent="visual-inspector" via tether_bus
+      // Spawn child 1 with agent="visual-inspector" via telra_bus
       await daemon.manager.followUpWorker(
         parent.worker_id,
         `[BUS_CALL:spawn_worker:${JSON.stringify({ agent: "visual-inspector", prompt: "shot 1" })}]`,
@@ -233,7 +233,7 @@ describe("spawn_worker agent role injection and unique active naming", () => {
       ) as { result?: { structuredContent?: { worker_id: string; name: string } } };
       assert.equal(rpc2.result?.structuredContent?.name, "visual-inspector-2");
 
-      // Missing agent via tether_bus returns structured AGENT_NOT_FOUND error
+      // Missing agent via telra_bus returns structured AGENT_NOT_FOUND error
       await daemon.manager.followUpWorker(
         parent.worker_id,
         `[BUS_CALL:spawn_worker:${JSON.stringify({ agent: "ghost-agent", prompt: "boo" })}]`,

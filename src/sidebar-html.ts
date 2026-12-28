@@ -70,7 +70,7 @@ export function assembleSidebarHtml(uiDir = DEFAULT_UI_DIR): string {
  * - Legacy `<dir>/sidebar.html` path when `sidebar.html` is absent but `<dir>/template.html`
  *   exists: dynamically assemble from `<dir>`.
  */
-export function readSidebarHtml(overridePath = process.env.TETHER_SIDEBAR_HTML): string {
+export function readSidebarHtml(overridePath = process.env.TELRA_SIDEBAR_HTML): string {
   const trimmed = overridePath?.trim();
   if (!trimmed) {
     return assembleSidebarHtml(DEFAULT_UI_DIR);

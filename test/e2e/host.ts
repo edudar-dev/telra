@@ -9,8 +9,8 @@ import {
 
 const SIDEBAR_HTML = assembleSidebarHtml();
 
-export const HOST_URL = "http://tether.test/host";
-export const SIDEBAR_URL = "http://tether.test/sidebar.html";
+export const HOST_URL = "http://telra.test/host";
+export const SIDEBAR_URL = "http://telra.test/sidebar.html";
 
 export interface RecordedHostMessage {
   jsonrpc: string;
@@ -57,7 +57,7 @@ function buildHostHtml(
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Tether SEP-1865 Test Host</title>
+  <title>Telra SEP-1865 Test Host</title>
   <style>
     html, body {
       margin: 0;

@@ -6,7 +6,7 @@ import { WorkerError } from "./types.ts";
 const SAFE_AGENT_NAME_RE = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 
 export function resolveAgentsDir(overrideDir?: string): string {
-  const configured = overrideDir?.trim() || process.env.TETHER_AGENTS_DIR?.trim();
+  const configured = overrideDir?.trim() || process.env.TELRA_AGENTS_DIR?.trim();
   if (configured) {
     return path.resolve(configured);
   }

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import { describe, it } from "node:test";
 import { startDaemon } from "../src/daemon.ts";
-import { LoopbackMcpServer, TETHER_BUS_TOOLS } from "../src/loopback-mcp.ts";
+import { LoopbackMcpServer, TELRA_BUS_TOOLS } from "../src/loopback-mcp.ts";
 import { WorkerError } from "../src/types.ts";
 import { createManager, MOCK_ACP, waitForStatus } from "./helpers/worker-test-utils.ts";
 
@@ -84,7 +84,7 @@ describe("LoopbackMcpServer unit tests", () => {
       assert.equal(listed.status, 200);
       assert.deepEqual(
         listed.json.result?.tools?.map((t) => t.name),
-        TETHER_BUS_TOOLS.map((t) => t.name),
+        TELRA_BUS_TOOLS.map((t) => t.name),
       );
 
       // Missing required prompt -> structured INVALID_INPUT error
@@ -131,7 +131,7 @@ describe("LoopbackMcpServer unit tests", () => {
   });
 });
 
-describe("Nested worker spawning and management via tether_bus", () => {
+describe("Nested worker spawning and management via telra_bus", () => {
   it("allows a worker to spawn a child, follow up, inspect result, message, and close it while surfacing permissions in the same sidebar", async () => {
     const manager = createManager();
     try {
@@ -145,7 +145,7 @@ describe("Nested worker spawning and management via tether_bus", () => {
       assert.equal(parent.parent_worker_id, undefined);
       await waitForStatus(manager, parent.worker_id, "idle");
 
-      // Verify all 6 tools are advertised to the worker via tether_bus
+      // Verify all 6 tools are advertised to the worker via telra_bus
       const toolsRpc = JSON.parse(
         manager.getWorkerResult(parent.worker_id, undefined, "conv-nested").final_message,
       ) as BusToolRpcResponse;
@@ -161,7 +161,7 @@ describe("Nested worker spawning and management via tether_bus", () => {
         ],
       );
 
-      // Spawn a child worker via tether_bus (even if caller tries to spoof conversation_id)
+      // Spawn a child worker via telra_bus (even if caller tries to spoof conversation_id)
       const spawnRpc = await runBusCall(manager, parent.worker_id, "conv-nested", "spawn_worker", {
         name: "visual-inspector",
         prompt: "[REPLY:line-1\nline-2\nscreenshot-ok]",
@@ -209,7 +209,7 @@ describe("Nested worker spawning and management via tether_bus", () => {
       assert.equal(childResult.parent_worker_id, parent.worker_id);
       assert.equal(childResult.depth, 1);
 
-      // Follow up child with a permission request and verify it surfaces in the parent's Tether sidebar poll
+      // Follow up child with a permission request and verify it surfaces in the parent's Telra sidebar poll
       const followUpRpc = await runBusCall(
         manager,
         parent.worker_id,
@@ -246,7 +246,7 @@ describe("Nested worker spawning and management via tether_bus", () => {
       assert.equal(msgBack.ok, true);
       await waitForStatus(manager, parent.worker_id, "idle");
 
-      // Parent closes child via tether_bus
+      // Parent closes child via telra_bus
       const closeRpc = await runBusCall(manager, parent.worker_id, "conv-nested", "close_worker", {
         worker_id: childSpawn.worker_id,
       });
@@ -257,7 +257,7 @@ describe("Nested worker spawning and management via tether_bus", () => {
     }
   });
 
-  it("enforces strict conversation isolation across tether_bus list/get/follow-up/close calls", async () => {
+  it("enforces strict conversation isolation across telra_bus list/get/follow-up/close calls", async () => {
     const manager = createManager();
     try {
       const workerA = await manager.spawnWorker({
@@ -416,7 +416,7 @@ describe("Nested worker spawning and management via tether_bus", () => {
     }
 
     // 2) Configurable maxSpawnDepth = 1 forwarded through startDaemon
-    const runtimeDir = fs.mkdtempSync("/tmp/tether-depth-daemon-");
+    const runtimeDir = fs.mkdtempSync("/tmp/telra-depth-daemon-");
     const daemon = await startDaemon({
       runtimeDir,
       transport: "unix",
@@ -596,7 +596,7 @@ describe("Nested worker spawning and management via tether_bus", () => {
     }
   });
 
-  it("rejects self-targeting follow_up_worker calls via tether_bus without deadlocking", async () => {
+  it("rejects self-targeting follow_up_worker calls via telra_bus without deadlocking", async () => {
     const manager = createManager();
     try {
       const worker = await manager.spawnWorker({

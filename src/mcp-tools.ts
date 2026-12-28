@@ -30,7 +30,7 @@ export const SIDEBAR_RESOURCE_META = {
 export const CONVERSATION_ID_PROP = {
   type: "string",
   description:
-    "Main agent conversation/session ID that owns this worker. Auto-injected by the Tether PreToolUse hook when omitted.",
+    "Main agent conversation/session ID that owns this worker. Auto-injected by the Telra PreToolUse hook when omitted.",
 };
 
 export const TOOLS = [
@@ -38,7 +38,7 @@ export const TOOLS = [
     name: "spawn_worker",
     title: "Spawn Worker",
     description:
-      "Spawn an isolated agy acp worker session tied to the current conversation with optional agent role loading and exact model, thought_level (effort), and mode settings. Non-blocking; returns { worker_id, name, conversation_id, status, warnings } and opens/refreshes the Tether aux_pane sidebar.",
+      "Spawn an isolated agy acp worker session tied to the current conversation with optional agent role loading and exact model, thought_level (effort), and mode settings. Non-blocking; returns { worker_id, name, conversation_id, status, warnings } and opens/refreshes the Telra aux_pane sidebar.",
     inputSchema: {
       type: "object",
       properties: {
@@ -46,7 +46,7 @@ export const TOOLS = [
         agent: {
           type: "string",
           description:
-            "Optional agent role name resolved from <TETHER_AGENTS_DIR|~/.gemini/config/agents>/<agent>.md (frontmatter stripped and prepended to the initial prompt).",
+            "Optional agent role name resolved from <TELRA_AGENTS_DIR|~/.gemini/config/agents>/<agent>.md (frontmatter stripped and prepended to the initial prompt).",
         },
         name: {
           type: "string",
@@ -131,9 +131,9 @@ export const TOOLS = [
   },
   {
     name: "open_workers_pane",
-    title: "Tether",
+    title: "Telra",
     description:
-      "Open or focus the persistent Tether aux_pane sidebar for the current conversation without spawning a worker.",
+      "Open or focus the persistent Telra aux_pane sidebar for the current conversation without spawning a worker.",
     inputSchema: {
       type: "object",
       properties: {

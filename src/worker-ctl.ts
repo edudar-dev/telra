@@ -80,11 +80,11 @@ function usage(): void {
   process.stderr.write(
     [
       "Usage:",
-      "  worker-ctl wait [--any | --until-message | --all-idle] [--ids id1,id2] [--conversation-id ID | --all] [--timeout SEC]",
-      "  worker-ctl list [--conversation-id ID | --all]",
-      "  worker-ctl close <worker_id> [--conversation-id ID | --all]",
-      "  worker-ctl status",
-      "  worker-ctl stop-daemon",
+      "  telra-ctl wait [--any | --until-message | --all-idle] [--ids id1,id2] [--conversation-id ID | --all] [--timeout SEC]",
+      "  telra-ctl list [--conversation-id ID | --all]",
+      "  telra-ctl close <worker_id> [--conversation-id ID | --all]",
+      "  telra-ctl status",
+      "  telra-ctl stop-daemon",
       "",
     ].join("\n"),
   );
@@ -143,7 +143,7 @@ async function main(): Promise<void> {
     const workerId = positionals[0] ?? "";
     if (positionals.length !== 1 || !workerId) {
       process.stderr.write(
-        `${JSON.stringify({ error: "Usage: worker-ctl close <worker_id> [--conversation-id ID | --all]" })}\n`,
+        `${JSON.stringify({ error: "Usage: telra-ctl close <worker_id> [--conversation-id ID | --all]" })}\n`,
       );
       process.exit(2);
     }

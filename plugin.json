@@ -1,12 +1,12 @@
 {
-  "name": "tether",
-  "displayName": "Tether",
+  "name": "telra",
+  "displayName": "Telra",
   "version": "0.1.0",
   "description": "Spawn agy acp worker sessions with exact model, thought_level, and mode settings, and monitor, approve permissions, and steer running workers mid-turn in a persistent aux_pane sidebar.",
   "logo": "assets/logo.svg",
   "suggestedPrompts": [
-    "Spawn a worker to audit this repository and report findings in the Tether pane",
-    "Open the Tether sidebar to monitor and steer active worker sessions",
+    "Spawn a worker to audit this repository and report findings in the Telra pane",
+    "Open the Telra sidebar to monitor and steer active worker sessions",
     "Check the status and final summary of all running workers"
   ]
 }

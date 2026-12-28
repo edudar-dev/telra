@@ -46,7 +46,7 @@ export interface LoopbackMcpHandlers {
   ) => Promise<CloseWorkerResult> | CloseWorkerResult;
 }
 
-export const TETHER_BUS_TOOLS = [
+export const TELRA_BUS_TOOLS = [
   {
     name: "post_message",
     description:
@@ -73,7 +73,7 @@ export const TETHER_BUS_TOOLS = [
         agent: {
           type: "string",
           description:
-            "Optional agent role name resolved from <TETHER_AGENTS_DIR|~/.gemini/config/agents>/<agent>.md (frontmatter stripped and prepended to the initial prompt).",
+            "Optional agent role name resolved from <TELRA_AGENTS_DIR|~/.gemini/config/agents>/<agent>.md (frontmatter stripped and prepended to the initial prompt).",
         },
         name: {
           type: "string",
@@ -393,7 +393,7 @@ export class LoopbackMcpServer {
         sendJsonRpcResult(res, id, {
           protocolVersion: "2024-11-05",
           capabilities: { tools: {} },
-          serverInfo: { name: "tether_bus", version: "0.1.0" },
+          serverInfo: { name: "telra_bus", version: "0.1.0" },
         });
         return;
       }
@@ -405,7 +405,7 @@ export class LoopbackMcpServer {
       }
 
       if (msg.method === "tools/list") {
-        sendJsonRpcResult(res, id, { tools: TETHER_BUS_TOOLS });
+        sendJsonRpcResult(res, id, { tools: TELRA_BUS_TOOLS });
         return;
       }
 

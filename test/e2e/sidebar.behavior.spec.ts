@@ -16,7 +16,7 @@ import {
 } from "./fixtures.ts";
 import { mountSidebar } from "./host.ts";
 
-test.describe("Tether sidebar behavior", () => {
+test.describe("Telra sidebar behavior", () => {
   test("shows empty state when scoped conversation has no workers", async ({ page }) => {
     const harness = await mountSidebar(page, {
       initialPoll: makePollPayload({ conversation_id: "conv-empty", workers: [] }),
@@ -584,7 +584,7 @@ test.describe("Tether sidebar behavior", () => {
     await expect(docEl).toHaveAttribute("data-theme", "dark");
     await expect(docEl).toHaveCSS("--color-background-primary", "#16161e");
     await expect(harness.frame.locator("#host-fonts")).toHaveCount(1);
-    await expect(harness.frame.locator("#tether-web-fonts")).toHaveCount(0);
+    await expect(harness.frame.locator("#telra-web-fonts")).toHaveCount(0);
 
     await harness.sendNotification("ui/notifications/host-context-changed", {
       ...THEME_PRESETS.solarizedLight,
@@ -597,8 +597,8 @@ test.describe("Tether sidebar behavior", () => {
       styles: null,
     });
     await expect(harness.frame.locator("#host-fonts")).toHaveCount(0);
-    await expect(harness.frame.locator("#tether-web-fonts")).toHaveCount(1);
-    await expect(harness.frame.locator("#tether-web-fonts")).toHaveAttribute(
+    await expect(harness.frame.locator("#telra-web-fonts")).toHaveCount(1);
+    await expect(harness.frame.locator("#telra-web-fonts")).toHaveAttribute(
       "href",
       /Google\+Sans.*Google\+Sans\+Code/,
     );

@@ -14,7 +14,7 @@ import {
 } from "./fixtures.ts";
 import { mountSidebar } from "./host.ts";
 
-test.describe("Tether sidebar visuals", () => {
+test.describe("Telra sidebar visuals", () => {
   test("empty multi-conversation picker", async ({ page }) => {
     const harness = await mountSidebar(page, {
       hostContext: THEME_PRESETS.defaultDark,
