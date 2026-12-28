@@ -442,7 +442,7 @@ test.describe("Tether sidebar behavior", () => {
     };
     const workerHigh = {
       ...WORKER_ERR,
-      context_usage: { used: 186000, size: 200000 },
+      context_usage: { used: 220000, size: 200000 },
     };
     const workerNone = { ...WORKER_DB };
 
@@ -476,7 +476,9 @@ test.describe("Tether sidebar behavior", () => {
     const indicator = harness.frame.locator("#contextUsage");
     await expect(indicator).toBeVisible();
     await expect(indicator).toHaveAttribute("role", "meter");
+    await expect(indicator).toHaveAttribute("aria-label", "Context usage");
     await expect(indicator).toHaveAttribute("aria-valuenow", "27");
+    await expect(indicator).toHaveAttribute("aria-valuetext", "53,000 / 200,000 tokens (27%)");
     await expect(indicator).toHaveAttribute("data-level", "normal");
     await expect(indicator).toHaveAttribute("title", /53,000 \/ 200,000 tokens \(27%\)/);
 
@@ -502,9 +504,10 @@ test.describe("Tether sidebar behavior", () => {
     await expect(indicator).toHaveAttribute("aria-valuenow", "80");
     await expect(indicator).toHaveAttribute("data-level", "warn");
 
-    // High level
+    // High level (>100% clamps aria-valuenow to 100 while preserving exact valuetext)
     await harness.frame.locator("#switcher button", { hasText: workerHigh.name }).click();
-    await expect(indicator).toHaveAttribute("aria-valuenow", "93");
+    await expect(indicator).toHaveAttribute("aria-valuenow", "100");
+    await expect(indicator).toHaveAttribute("aria-valuetext", "220,000 / 200,000 tokens (110%)");
     await expect(indicator).toHaveAttribute("data-level", "high");
 
     // Absent usage hides cleanly

@@ -74,14 +74,15 @@ function renderContextUsage(worker) {
         : rawPct >= CONTEXT_USAGE_WARN_PCT
           ? "warn"
           : "normal";
-    const label = `Context usage: ${usage.used.toLocaleString()} / ${usage.size.toLocaleString()} tokens (${pct}%)`;
+    const valueText = `${usage.used.toLocaleString()} / ${usage.size.toLocaleString()} tokens (${pct}%)`;
+    const label = `Context usage: ${valueText}`;
     const offset = CONTEXT_RING_CIRCUMFERENCE * (1 - fillPct / 100);
     els.contextUsage.style.display = "";
     els.contextUsage.dataset.level = level;
     els.contextUsage.title = label;
-    els.contextUsage.setAttribute("aria-label", label);
-    els.contextUsage.setAttribute("aria-valuenow", String(pct));
-    els.contextUsage.setAttribute("aria-valuetext", label);
+    els.contextUsage.setAttribute("aria-label", "Context usage");
+    els.contextUsage.setAttribute("aria-valuenow", String(Math.round(fillPct)));
+    els.contextUsage.setAttribute("aria-valuetext", valueText);
     els.contextUsageFill.style.strokeDasharray = CONTEXT_RING_CIRCUMFERENCE.toFixed(2);
     els.contextUsageFill.style.strokeDashoffset = offset.toFixed(2);
     els.contextUsageFill.style.strokeOpacity = fillPct > 0 ? "" : "0";
