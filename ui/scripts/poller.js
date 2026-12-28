@@ -232,6 +232,59 @@ function mergePollResult(data, expectedConvId) {
   }
 }
 
+function extractPollErrorMessage(errOrRes) {
+  let raw = "";
+  if (errOrRes && typeof errOrRes.message === "string" && errOrRes.message.trim()) {
+    raw = errOrRes.message;
+  } else if (errOrRes && Array.isArray(errOrRes.content)) {
+    const textItem = errOrRes.content.find(
+      (item) => item && typeof item.text === "string" && item.text.trim(),
+    );
+    if (textItem) raw = textItem.text;
+  } else if (errOrRes?.structuredContent && typeof errOrRes.structuredContent === "object") {
+    const sc = errOrRes.structuredContent;
+    if (sc.error && typeof sc.error === "object" && typeof sc.error.message === "string") {
+      raw = sc.error.message;
+    } else if (typeof sc.error === "string") {
+      raw = sc.error;
+    } else if (typeof sc.message === "string") {
+      raw = sc.message;
+    }
+  }
+  const normalized = raw.replace(/\s+/g, " ").trim();
+  if (normalized) {
+    return normalized.length > POLL_ERROR_MAX_LENGTH
+      ? `${normalized.slice(0, POLL_ERROR_MAX_LENGTH - 1).trimEnd()}…`
+      : normalized;
+  }
+  if (errOrRes && errOrRes.isError) return "poll_events returned an error";
+  return "Invalid poll response";
+}
+
+function recordPollFailure(message) {
+  const prevStale = state.pollStale;
+  const prevError = state.pollError;
+  state.pollFailureCount += 1;
+  state.pollError = message || null;
+  if (state.pollFailureCount >= POLL_ERROR_THRESHOLD) {
+    state.pollStale = true;
+  }
+  if (state.pollStale !== prevStale || (state.pollStale && state.pollError !== prevError)) {
+    render();
+  } else {
+    renderAboutDialog();
+  }
+}
+
+function resetPollFailures() {
+  const wasStale = state.pollStale;
+  state.pollFailureCount = 0;
+  state.pollError = null;
+  state.pollStale = false;
+  state.lastPollSuccessAt = Date.now();
+  return wasStale;
+}
+
 function scheduleNextPoll() {
   clearTimeout(state.pollTimer);
   const hasActive = state.workers.some(
@@ -241,18 +294,8 @@ function scheduleNextPoll() {
       w.status === "needs_permission" ||
       w.status === "starting",
   );
-  const delay = hasActive ? 400 : 1500;
+  const delay = hasActive && !state.pollStale ? 400 : 1500;
   state.pollTimer = setTimeout(() => void pollOnce(false), delay);
-}
-
-function extractPollErrorMessage(payload) {
-  if (!payload || typeof payload !== "object") return "";
-  if (payload.error && typeof payload.error === "object" && typeof payload.error.message === "string") {
-    return payload.error.message;
-  }
-  if (typeof payload.error === "string") return payload.error;
-  if (typeof payload.message === "string") return payload.message;
-  return "";
 }
 
 async function pollOnce(force) {
@@ -271,23 +314,32 @@ async function pollOnce(force) {
       ...(workerId ? { worker_id: workerId } : {}),
       since_seq: sinceSeq,
     });
-    if (res && res.isError) {
-      const errMsg = extractPollErrorMessage(res.structuredContent) || "Poll request failed";
-      state.pollErrorCount = (state.pollErrorCount || 0) + 1;
-      state.lastPollError = sanitizeDiagnosticText(errMsg);
-      renderAboutDialog();
-    } else if (res && res.structuredContent) {
-      state.lastPollOkAt = new Date().toISOString();
-      state.pollErrorCount = 0;
-      state.lastPollError = null;
+    const isValidResponse =
+      res &&
+      !res.isError &&
+      res.structuredContent &&
+      typeof res.structuredContent === "object" &&
+      !Array.isArray(res.structuredContent);
+    if (isValidResponse) {
+      if (reqConvId !== state.conversationId) {
+        if (resetPollFailures()) render();
+        else renderAboutDialog();
+        return;
+      }
+      const wasStale = resetPollFailures();
+      const prevStreamKey = state.lastStreamKey;
       mergePollResult(res.structuredContent, reqConvId);
+      // Clear stale UI even if mergePollResult returned early without changing streamKey.
+      if (wasStale && state.lastStreamKey === prevStreamKey) {
+        render();
+      }
+    } else if (reqConvId === state.conversationId) {
+      recordPollFailure(extractPollErrorMessage(res));
     }
   } catch (err) {
-    state.pollErrorCount = (state.pollErrorCount || 0) + 1;
-    state.lastPollError = sanitizeDiagnosticText(
-      err && typeof err.message === "string" ? err.message : String(err || "Poll failed"),
-    );
-    renderAboutDialog();
+    if (reqConvId === state.conversationId) {
+      recordPollFailure(extractPollErrorMessage(err));
+    }
   } finally {
     state.pollInFlight = false;
     if (state.pendingRepoll) {

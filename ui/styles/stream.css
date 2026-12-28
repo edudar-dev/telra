@@ -45,6 +45,22 @@
   display: flex;
   justify-content: center;
 }
+.empty-error {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-width: 280px;
+}
+.empty-error-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+.empty-error-desc {
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
 .btn.empty-browse-btn {
   color: var(--text-tertiary);
 }
@@ -361,6 +377,11 @@ details.work-group > summary:hover {
   font-size: 10.5px;
   color: var(--text-tertiary);
   font-variant-numeric: tabular-nums;
+}
+.live-timer.stale,
+.tool-timer.stale {
+  color: var(--warning);
+  opacity: 0.85;
 }
 
 /* Collapsible Thought Block */

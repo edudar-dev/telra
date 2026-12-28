@@ -2,7 +2,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import http from "node:http";
 import { fileURLToPath } from "node:url";
-import { ConversationArchiveWatcher } from "./archive-watcher.ts";
+import { ConversationArchiveWatcher, normalizeLoopbackLsUrl } from "./archive-watcher.ts";
 import {
   ensurePrivateDir,
   getRuntimeDir,
@@ -144,6 +144,43 @@ export async function startDaemon(options: DaemonServerOptions = {}): Promise<Ru
           started_at: startedAt,
           process_per_session: processPerSession,
           loopback_mcp_url: manager.loopbackMcpUrl,
+          archive_watcher: archiveWatcher.getStatus(),
+        });
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/archive-watcher/config") {
+        const body = await readJsonBody(req);
+        const lsAddress = typeof body.ls_address === "string" ? body.ls_address.trim() : "";
+        const csrfToken = typeof body.csrf_token === "string" ? body.csrf_token.trim() : "";
+        if (!lsAddress || !csrfToken) {
+          throw new WorkerError(
+            "INVALID_INPUT",
+            "ls_address and csrf_token are required",
+            undefined,
+            400,
+          );
+        }
+        if (!normalizeLoopbackLsUrl(lsAddress)) {
+          throw new WorkerError(
+            "INVALID_INPUT",
+            "ls_address must be a loopback http(s) origin",
+            undefined,
+            400,
+          );
+        }
+        const updated = archiveWatcher.updateConnection(lsAddress, csrfToken);
+        if (
+          updated &&
+          archiveWatcher.isEnabled() &&
+          manager.listTrackedConversationIds().length > 0
+        ) {
+          void archiveWatcher.checkOnce();
+        }
+        sendJson(res, 200, {
+          ok: true,
+          updated,
+          archive_watcher: archiveWatcher.getStatus(),
         });
         return;
       }

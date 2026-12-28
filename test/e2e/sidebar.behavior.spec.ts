@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 import {
   AUTH_EVENTS,
   ERROR_EVENTS,
+  FIXED_NOW_MS,
   type MockEvent,
   MULTI_CONVERSATIONS,
   makePollPayload,
@@ -28,8 +29,85 @@ test.describe("Telra sidebar behavior", () => {
     await expect(harness.frame.locator("#configBar")).toBeHidden();
     await expect(harness.frame.locator("#closeWorkerBtn")).toHaveCount(0);
     await expect(harness.frame.locator("#switchConvBtn")).toBeHidden();
+    await expect(harness.frame.locator("#composerWrap")).toBeHidden();
+    await expect(harness.frame.locator("#promptInput")).toBeHidden();
+    await expect(harness.frame.locator("#promptInput")).toBeDisabled();
+    await expect(harness.frame.locator("#steerBtn")).toBeDisabled();
+    await expect(harness.frame.locator("#interruptBtn")).toBeDisabled();
+    await page.keyboard.press("Tab");
+    await expect(harness.frame.locator("#promptInput")).not.toBeFocused();
     await expect(harness.frame.locator("#footerStatus")).toHaveCount(0);
     await expect(harness.frame.locator("footer.footer")).toHaveCount(0);
+    await harness.assertNoHorizontalOverflow();
+    harness.assertHealthy();
+  });
+
+  test("hides composer and closes mention popover when the last worker is closed", async ({
+    page,
+  }) => {
+    let closed = false;
+    const harness = await mountSidebar(page, {
+      initialPoll: () =>
+        makePollPayload({
+          conversation_id: "conv-closing",
+          workers: closed ? [] : [WORKER_AUTH],
+          active_worker_id: closed ? null : WORKER_AUTH.worker_id,
+          events: closed ? [] : AUTH_EVENTS,
+          next_seq: closed ? 0 : 10,
+        }),
+      onToolCall: (name, args) => {
+        if (name === "close_worker" && args.worker_id === WORKER_AUTH.worker_id) {
+          closed = true;
+          return { structuredContent: { worker_id: args.worker_id, status: "closed" } };
+        }
+        return undefined;
+      },
+    });
+
+    const composerWrap = harness.frame.locator("#composerWrap");
+    const promptInput = harness.frame.locator("#promptInput");
+    const mentionPopover = harness.frame.locator("#mentionPopover");
+
+    await expect(harness.frame.locator("#switcher .pill")).toContainText("auth-auditor");
+    await expect(composerWrap).toBeVisible();
+    await expect(promptInput).toBeEnabled();
+
+    await promptInput.fill("@");
+    await expect(mentionPopover).toHaveClass(/open/);
+
+    const pollsBeforeClose = (await harness.getToolCalls("poll_events")).length;
+    await harness.frame.locator("#switcher .pill .pill-close").click();
+    await expect(harness.frame.locator("#toast")).toContainText("Worker closed");
+    await expect(harness.frame.locator("#stream .empty")).toContainText(
+      "No workers in this conversation yet",
+    );
+    await expect(harness.frame.locator("#switcher .pill")).toHaveCount(0);
+    await expect(composerWrap).toBeHidden();
+    await expect(promptInput).toBeHidden();
+    await expect(promptInput).toBeDisabled();
+    await expect(harness.frame.locator("#steerBtn")).toBeDisabled();
+    await expect(harness.frame.locator("#interruptBtn")).toBeDisabled();
+    await expect(mentionPopover).not.toHaveClass(/open/);
+
+    await page.keyboard.press("Tab");
+    await expect(promptInput).not.toBeFocused();
+
+    // Wait for the post-close poll to settle and update the mock handler before respawning
+    await harness.waitForPollCount(pollsBeforeClose + 1);
+    const respawnedPayload = makePollPayload({
+      conversation_id: "conv-closing",
+      workers: [WORKER_DB],
+      active_worker_id: WORKER_DB.worker_id,
+      events: PERMISSION_EVENTS,
+      next_seq: 7,
+    });
+    harness.setPollHandler(respawnedPayload);
+    await harness.sendNotification("ui/notifications/tool-result", {
+      structuredContent: respawnedPayload,
+    });
+    await expect(harness.frame.locator("#switcher .pill")).toContainText("db-migrator");
+    await expect(composerWrap).toBeVisible();
+    await expect(promptInput).toBeEnabled();
     await harness.assertNoHorizontalOverflow();
     harness.assertHealthy();
   });
@@ -1157,6 +1235,121 @@ test.describe("Telra sidebar behavior", () => {
     await expect(tools.nth(0)).toHaveAttribute("open", "");
     await expect(tools.nth(0).locator(".tool-body")).toContainText("submitted");
     await expect(tools.nth(1).locator(".tool-title")).toHaveText("rolane status");
+    await harness.assertNoHorizontalOverflow();
+    harness.assertHealthy();
+  });
+
+  test("surfaces stale polling warning, freezes live timer, and recovers on valid poll", async ({
+    page,
+  }) => {
+    const events: MockEvent[] = [
+      {
+        seq: 1,
+        ts: "2026-12-27T11:59:55.000Z",
+        type: "tool_call",
+        tool_call_id: "tc-poll-1",
+        title: "run_checks",
+        status: "in_progress",
+      },
+    ];
+    let pollPhase: "active" | "failing" | "recovered" = "active";
+    let failCount = 0;
+    let resolveTwoFailures!: () => void;
+    const twoFailuresDone = new Promise<void>((r) => {
+      resolveTwoFailures = r;
+    });
+    let releaseThirdFailure!: () => void;
+    const thirdFailureGate = new Promise<void>((r) => {
+      releaseThirdFailure = r;
+    });
+
+    const harness = await mountSidebar(page, {
+      initialPoll: () =>
+        makePollPayload({
+          workers: [{ ...WORKER_AUTH, status: "running", last_seq: 1 }],
+          active_worker_id: WORKER_AUTH.worker_id,
+          events,
+          next_seq: 1,
+        }),
+      onToolCall: async (name) => {
+        if (name !== "poll_events") return undefined;
+        if (pollPhase !== "failing") return undefined;
+        failCount += 1;
+        if (failCount <= 2) {
+          if (failCount === 2) resolveTwoFailures();
+          return {
+            isError: true,
+            content: [{ type: "text", text: "Unknown tool: poll_events" }],
+          };
+        }
+        await thirdFailureGate;
+        throw new Error("RPC connection lost");
+      },
+    });
+
+    const warningsBar = harness.frame.locator("#warningsBar");
+    const activeDot = harness.frame.locator("#switcher .pill .dot").first();
+    const timer = harness.frame.locator(".work-group > summary .live-timer").first();
+
+    // Initially healthy and actively pulsing
+    await expect(warningsBar).toBeHidden();
+    await expect(timer).toContainText("Working for");
+    await expect(timer).toHaveAttribute("data-live-start");
+    await expect(activeDot).toHaveClass(/running/);
+    await expect(activeDot).not.toHaveClass(/stale/);
+    const initialAnim = await activeDot.evaluate((el) => getComputedStyle(el).animationName);
+    expect(initialAnim).not.toBe("none");
+
+    // First 2 failures stay below threshold; 3rd failure is gated until assertions finish
+    pollPhase = "failing";
+    await twoFailuresDone;
+    await expect(warningsBar).toBeHidden();
+    await expect(activeDot).not.toHaveClass(/stale/);
+
+    // Release 3rd failure to trip threshold and pause active indicator + live timer
+    releaseThirdFailure();
+    await expect(warningsBar).toBeVisible();
+    await expect(warningsBar).toContainText("Polling disconnected");
+    await expect(warningsBar).toContainText("RPC connection lost");
+    await expect(warningsBar).toContainText("Reload the panel");
+    await expect(activeDot).toHaveClass(/stale/);
+    const staleAnim = await activeDot.evaluate((el) => getComputedStyle(el).animationName);
+    expect(staleAnim).toBe("none");
+    await expect(timer).toHaveClass(/stale/);
+    await expect(timer).toContainText("(stale)");
+    await expect(timer).not.toHaveAttribute("data-live-start");
+
+    // Advancing wall-clock time and ticking intervals must not mutate the frozen timer
+    const frozenText = await timer.textContent();
+    await page.clock.setFixedTime(new Date(FIXED_NOW_MS + 5000));
+    await page.clock.runFor(1500);
+    await expect(timer).toHaveText(frozenText ?? "");
+
+    // Recovery clears warning and applies latest idle status
+    pollPhase = "recovered";
+    harness.setPollHandler(
+      makePollPayload({
+        workers: [{ ...WORKER_AUTH, status: "idle", last_seq: 2 }],
+        active_worker_id: WORKER_AUTH.worker_id,
+        events: [
+          ...events,
+          {
+            seq: 2,
+            ts: "2026-12-27T11:59:59.000Z",
+            type: "tool_call_update",
+            tool_call_id: "tc-poll-1",
+            title: "run_checks",
+            status: "completed",
+          },
+        ],
+        next_seq: 2,
+      }),
+    );
+    await expect(warningsBar).toBeHidden();
+    await expect(activeDot).toHaveClass(/idle/);
+    await expect(activeDot).not.toHaveClass(/stale/);
+    await expect(timer).toContainText("Worked for");
+    await expect(timer).not.toHaveClass(/stale/);
     await harness.assertNoHorizontalOverflow();
     harness.assertHealthy();
   });

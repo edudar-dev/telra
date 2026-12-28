@@ -34,10 +34,12 @@ export function formatBuildDate(iso) {
   return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())} ${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())} UTC`;
 }
 
-export function computeConnectionState(isConnected, initError, pollErrorCount) {
+export function computeConnectionState(isConnected, initError, pollErrorCount, pollStale = false) {
   if (initError) return "init error";
   if (!isConnected) return "connecting";
-  if (typeof pollErrorCount === "number" && pollErrorCount >= 3) return "disconnected";
+  if (pollStale || (typeof pollErrorCount === "number" && pollErrorCount >= 3)) {
+    return "disconnected";
+  }
   return "connected";
 }
 
@@ -58,6 +60,7 @@ export function buildDiagnosticsSnapshot(input) {
     Boolean(input.connected),
     input.initError,
     pollErrorCount,
+    Boolean(input.pollStale),
   );
   const mcpMismatch = hasVersionMismatch(uiVersion, mcpVersion);
   const daemonMismatch = hasVersionMismatch(uiVersion, daemonVersion);
@@ -140,15 +143,20 @@ export function formatDiagnosticsMarkdown(snap) {
 }
 
 function getCurrentDiagnosticsSnapshot(nowMs = Date.now()) {
+  const lastPollOkAt =
+    typeof state.lastPollSuccessAt === "number" && Number.isFinite(state.lastPollSuccessAt)
+      ? new Date(state.lastPollSuccessAt).toISOString()
+      : null;
   return buildDiagnosticsSnapshot({
     version: typeof APP_VERSION === "string" ? APP_VERSION : "unknown",
     buildId: typeof APP_BUILD_ID === "string" ? APP_BUILD_ID : "dev",
     buildDate: typeof APP_BUILD_DATE === "string" ? APP_BUILD_DATE : "",
     connected,
     initError: state.initError,
-    pollErrorCount: state.pollErrorCount,
-    lastPollError: state.lastPollError,
-    lastPollOkAt: state.lastPollOkAt,
+    pollErrorCount: state.pollFailureCount || 0,
+    pollStale: Boolean(state.pollStale),
+    lastPollError: state.pollError,
+    lastPollOkAt,
     serverDiagnostics: state.serverDiagnostics,
     scopeSource: state.scopeSource,
     workers: state.workers,

@@ -123,6 +123,8 @@
 .dot.idle { background: var(--success); }
 .dot.error { background: var(--danger); }
 .dot.closed { background: var(--text-tertiary); opacity: 0.45; }
+.dot.stale { animation: none; opacity: 0.5; }
+.dot.needs_permission.stale { box-shadow: none; }
 
 @keyframes pulse {
   0%, 100% { opacity: 1; }

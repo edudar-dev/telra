@@ -34,7 +34,10 @@ export interface MountSidebarOptions {
   hostCapabilities?: Record<string, unknown>;
   hostContext?: Record<string, unknown>;
   initialPoll?: MockPollPayload | ((args: Record<string, unknown>) => MockPollPayload);
-  onToolCall?: (name: string, args: Record<string, unknown>) => ToolCallResponse | undefined;
+  onToolCall?: (
+    name: string,
+    args: Record<string, unknown>,
+  ) => ToolCallResponse | undefined | Promise<ToolCallResponse | undefined>;
 }
 
 declare global {
@@ -159,7 +162,10 @@ export interface SidebarHarness {
     next: MockPollPayload | ((args: Record<string, unknown>) => MockPollPayload),
   ) => void;
   setToolHandler: (
-    next: (name: string, args: Record<string, unknown>) => ToolCallResponse | undefined,
+    next: (
+      name: string,
+      args: Record<string, unknown>,
+    ) => ToolCallResponse | undefined | Promise<ToolCallResponse | undefined>,
   ) => void;
   sendNotification: (method: string, params: Record<string, unknown>) => Promise<void>;
   getLog: () => Promise<RecordedHostMessage[]>;
@@ -233,7 +239,7 @@ export async function mountSidebar(
     "__bridgeToolCall",
     async (name: string, args: Record<string, unknown>): Promise<ToolCallResponse> => {
       if (customToolHandler) {
-        const overridden = customToolHandler(name, args);
+        const overridden = await customToolHandler(name, args);
         if (overridden !== undefined) return overridden;
       }
       if (name === "poll_events") {

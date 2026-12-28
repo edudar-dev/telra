@@ -1,12 +1,14 @@
 function updateLiveTimers() {
   const now = Date.now();
-  const nodes = els.stream.querySelectorAll("[data-live-start]");
-  for (const node of nodes) {
-    const startMs = Number(node.getAttribute("data-live-start"));
-    if (!Number.isFinite(startMs) || startMs <= 0) continue;
-    const prefix = node.getAttribute("data-live-prefix") || "";
-    const compact = node.getAttribute("data-live-compact") === "1";
-    node.textContent = `${prefix}${formatDuration(now - startMs, compact)}`;
+  if (!state.pollStale) {
+    const nodes = els.stream.querySelectorAll("[data-live-start]");
+    for (const node of nodes) {
+      const startMs = Number(node.getAttribute("data-live-start"));
+      if (!Number.isFinite(startMs) || startMs <= 0) continue;
+      const prefix = node.getAttribute("data-live-prefix") || "";
+      const compact = node.getAttribute("data-live-compact") === "1";
+      node.textContent = `${prefix}${formatDuration(now - startMs, compact)}`;
+    }
   }
   const relNodes = els.stream.querySelectorAll("[data-rel-ts]");
   for (const node of relNodes) {
@@ -110,10 +112,29 @@ function renderStream(worker) {
     }
 
     if (!connected) {
-      const connKey = state.initError ? "__init_error__" : "__connecting__";
+      const initErr = state.initError;
+      const connKey = initErr
+        ? `__init_error__:${initErr.kind}:${initErr.title}:${initErr.guidance}`
+        : "__connecting__";
       if (state.lastStreamKey === connKey) return;
       state.lastStreamKey = connKey;
-      els.stream.innerHTML = `<div class="empty">${state.initError ? "Unable to connect to host." : "Connecting…"}</div>`;
+      if (!initErr) {
+        els.stream.innerHTML = `<div class="empty">Connecting…</div>`;
+        return;
+      }
+      const wrap = document.createElement("div");
+      wrap.className = "empty empty-error";
+      wrap.setAttribute("role", "alert");
+      const title = document.createElement("div");
+      title.className = "empty-error-title";
+      title.textContent = initErr.title;
+      const desc = document.createElement("div");
+      desc.className = "empty-error-desc";
+      desc.textContent = initErr.guidance;
+      wrap.appendChild(title);
+      wrap.appendChild(desc);
+      els.stream.innerHTML = "";
+      els.stream.appendChild(wrap);
       return;
     }
 
@@ -164,8 +185,9 @@ function renderStream(worker) {
     worker.status === "steering" ||
     worker.status === "needs_permission" ||
     worker.status === "starting";
+  const isStale = Boolean(state.pollStale);
   const workersKey = state.workers.map((w) => `${w.worker_id}:${w.name || ""}`).join(",");
-  const streamKey = `${worker.worker_id}|${worker.status}|${events.length}|${lastEv ? lastEv.seq : 0}|${appliedCount}|${permKey}|${workersKey}`;
+  const streamKey = `${worker.worker_id}|${worker.status}|${isStale ? "stale" : "live"}|${events.length}|${lastEv ? lastEv.seq : 0}|${appliedCount}|${permKey}|${workersKey}`;
   if (streamKey === state.lastStreamKey) {
     return;
   }
@@ -236,14 +258,20 @@ function renderStream(worker) {
 
   const renderToolDetails = (entry) => {
     const timing = entry.toolCallId ? toolTiming.get(entry.toolCallId) : null;
-    const toolLive = Boolean(timing && !timing.done && isActiveWorker && timing.startMs > 0);
-    const toolMs =
+    const toolActive = Boolean(timing && !timing.done && isActiveWorker && timing.startMs > 0);
+    const toolLive = toolActive && !isStale;
+    const toolEndMs =
       timing && timing.startMs > 0
-        ? Math.max(0, (toolLive ? Date.now() : timing.endMs) - timing.startMs)
+        ? toolLive
+          ? Date.now()
+          : toolActive
+            ? Math.max(timing.endMs, state.lastPollSuccessAt || 0)
+            : timing.endMs
         : 0;
+    const toolMs = timing && timing.startMs > 0 ? Math.max(0, toolEndMs - timing.startMs) : 0;
     const timerHtml =
       timing && timing.startMs > 0
-        ? `<span class="tool-timer"${toolLive ? ` data-live-start="${timing.startMs}" data-live-compact="1"` : ""}>${formatDuration(toolMs, true)}</span>`
+        ? `<span class="tool-timer${toolActive && isStale ? " stale" : ""}"${toolLive ? ` data-live-start="${timing.startMs}" data-live-compact="1"` : ""}>${formatDuration(toolMs, true)}</span>`
         : "";
 
     const bodyData = entry.rawOutput ?? entry.rawInput;
@@ -270,16 +298,23 @@ function renderStream(worker) {
       else state.openGroups.delete(grp.key);
     });
 
-    const isLive = isFinalGroup && isActiveWorker && grp.startMs > 0;
-    const elapsed =
-      grp.startMs > 0 ? Math.max(0, (isLive ? Date.now() : grp.endMs) - grp.startMs) : 0;
-    const prefix = isLive ? "Working for " : "Worked for ";
+    const isGroupActive = isFinalGroup && isActiveWorker && grp.startMs > 0;
+    const isLive = isGroupActive && !isStale;
+    const endMs = isLive
+      ? Date.now()
+      : isGroupActive
+        ? Math.max(grp.endMs, state.lastPollSuccessAt || 0)
+        : grp.endMs;
+    const elapsed = grp.startMs > 0 ? Math.max(0, endMs - grp.startMs) : 0;
+    const prefix = isGroupActive ? "Working for " : "Worked for ";
+    const suffix = isGroupActive && isStale ? " (stale)" : "";
     const timerAttrs = isLive
       ? ` data-live-start="${grp.startMs}" data-live-prefix="${prefix}"`
       : "";
+    const timerClass = isGroupActive && isStale ? "live-timer stale" : "live-timer";
 
     const summary = document.createElement("summary");
-    summary.innerHTML = `<span class="live-timer"${timerAttrs}>${prefix}${formatDuration(elapsed)}</span>${CHEVRON_SVG}`;
+    summary.innerHTML = `<span class="${timerClass}"${timerAttrs}>${prefix}${formatDuration(elapsed)}${suffix}</span>${CHEVRON_SVG}`;
     details.appendChild(summary);
     details.appendChild(grp.body);
     frag.appendChild(details);

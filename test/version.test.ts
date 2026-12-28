@@ -1,13 +1,15 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import readline from "node:readline";
 import { after, describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import { findVersionMismatches } from "../scripts/check-version.ts";
 import { assembleSidebarHtml } from "../src/sidebar-html.ts";
 import { VERSION } from "../src/version.ts";
+import { createSidebarHarness } from "./helpers/sidebar-harness.ts";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const packageVersion = (
@@ -51,6 +53,106 @@ describe("release version", () => {
 
   it("is injected into the sidebar script", () => {
     assert.ok(assembleSidebarHtml().includes(`const APP_VERSION = "${packageVersion}";`));
+  });
+
+  it("sends package version in ui/initialize when APP_VERSION is injected", () => {
+    const harness = createSidebarHarness();
+    const init = harness.postedMessages.find((m) => m.method === "ui/initialize");
+    const appInfo = init?.params?.appInfo as { name?: string; version?: string } | undefined;
+    assert.equal(appInfo?.name, "telra");
+    assert.equal(appInfo?.version, packageVersion);
+    assert.equal(harness.getEl("warningsBar").textContent, "");
+  });
+
+  it("falls back safely in ui/initialize when APP_VERSION is omitted by an older server", () => {
+    const declaration = `const APP_VERSION = ${JSON.stringify(packageVersion)};`;
+    const assembled = assembleSidebarHtml();
+    assert.ok(assembled.includes(declaration));
+    const legacyHtml = assembled.replace(declaration, "");
+    const harness = createSidebarHarness({ html: legacyHtml });
+    const init = harness.postedMessages.find((m) => m.method === "ui/initialize");
+    const appInfo = init?.params?.appInfo as { name?: string; version?: string } | undefined;
+    assert.equal(appInfo?.name, "telra");
+    assert.equal(appInfo?.version, "0.0.0");
+    assert.equal(harness.getEl("warningsBar").textContent, "");
+  });
+
+  it("snapshots sidebar HTML at MCP server startup instead of re-reading after updates", {
+    timeout: 10_000,
+  }, async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "telra-mcp-snapshot-"));
+    fixtures.push(dir);
+    const sidebarFile = path.join(dir, "sidebar.html");
+    const initialHtml = "<!doctype html><html><body>v1-snapshot</body></html>";
+    fs.writeFileSync(sidebarFile, initialHtml);
+
+    const child = spawn(process.execPath, [path.join(ROOT, "src/mcp-server.ts")], {
+      env: { ...process.env, TELRA_SIDEBAR_HTML: sidebarFile },
+      stdio: ["pipe", "pipe", "inherit"],
+    });
+    const rl = readline.createInterface({ input: child.stdout });
+    const nextReply = () =>
+      new Promise<{ id: number; result?: { contents?: Array<{ text?: string }> } }>((resolve) => {
+        rl.once("line", (line) => resolve(JSON.parse(line)));
+      });
+    try {
+      const readReq = (id: number) =>
+        `${JSON.stringify({
+          jsonrpc: "2.0",
+          id,
+          method: "resources/read",
+          params: { uri: "ui://telra/sidebar.html" },
+        })}\n`;
+
+      const firstReply = nextReply();
+      child.stdin.write(readReq(1));
+      assert.equal((await firstReply).result?.contents?.[0]?.text, initialHtml);
+
+      fs.writeFileSync(sidebarFile, "<!doctype html><html><body>v2-updated</body></html>");
+
+      const secondReply = nextReply();
+      child.stdin.write(readReq(2));
+      assert.equal((await secondReply).result?.contents?.[0]?.text, initialHtml);
+    } finally {
+      rl.close();
+      child.stdin.end();
+      const closed = new Promise<void>((resolve) => child.once("close", () => resolve()));
+      const killer = setTimeout(() => child.kill(), 2000);
+      await closed;
+      clearTimeout(killer);
+    }
+  });
+
+  it("responds to initialize and errors on resources/read if startup sidebar is missing", () => {
+    const missing = path.join(os.tmpdir(), "telra-missing-sidebar", "sidebar.html");
+    const requests = [
+      { jsonrpc: "2.0", id: 1, method: "initialize", params: {} },
+      {
+        jsonrpc: "2.0",
+        id: 2,
+        method: "resources/read",
+        params: { uri: "ui://telra/sidebar.html" },
+      },
+    ];
+    const output = execFileSync(process.execPath, [path.join(ROOT, "src/mcp-server.ts")], {
+      env: { ...process.env, TELRA_SIDEBAR_HTML: missing },
+      input: `${requests.map((r) => JSON.stringify(r)).join("\n")}\n`,
+      encoding: "utf8",
+      timeout: 10_000,
+    });
+    const replies = output
+      .trim()
+      .split("\n")
+      .map(
+        (line) =>
+          JSON.parse(line) as {
+            id: number;
+            result?: { serverInfo?: { version: string } };
+            error?: { code: number; message: string };
+          },
+      );
+    assert.equal(replies.find((r) => r.id === 1)?.result?.serverInfo?.version, packageVersion);
+    assert.equal(replies.find((r) => r.id === 2)?.error?.code, -32603);
   });
 
   it("matches every manifest and lockfile in this repository", () => {

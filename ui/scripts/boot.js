@@ -213,13 +213,17 @@ handlers.onhostcontextchanged = (ctx) => {
 };
 
 async function boot() {
+  let stage = "init";
   try {
-    const init = await rpcRequest("ui/initialize", {
+    const appVersion = typeof APP_VERSION === "string" && APP_VERSION ? APP_VERSION : "0.0.0";
+    const initParams = {
       protocolVersion: "2026-01-26",
-      appInfo: { name: "telra", version: APP_VERSION },
+      appInfo: { name: "telra", version: appVersion },
       appCapabilities: {},
-    });
-    connected = true;
+    };
+    stage = "connect";
+    const init = await rpcRequest("ui/initialize", initParams);
+    stage = "init";
     state.initError = null;
     hostCapabilities = (init && init.hostCapabilities) || {};
     hostContext = {};
@@ -232,10 +236,11 @@ async function boot() {
       setConversationScope(initConvId, "host");
     }
     rpcNotify("ui/notifications/initialized", {});
+    connected = true;
     render();
     void pollOnce(true);
   } catch (err) {
-    state.initError = `Init failed: ${err.message}`;
+    state.initError = createInitError(stage, err);
     render();
   }
 }

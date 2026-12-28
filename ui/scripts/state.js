@@ -12,6 +12,10 @@ export const state = {
   pollInFlight: false,
   pendingRepoll: false,
   pollTimer: null,
+  pollFailureCount: 0,
+  pollError: null,
+  pollStale: false,
+  lastPollSuccessAt: null,
   lastConfigWorkerId: null,
   lastStreamKey: "",
   lastModelPopoverKey: "",
@@ -34,9 +38,6 @@ export const state = {
   failedMainMessageRetryAt: new Map(),
   initError: null,
   aboutOpen: false,
-  lastPollOkAt: null,
-  pollErrorCount: 0,
-  lastPollError: null,
   serverDiagnostics: {
     mcpVersion: null,
     daemonVersion: null,
@@ -70,7 +71,7 @@ export function isConversationPickerVisible(worker = getActiveWorker()) {
 }
 
 export function shouldHideComposer(worker = getActiveWorker()) {
-  return !worker && !state.conversationId;
+  return !worker;
 }
 
 export function applyWorkerEvents(eventsByWorker, cursorByWorker, targetId, events, nextSeq) {

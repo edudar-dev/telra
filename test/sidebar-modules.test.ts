@@ -334,7 +334,7 @@ describe("ui/scripts/state.js", () => {
     assert.equal(mod.state.cursorByWorker.get("w-1"), 3);
   });
 
-  it("hides composer whenever there is no active worker and no attached conversation", async () => {
+  it("hides composer whenever there is no active worker", async () => {
     const mod = await loadUiModule<{
       state: {
         conversationId: string | null;
@@ -356,7 +356,8 @@ describe("ui/scripts/state.js", () => {
     assert.equal(mod.shouldHideComposer(null), true);
 
     mod.state.conversationId = "conv-1";
-    assert.equal(mod.shouldHideComposer(null), false);
+    assert.equal(mod.shouldHideComposer(null), true);
+    assert.equal(mod.shouldHideComposer({ worker_id: "w-1", status: "running" }), false);
 
     mod.state.conversationId = null;
     assert.equal(mod.shouldHideComposer({ worker_id: "w-1", status: "running" }), false);
