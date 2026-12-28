@@ -498,4 +498,76 @@ test.describe("Tether sidebar behavior", () => {
 
     harness.assertHealthy();
   });
+
+  test("steps down main conversation width setting for stream, composer, and footer", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1280, height: 720 });
+    const harness = await mountSidebar(page, {
+      hostContext: { theme: "dark" },
+      initialPoll: makePollPayload({
+        workers: [WORKER_AUTH],
+        active_worker_id: WORKER_AUTH.worker_id,
+        events: AUTH_EVENTS,
+        next_seq: 10,
+      }),
+    });
+
+    const docEl = harness.frame.locator("html");
+    const composerWrap = harness.frame.locator(".composer-wrap");
+    const composer = harness.frame.locator(".composer");
+    const stream = harness.frame.locator("#stream");
+    const footer = harness.frame.locator(".footer");
+
+    // Fallback: no host width setting -> attribute absent and composer spans full viewport
+    await expect(docEl).not.toHaveAttribute("data-conversation-width");
+    const fallbackBox = await composerWrap.boundingBox();
+    expect(fallbackBox).not.toBeNull();
+    if (fallbackBox) expect(Math.round(fallbackBox.width)).toBe(1280);
+
+    const cases: Array<[string, string, number]> = [
+      ["fill", "wide", 960],
+      ["wide", "default", 720],
+      ["default", "narrow", 560],
+      ["narrow", "narrow", 560],
+    ];
+    for (const [mainWidth, expectedAttr, expectedContentWidth] of cases) {
+      await harness.sendNotification("ui/notifications/host-context-changed", {
+        "com.google.antigravity/conversationWidth": mainWidth,
+      });
+      await expect(docEl).toHaveAttribute("data-conversation-width", expectedAttr);
+
+      const composerBox = await composer.boundingBox();
+      const footerBox = await footer.boundingBox();
+      const streamPadding = await stream.evaluate((el) => {
+        const cs = getComputedStyle(el);
+        return Number.parseFloat(cs.paddingLeft) + Number.parseFloat(cs.paddingRight);
+      });
+      const streamBox = await stream.boundingBox();
+      expect(composerBox).not.toBeNull();
+      expect(footerBox).not.toBeNull();
+      expect(streamBox).not.toBeNull();
+      if (composerBox && footerBox && streamBox) {
+        expect(Math.abs(composerBox.width - expectedContentWidth)).toBeLessThanOrEqual(2);
+        expect(Math.abs(footerBox.width - (expectedContentWidth + 24))).toBeLessThanOrEqual(2);
+        expect(
+          Math.abs(streamBox.width - streamPadding - expectedContentWidth),
+        ).toBeLessThanOrEqual(2);
+        // Centered horizontally in 1280px viewport
+        expect(Math.abs(composerBox.x + composerBox.width / 2 - 640)).toBeLessThanOrEqual(2);
+      }
+      await harness.assertNoHorizontalOverflow();
+    }
+
+    // Clearing width returns to full-width fallback
+    await harness.sendNotification("ui/notifications/host-context-changed", {
+      "com.google.antigravity/conversationWidth": null,
+    });
+    await expect(docEl).not.toHaveAttribute("data-conversation-width");
+    const restoredBox = await composerWrap.boundingBox();
+    expect(restoredBox).not.toBeNull();
+    if (restoredBox) expect(Math.round(restoredBox.width)).toBe(1280);
+
+    harness.assertHealthy();
+  });
 });

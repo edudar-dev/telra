@@ -5,6 +5,13 @@
   background: var(--bg-primary);
 }
 
+:root[data-conversation-width] .composer-wrap,
+:root[data-conversation-width] .footer {
+  width: 100%;
+  max-width: calc(var(--conversation-max-width) + 24px);
+  margin-inline: auto;
+}
+
 .composer {
   border: 1px solid var(--border-secondary);
   background: var(--bg-secondary);

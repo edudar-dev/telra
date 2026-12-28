@@ -296,6 +296,9 @@ describe("ui/scripts/theme.js", () => {
         resolvedTheme: string,
       ) => Record<string, string>;
       isStrongContrastEnabled: (ctx: Record<string, unknown>) => boolean;
+      normalizeConversationWidth: (raw: unknown) => string;
+      resolveSubagentConversationWidth: (mainWidth: unknown) => string;
+      extractConversationWidth: (ctx: Record<string, unknown>) => string;
     }>("theme");
 
     const tokyo = theme.resolveThemeSeeds(
@@ -311,5 +314,39 @@ describe("ui/scripts/theme.js", () => {
       true,
     );
     assert.equal(theme.isStrongContrastEnabled({}), false);
+
+    assert.equal(theme.resolveSubagentConversationWidth("fill"), "wide");
+    assert.equal(theme.resolveSubagentConversationWidth("wide"), "default");
+    assert.equal(theme.resolveSubagentConversationWidth("default"), "narrow");
+    assert.equal(theme.resolveSubagentConversationWidth("narrow"), "narrow");
+    assert.equal(theme.resolveSubagentConversationWidth("  WIDE "), "default");
+    assert.equal(theme.resolveSubagentConversationWidth("unknown"), "");
+    assert.equal(theme.resolveSubagentConversationWidth(null), "");
+    assert.equal(theme.resolveSubagentConversationWidth(undefined), "");
+
+    assert.equal(
+      theme.extractConversationWidth({ "com.google.antigravity/conversationWidth": "fill" }),
+      "fill",
+    );
+    assert.equal(
+      theme.extractConversationWidth({
+        "com.google.antigravity/layout": { conversationWidth: "wide" },
+      }),
+      "wide",
+    );
+    assert.equal(
+      theme.extractConversationWidth({
+        "com.google.antigravity/theme": { conversation_width: "default" },
+      }),
+      "default",
+    );
+    assert.equal(theme.extractConversationWidth({ conversationWidth: "narrow" }), "narrow");
+    assert.equal(
+      theme.extractConversationWidth({
+        styles: { variables: { "--conversation-width": "wide" } },
+      }),
+      "wide",
+    );
+    assert.equal(theme.extractConversationWidth({}), "");
   });
 });
