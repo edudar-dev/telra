@@ -192,3 +192,42 @@ test.describe("Telra sidebar large prompts", () => {
     harness.assertHealthy();
   });
 });
+
+const MULTILINE_TEXT = "Goal:\n\n- one\n- two";
+const MULTILINE_TEXT_LINES = 4;
+
+const STREAM_TEXT_CASES = [
+  { name: "applied steer text", selector: ".steer-text", type: "user_steer", status: "applied" },
+  { name: "pending steer text", selector: ".steer-text", type: "user_steer", status: "pending" },
+  { name: "peer messages", selector: ".peer-body", type: "peer_message", status: "delivered" },
+  { name: "error cards", selector: ".msg-card.error", type: "error", status: undefined },
+] as const;
+
+function renderedLines(element: Locator): Promise<number> {
+  return element.evaluate((el) => {
+    const range = el.ownerDocument.createRange();
+    range.selectNodeContents(el);
+    const lineHeight = Number.parseFloat(getComputedStyle(el).lineHeight);
+    return Math.round(range.getBoundingClientRect().height / lineHeight);
+  });
+}
+
+test.describe("Telra sidebar multi-line stream text", () => {
+  for (const { name, selector, type, status } of STREAM_TEXT_CASES) {
+    test(`${name} keep line breaks and wrap long unbroken lines`, async ({ page }) => {
+      const event = { ts: "2026-12-27T11:59:00.000Z", type, status };
+      const harness = await mountSidebar(page, {
+        initialPoll: promptPayload([
+          { ...event, seq: 1, text: MULTILINE_TEXT },
+          { ...event, seq: 2, text: "x".repeat(UNBROKEN_LENGTH) },
+        ]),
+      });
+      const texts = harness.frame.locator(selector);
+
+      expect(await renderedLines(texts.nth(0))).toBe(MULTILINE_TEXT_LINES);
+      expect(await renderedLines(texts.nth(1))).toBeGreaterThan(1);
+      await harness.assertNoHorizontalOverflow();
+      harness.assertHealthy();
+    });
+  }
+});

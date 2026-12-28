@@ -238,6 +238,7 @@
   border-color: var(--danger-border);
   color: var(--danger);
   font-size: 12px;
+  white-space: pre-wrap;
 }
 
 .msg-card.peer {
@@ -302,6 +303,7 @@
 }
 .peer-body {
   color: var(--text-primary);
+  white-space: pre-wrap;
 }
 
 .msg-role {
@@ -438,6 +440,12 @@ details[open] > summary .chevron {
   flex-shrink: 0;
 }
 .steer-divider.applied .steer-tag { color: var(--success); }
+/* A flex item does not shrink below its longest word unless told to. */
+.steer-text {
+  min-width: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 
 /* Tool Rows — quiet native step rows like Antigravity */
 details.tool {

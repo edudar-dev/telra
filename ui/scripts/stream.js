@@ -330,7 +330,7 @@ function renderStream(worker) {
       const div = document.createElement("div");
       const applied = ev.status === "applied";
       div.className = "steer-divider" + (applied ? " applied" : "");
-      div.innerHTML = `<span class="steer-tag">${applied ? "applied" : "pending"}</span><span>${escapeHtml(ev.text || "")}</span>`;
+      div.innerHTML = `<span class="steer-tag">${applied ? "applied" : "pending"}</span><span class="steer-text">${escapeHtml(ev.text || "")}</span>`;
       frag.appendChild(div);
     } else if (ev.type === "tool_call" || ev.type === "tool_call_update") {
       const group = touchWorkGroup(ev);
