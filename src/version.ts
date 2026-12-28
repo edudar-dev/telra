@@ -36,6 +36,12 @@ function runGit(args: string[], cwd: string): string {
   }
 }
 
+// Git also searches parent directories, which would report an unrelated repository's commit.
+function isRepositoryRoot(dir: string): boolean {
+  const top = runGit(["rev-parse", "--show-toplevel"], dir);
+  return top !== "" && fs.realpathSync(top) === fs.realpathSync(dir);
+}
+
 export function resolveBuildInfo(
   options: { version?: string; cwd?: string; env?: NodeJS.ProcessEnv; fallbackDate?: string } = {},
 ): BuildInfo {
@@ -44,11 +50,13 @@ export function resolveBuildInfo(
   const env = options.env ?? process.env;
   const fallbackDate = options.fallbackDate ?? STARTUP_ISO;
 
+  const git = isRepositoryRoot(cwd) ? (args: string[]) => runGit(args, cwd) : () => "";
+
   const envBuildId = env.TELRA_BUILD_ID?.trim();
-  const buildId = envBuildId || runGit(["rev-parse", "--short=7", "HEAD"], cwd) || "dev";
+  const buildId = envBuildId || git(["rev-parse", "--short=7", "HEAD"]) || "dev";
 
   const envBuildDate = env.TELRA_BUILD_DATE?.trim();
-  const buildDate = envBuildDate || runGit(["log", "-1", "--format=%cI"], cwd) || fallbackDate;
+  const buildDate = envBuildDate || git(["log", "-1", "--format=%cI"]) || fallbackDate;
 
   return { version, buildId, buildDate };
 }

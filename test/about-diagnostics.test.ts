@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -56,6 +57,25 @@ describe("build info and sidebar injection", () => {
       });
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it("ignores a repository that only contains the install directory", () => {
+    const outer = fs.mkdtempSync(path.join(os.tmpdir(), "telra-outer-"));
+    try {
+      const identity = ["-c", "user.name=t", "-c", "user.email=t@example.com"];
+      execFileSync("git", ["init", "-q"], { cwd: outer });
+      execFileSync("git", [...identity, "commit", "-q", "--allow-empty", "-m", "x"], {
+        cwd: outer,
+      });
+      const nested = path.join(outer, "plugin");
+      fs.mkdirSync(nested);
+      const info = resolveBuildInfo({ cwd: nested, env: {}, fallbackDate: "fallback" });
+      assert.equal(info.buildId, "dev");
+      assert.equal(info.buildDate, "fallback");
+      assert.notEqual(resolveBuildInfo({ cwd: outer, env: {} }).buildId, "dev");
+    } finally {
+      fs.rmSync(outer, { recursive: true, force: true });
     }
   });
 
