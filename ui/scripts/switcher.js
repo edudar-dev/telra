@@ -41,6 +41,7 @@ function renderSwitcher() {
     selectBtn.onclick = () => {
       state.activeWorkerId = w.worker_id;
       state.lastConfigWorkerId = null;
+      closeContextPopover();
       render();
       void pollOnce(true);
     };

@@ -65,45 +65,25 @@ function renderComposer(worker) {
 const CONTEXT_RING_CIRCUMFERENCE = 2 * Math.PI * 7;
 
 function renderContextUsage(worker) {
-  const usage = worker?.context_usage;
-  if (
-    usage &&
-    typeof usage.used === "number" &&
-    Number.isFinite(usage.used) &&
-    usage.used >= 0 &&
-    typeof usage.size === "number" &&
-    Number.isFinite(usage.size) &&
-    usage.size >= 1
-  ) {
-    const rawPct = (usage.used / usage.size) * 100;
-    const pct = Math.round(rawPct);
-    const fillPct = Math.min(100, Math.max(0, rawPct));
-    const level =
-      rawPct >= CONTEXT_USAGE_HIGH_PCT
-        ? "high"
-        : rawPct >= CONTEXT_USAGE_WARN_PCT
-          ? "warn"
-          : "normal";
-    const valueText = `${usage.used.toLocaleString()} / ${usage.size.toLocaleString()} tokens (${pct}%)`;
-    const label = `Context usage: ${valueText}`;
-    const offset = CONTEXT_RING_CIRCUMFERENCE * (1 - fillPct / 100);
+  const parsed = parseContextUsage(worker);
+  if (parsed) {
+    const label = `Context usage: ${parsed.valueText}`;
+    const offset = CONTEXT_RING_CIRCUMFERENCE * (1 - parsed.fillPct / 100);
     els.contextUsage.style.display = "";
-    els.contextUsage.dataset.level = level;
+    els.contextUsage.dataset.level = parsed.level;
     els.contextUsage.title = label;
-    els.contextUsage.setAttribute("aria-label", "Context usage");
-    els.contextUsage.setAttribute("aria-valuenow", String(Math.round(fillPct)));
-    els.contextUsage.setAttribute("aria-valuetext", valueText);
+    els.contextUsage.setAttribute("aria-label", label);
     els.contextUsageFill.style.strokeDasharray = CONTEXT_RING_CIRCUMFERENCE.toFixed(2);
     els.contextUsageFill.style.strokeDashoffset = offset.toFixed(2);
-    els.contextUsageFill.style.strokeOpacity = fillPct > 0 ? "" : "0";
+    els.contextUsageFill.style.strokeOpacity = parsed.fillPct > 0 ? "" : "0";
+    renderContextPopover(worker);
     return;
   }
+  closeContextPopover();
   els.contextUsage.style.display = "none";
   delete els.contextUsage.dataset.level;
   els.contextUsage.removeAttribute("title");
   els.contextUsage.removeAttribute("aria-label");
-  els.contextUsage.setAttribute("aria-valuenow", "0");
-  els.contextUsage.removeAttribute("aria-valuetext");
   els.contextUsageFill.style.strokeDasharray = CONTEXT_RING_CIRCUMFERENCE.toFixed(2);
   els.contextUsageFill.style.strokeDashoffset = CONTEXT_RING_CIRCUMFERENCE.toFixed(2);
   els.contextUsageFill.style.strokeOpacity = "0";
@@ -358,6 +338,7 @@ async function closeWorkerById(workerId) {
         state.pendingPermissions = [];
         closePicker();
         closePermPicker();
+        closeContextPopover();
       }
       render();
       showToast("Worker closed");

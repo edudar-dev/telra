@@ -14,9 +14,11 @@ export const state = {
   lastConfigWorkerId: null,
   lastStreamKey: "",
   lastModelPopoverKey: "",
+  lastContextPopoverKey: "",
   pickerOpen: false,
   pickerModelId: null,
   permOpen: false,
+  contextPopoverOpen: false,
   openGroups: new Set(),
   openTools: new Set(),
   mentionOpen: false,
@@ -87,6 +89,7 @@ export function clearConversationCache() {
   }
   if (typeof closePicker === "function") closePicker();
   if (typeof closePermPicker === "function") closePermPicker();
+  if (typeof closeContextPopover === "function") closeContextPopover();
   if (typeof closeMention === "function") closeMention();
 }
 
