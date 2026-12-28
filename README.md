@@ -57,12 +57,61 @@ token burn.
 
 ## Tools
 
-- **Model-visible (`telra_workers`):** `spawn_worker`, `follow_up_worker`,
-  `list_workers`, `get_worker_result`, `close_worker`, `open_workers_pane`.
-- **App-only (sidebar UI):** `poll_events`, `steer_worker`, `interrupt_worker`,
-  `resolve_permission`, `set_worker_config`, `ack_main_messages`.
-- **Worker-visible (`telra_bus` loopback MCP):** `post_message`, `spawn_worker`,
-  `follow_up_worker`, `get_worker_result`, `list_workers`, `close_worker`.
+`worker_id` comes from `spawn_worker` or `list_workers`. Parameters marked `?` are
+optional.
+
+### Model-visible (`telra_workers`)
+
+The main agent's tools. Each is scoped to a `conversation_id`, which the `PreToolUse`
+hook injects.
+
+- **`spawn_worker`** (`prompt`, `agent?`, `name?`, `cwd?`, `model?`, `thought_level?`,
+  `mode?`): starts a worker and returns its `worker_id`, `name`, `status` and
+  `warnings` without waiting for the turn to finish. `agent` prepends a role file to the
+  prompt. A `name` already used by an open worker gets a `-2`, `-3` suffix. `model`,
+  `thought_level` and `mode` apply in that order; `mode` defaults to `auto`. Without a
+  `prompt`, it only shows the pane and lists workers.
+- **`follow_up_worker`** (`worker_id`, `prompt`, `interrupt?`): sends another prompt
+  without waiting for the reply. An idle worker starts a new turn and a running one is
+  steered mid-turn, which fails while a permission request is open. With
+  `interrupt: true`, open permission requests and the current turn are cancelled before
+  the prompt is sent, and the call waits up to 5s by default for that turn to settle.
+- **`list_workers`**: compact summaries of the conversation's workers, including closed
+  ones: name, status, model, effort, mode, parent, depth and pending permission count.
+- **`get_worker_result`** (`worker_id`, `tail_lines?`): the worker's assistant text from
+  all its turns (`tail_lines` keeps only the end), status, modified files, tool call
+  summary, warnings, error and its pending messages to `main`.
+- **`close_worker`** (`worker_id`): cancels any active turn and open permission requests,
+  closes the worker and hides it from the sidebar.
+- **`open_workers_pane`**: opens or focuses the **Telra** sidebar without spawning.
+
+### App-only (sidebar UI)
+
+Called by the sidebar and hidden from the main agent.
+
+- **`poll_events`**: fetches worker summaries, new events for the selected worker,
+  pending permissions and messages to `main`.
+- **`steer_worker`**: sends a prompt into the running turn, optionally denying open
+  permission requests first.
+- **`interrupt_worker`**: cancels the current turn and optionally sends a replacement
+  prompt.
+- **`resolve_permission`**: allows, denies or cancels a pending permission request.
+- **`set_worker_config`**: changes a worker's model, effort and mode.
+- **`ack_main_messages`**: removes messages to `main` once the sidebar has delivered them.
+
+### Worker-visible (`telra_bus` loopback MCP)
+
+Each worker's tools. They act within the worker's own conversation and take no
+`conversation_id`.
+
+- **`post_message`** (`recipient`, `body`): messages another worker, by `worker_id` or
+  name (with or without `@`), or `"main"`. A busy peer, or one waiting on a permission,
+  gets the message queued.
+- **`spawn_worker`**: starts a child worker. Unlike on `telra_workers`, `prompt` is
+  required, `cwd` and `mode` default to the caller's, `mode` cannot be more permissive
+  than the caller's, and nesting stops at depth `2` by default.
+- **`follow_up_worker`**: as above, but a worker cannot follow up on itself.
+- **`get_worker_result`**, **`list_workers`**, **`close_worker`**: as above.
 
 ## Install, Upgrade, Uninstall
 
