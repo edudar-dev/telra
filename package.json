@@ -31,6 +31,7 @@
   "scripts": {
     "test": "node --test test/*.test.ts",
     "check:version": "node scripts/check-version.ts",
+    "build:release": "node scripts/build-release.ts",
     "test:e2e": "playwright test",
     "test:e2e:update": "playwright test --update-snapshots",
     "typecheck": "tsc --noEmit",

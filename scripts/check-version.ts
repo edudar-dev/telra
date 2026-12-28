@@ -20,10 +20,8 @@ export function findVersionMismatches(rootDir: string, tag?: string): string[] {
   const lock = readManifest(rootDir, "package-lock.json");
   const found: [string, string | undefined][] = [
     ["plugin.json", readManifest(rootDir, "plugin.json").version],
-    [
-      "package-lock.json",
-      [lock.version, lock.packages?.[""]?.version].find((v) => v !== expected) ?? expected,
-    ],
+    ["package-lock.json", lock.version],
+    ["package-lock.json (root package)", lock.packages?.[""]?.version],
   ];
   const mismatches = found
     .filter(([, version]) => version !== expected)
