@@ -1,6 +1,47 @@
 export const DEFAULT_ARCHIVE_POLL_INTERVAL_MS = 5_000;
 export const DEFAULT_ARCHIVE_REQUEST_TIMEOUT_MS = 3_000;
 
+const LOOPBACK_HOSTNAMES = new Set(["127.0.0.1", "localhost", "[::1]"]);
+
+export type ArchiveWatcherState = "disabled" | "waiting_for_credentials" | "active" | "error";
+
+export interface ArchiveWatcherStatus {
+  state: ArchiveWatcherState;
+  has_ls_address: boolean;
+  has_csrf_token: boolean;
+  ls_address: string | null;
+  last_error: string | null;
+  last_success_at: string | null;
+}
+
+export function normalizeLoopbackLsUrl(rawAddress: string): string | null {
+  const trimmed = rawAddress.trim().replace(/\/+$/, "");
+  if (!trimmed) {
+    return null;
+  }
+  const hasExplicitScheme = trimmed.includes("://");
+  const candidate = hasExplicitScheme ? trimmed : `http://${trimmed}`;
+  let parsed: URL;
+  try {
+    parsed = new URL(candidate);
+  } catch {
+    return null;
+  }
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    return null;
+  }
+  if (parsed.username || parsed.password) {
+    return null;
+  }
+  if (!LOOPBACK_HOSTNAMES.has(parsed.hostname)) {
+    return null;
+  }
+  if (parsed.pathname !== "/" || parsed.search || parsed.hash) {
+    return null;
+  }
+  return parsed.origin;
+}
+
 export function resolveArchivePollIntervalMs(value?: number, envValue?: string): number {
   if (typeof value === "number" && Number.isFinite(value) && value >= 0) {
     return value;
@@ -21,20 +62,28 @@ export interface FetchConversationArchivedOptions {
   fetchImpl?: typeof fetch;
 }
 
-export async function fetchConversationArchived(
+type FetchConversationArchivedResult =
+  | { ok: true; archived: boolean }
+  | {
+      ok: false;
+      kind: "config" | "not_found" | "auth" | "http" | "network" | "parse";
+      error: string;
+    };
+
+async function fetchConversationArchivedResult(
   conversationId: string,
   options: FetchConversationArchivedOptions,
-): Promise<boolean> {
-  const lsAddress = options.lsAddress.trim().replace(/\/+$/, "");
+): Promise<FetchConversationArchivedResult> {
   const csrfToken = options.csrfToken.trim();
-  if (!conversationId || !lsAddress || !csrfToken) {
-    return false;
+  if (!conversationId || !options.lsAddress.trim() || !csrfToken) {
+    return { ok: false, kind: "config", error: "Missing LS address or CSRF token" };
   }
 
-  const baseUrl =
-    lsAddress.startsWith("http://") || lsAddress.startsWith("https://")
-      ? lsAddress
-      : `http://${lsAddress}`;
+  const baseUrl = normalizeLoopbackLsUrl(options.lsAddress);
+  if (!baseUrl) {
+    return { ok: false, kind: "config", error: "Invalid non-loopback LS address" };
+  }
+
   const url = `${baseUrl}/product.v1.ConversationService/GetConversation`;
   const timeoutMs = options.timeoutMs ?? DEFAULT_ARCHIVE_REQUEST_TIMEOUT_MS;
   const fetchFn = options.fetchImpl ?? fetch;
@@ -50,16 +99,38 @@ export async function fetchConversationArchived(
       body: JSON.stringify({ conversationId }),
       signal: AbortSignal.timeout(timeoutMs),
     });
-    if (!res.ok) {
-      return false;
+    if (res.status === 404) {
+      return { ok: false, kind: "not_found", error: "Conversation not found (HTTP 404)" };
     }
-    const payload = (await res.json()) as {
-      annotations?: { archived?: unknown };
-    };
-    return payload?.annotations?.archived === true;
-  } catch {
-    return false;
+    if (res.status === 401 || res.status === 403) {
+      return {
+        ok: false,
+        kind: "auth",
+        error: `ConversationService rejected credentials (HTTP ${res.status})`,
+      };
+    }
+    if (!res.ok) {
+      return { ok: false, kind: "http", error: `ConversationService returned HTTP ${res.status}` };
+    }
+    let payload: { annotations?: { archived?: unknown } };
+    try {
+      payload = (await res.json()) as { annotations?: { archived?: unknown } };
+    } catch {
+      return { ok: false, kind: "parse", error: "ConversationService returned invalid JSON" };
+    }
+    return { ok: true, archived: payload?.annotations?.archived === true };
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    return { ok: false, kind: "network", error: `ConversationService unreachable: ${message}` };
   }
+}
+
+export async function fetchConversationArchived(
+  conversationId: string,
+  options: FetchConversationArchivedOptions,
+): Promise<boolean> {
+  const result = await fetchConversationArchivedResult(conversationId, options);
+  return result.ok && result.archived;
 }
 
 export interface ConversationArchiveWatcherOptions {
@@ -70,6 +141,7 @@ export interface ConversationArchiveWatcherOptions {
   getLsAddress?: () => string;
   getCsrfToken?: () => string;
   fetchImpl?: typeof fetch;
+  onDiagnostic?: (message: string) => void;
 }
 
 export class ConversationArchiveWatcher {
@@ -80,6 +152,12 @@ export class ConversationArchiveWatcher {
   private readonly getLsAddress: () => string;
   private readonly getCsrfToken: () => string;
   private readonly fetchImpl?: typeof fetch;
+  private readonly onDiagnostic: (message: string) => void;
+  private lsAddressOverride: string | null = null;
+  private csrfTokenOverride: string | null = null;
+  private lastError: string | null = null;
+  private lastSuccessAt: string | null = null;
+  private lastDiagnosticKey: string | null = null;
   private timer: NodeJS.Timeout | null = null;
   private inFlight = false;
   private stopped = false;
@@ -97,6 +175,74 @@ export class ConversationArchiveWatcher {
     this.getCsrfToken =
       options.getCsrfToken ?? (() => process.env.ANTIGRAVITY_CSRF_TOKEN?.trim() ?? "");
     this.fetchImpl = options.fetchImpl;
+    this.onDiagnostic =
+      options.onDiagnostic ??
+      ((message: string) => {
+        process.stderr.write(`[archive-watcher] ${message}\n`);
+      });
+  }
+
+  private resolveCredentials(): { lsAddress: string; csrfToken: string } {
+    const lsAddress = (this.lsAddressOverride ?? this.getLsAddress()).trim();
+    const csrfToken = (this.csrfTokenOverride ?? this.getCsrfToken()).trim();
+    return { lsAddress, csrfToken };
+  }
+
+  private emitDiagnosticOnce(key: string, message: string): void {
+    if (this.lastDiagnosticKey === key) {
+      return;
+    }
+    this.lastDiagnosticKey = key;
+    this.onDiagnostic(message);
+  }
+
+  updateConnection(lsAddress: string, csrfToken: string): boolean {
+    const normalizedUrl = normalizeLoopbackLsUrl(lsAddress);
+    const trimmedToken = csrfToken.trim();
+    if (!normalizedUrl || !trimmedToken) {
+      return false;
+    }
+    const prev = this.resolveCredentials();
+    const prevNormalized = normalizeLoopbackLsUrl(prev.lsAddress);
+    const changed = prevNormalized !== normalizedUrl || prev.csrfToken !== trimmedToken;
+    this.lsAddressOverride = normalizedUrl;
+    this.csrfTokenOverride = trimmedToken;
+    if (changed) {
+      this.lastError = null;
+      this.lastDiagnosticKey = null;
+    }
+    return changed;
+  }
+
+  getStatus(): ArchiveWatcherStatus {
+    const { lsAddress, csrfToken } = this.resolveCredentials();
+    const normalizedUrl = lsAddress ? normalizeLoopbackLsUrl(lsAddress) : null;
+    const hasLsAddress = lsAddress.length > 0;
+    const hasCsrfToken = csrfToken.length > 0;
+
+    let state: ArchiveWatcherState;
+    let lastError = this.lastError;
+    if (this.intervalMs <= 0 && !this.lastError && this.lastSuccessAt === null) {
+      state = "disabled";
+    } else if (!hasLsAddress || !hasCsrfToken) {
+      state = "waiting_for_credentials";
+    } else if (!normalizedUrl) {
+      state = "error";
+      lastError = "Invalid non-loopback LS address";
+    } else if (this.lastError) {
+      state = "error";
+    } else {
+      state = "active";
+    }
+
+    return {
+      state,
+      has_ls_address: hasLsAddress,
+      has_csrf_token: hasCsrfToken,
+      ls_address: normalizedUrl,
+      last_error: lastError,
+      last_success_at: this.lastSuccessAt,
+    };
   }
 
   start(): void {
@@ -122,9 +268,19 @@ export class ConversationArchiveWatcher {
     if (this.stopped || this.inFlight) {
       return [];
     }
-    const lsAddress = this.getLsAddress().trim();
-    const csrfToken = this.getCsrfToken().trim();
+    const { lsAddress, csrfToken } = this.resolveCredentials();
     if (!lsAddress || !csrfToken) {
+      this.emitDiagnosticOnce(
+        "waiting_for_credentials",
+        "Waiting for ANTIGRAVITY_LS_ADDRESS and ANTIGRAVITY_CSRF_TOKEN; archived conversations will not be auto-closed until credentials are provided.",
+      );
+      return [];
+    }
+    const normalizedUrl = normalizeLoopbackLsUrl(lsAddress);
+    if (!normalizedUrl) {
+      const error = "Invalid non-loopback LS address";
+      this.lastError = error;
+      this.emitDiagnosticOnce(`error:${error}`, `${error}; refusing to send CSRF token.`);
       return [];
     }
     const uniqueIds = Array.from(
@@ -143,13 +299,24 @@ export class ConversationArchiveWatcher {
     try {
       for (const conversationId of uniqueIds) {
         if (this.stopped) break;
-        const archived = await fetchConversationArchived(conversationId, {
-          lsAddress,
+        const result = await fetchConversationArchivedResult(conversationId, {
+          lsAddress: normalizedUrl,
           csrfToken,
           timeoutMs: this.requestTimeoutMs,
           fetchImpl: this.fetchImpl,
         });
-        if (!archived || this.stopped) continue;
+        if (this.stopped) break;
+        if (!result.ok) {
+          if (result.kind !== "not_found") {
+            this.lastError = result.error;
+            this.emitDiagnosticOnce(`error:${result.error}`, result.error);
+          }
+          continue;
+        }
+        this.lastError = null;
+        this.lastSuccessAt = new Date().toISOString();
+        this.lastDiagnosticKey = null;
+        if (!result.archived) continue;
         try {
           await this.onConversationArchived(conversationId);
           archivedIds.push(conversationId);
