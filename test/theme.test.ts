@@ -1761,9 +1761,36 @@ describe("Sidebar tab close button", () => {
         structuredContent: {
           conversation_id: "conv-tabs",
           workers: [
-            { worker_id: "w-1", name: "alpha", status: "idle", model: "gemini-neon", thought_level: "medium", mode: "auto", cwd: "/w", last_seq: 1 },
-            { worker_id: "w-2", name: "beta", status: "closed", model: "gemini-neon", thought_level: "low", mode: "auto", cwd: "/w", last_seq: 1 },
-            { worker_id: "w-3", name: "gamma", status: "running", model: "gemini-neon", thought_level: "high", mode: "auto", cwd: "/w", last_seq: 1 },
+            {
+              worker_id: "w-1",
+              name: "alpha",
+              status: "idle",
+              model: "gemini-neon",
+              thought_level: "medium",
+              mode: "auto",
+              cwd: "/w",
+              last_seq: 1,
+            },
+            {
+              worker_id: "w-2",
+              name: "beta",
+              status: "closed",
+              model: "gemini-neon",
+              thought_level: "low",
+              mode: "auto",
+              cwd: "/w",
+              last_seq: 1,
+            },
+            {
+              worker_id: "w-3",
+              name: "gamma",
+              status: "running",
+              model: "gemini-neon",
+              thought_level: "high",
+              mode: "auto",
+              cwd: "/w",
+              last_seq: 1,
+            },
           ],
           active_worker_id: "w-2",
           events: [],
@@ -1821,8 +1848,26 @@ describe("Sidebar tab close button", () => {
         structuredContent: {
           conversation_id: "conv-close",
           workers: [
-            { worker_id: "w-1", name: "alpha", status: "idle", model: "gemini-neon", thought_level: "medium", mode: "auto", cwd: "/w", last_seq: 1 },
-            { worker_id: "w-2", name: "beta", status: "idle", model: "gemini-neon", thought_level: "low", mode: "auto", cwd: "/w", last_seq: 1 },
+            {
+              worker_id: "w-1",
+              name: "alpha",
+              status: "idle",
+              model: "gemini-neon",
+              thought_level: "medium",
+              mode: "auto",
+              cwd: "/w",
+              last_seq: 1,
+            },
+            {
+              worker_id: "w-2",
+              name: "beta",
+              status: "idle",
+              model: "gemini-neon",
+              thought_level: "low",
+              mode: "auto",
+              cwd: "/w",
+              last_seq: 1,
+            },
           ],
           active_worker_id: "w-1",
           events: [],
@@ -1895,6 +1940,9 @@ describe("Sidebar tab close button", () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
 
     assert.equal(switcher.children.length, 1);
-    assert.equal((switcher.children[0] as unknown as { textContent: string }).textContent, "Tether");
+    assert.equal(
+      (switcher.children[0] as unknown as { textContent: string }).textContent,
+      "Tether",
+    );
   });
 });

@@ -103,22 +103,35 @@ test.describe("Tether sidebar behavior", () => {
   test("switches workers, renders stream artifacts, warnings, and closes active worker", async ({
     page,
   }) => {
+    const closedIds = new Set<string>();
+    const currentWorkers = () =>
+      [WORKER_AUTH, WORKER_UI, WORKER_ERR].map((w) =>
+        closedIds.has(w.worker_id) ? { ...w, status: "closed" as const } : w,
+      );
     const harness = await mountSidebar(page, {
       initialPoll: (args) => {
-        if (args.worker_id === WORKER_ERR.worker_id) {
+        const workers = currentWorkers();
+        if (args.worker_id === WORKER_ERR.worker_id && !closedIds.has(WORKER_ERR.worker_id)) {
           return makePollPayload({
-            workers: [WORKER_AUTH, WORKER_UI, WORKER_ERR],
+            workers,
             active_worker_id: WORKER_ERR.worker_id,
             events: ERROR_EVENTS,
             next_seq: 4,
           });
         }
         return makePollPayload({
-          workers: [WORKER_AUTH, WORKER_UI, WORKER_ERR],
+          workers,
           active_worker_id: WORKER_AUTH.worker_id,
           events: AUTH_EVENTS,
           next_seq: 10,
         });
+      },
+      onToolCall: (name, args) => {
+        if (name === "close_worker" && typeof args.worker_id === "string") {
+          closedIds.add(args.worker_id);
+          return { structuredContent: { worker_id: args.worker_id, status: "closed" } };
+        }
+        return undefined;
       },
     });
 
