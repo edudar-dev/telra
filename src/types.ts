@@ -154,6 +154,12 @@ export interface CloseWorkerResult {
   status: WorkerStatus;
 }
 
+export interface CloseConversationResult {
+  conversation_id: string;
+  closed_worker_ids: string[];
+  removed_messages: number;
+}
+
 export interface MainInboxMessage {
   id: string;
   conversation_id: string;
