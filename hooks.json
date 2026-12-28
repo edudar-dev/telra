@@ -6,7 +6,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "./bin/telra-hook",
+            "command": "bash ./bin/telra-hook",
             "timeout": 5
           }
         ]
