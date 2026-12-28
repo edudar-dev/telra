@@ -671,7 +671,7 @@ describe("MCP server metadata & visibility split", () => {
       const entrypoints = meta?.["com.google.antigravity/ui"]?.entrypoints ?? [];
       assert.equal(entrypoints.length, 1);
       assert.equal(entrypoints[0]?.type, "aux_pane");
-      assert.equal(entrypoints[0]?.title, "Workers");
+      assert.equal(entrypoints[0]?.title, "Tether");
       assert.equal(entrypoints[0]?.tabKey, "resourceUri");
     }
 

@@ -1,6 +1,6 @@
 export const UI_RESOURCE_URI = "ui://tether/sidebar.html";
 export const UI_MIME_TYPE = "text/html;profile=mcp-app";
-export const AUX_PANE_TITLE = "Workers";
+export const AUX_PANE_TITLE = "Tether";
 export const AUX_PANE_TAB_KEY = "resourceUri";
 
 export const CONFIG_OPTION_ORDER = ["model", "thought_level", "mode"] as const;

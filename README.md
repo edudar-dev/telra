@@ -6,7 +6,7 @@ An Antigravity Desktop App MCP App plugin that lets the main agent spawn isolate
 
 1. **Local Worker Daemon (`src/daemon.ts`)**: Auto-started on demand, listening on a per-user Unix domain socket (`0600` runtime file at `/tmp/tether-<uid>/runtime.json`; falls back to `127.0.0.1` + ephemeral Bearer token when `TETHER_TRANSPORT=tcp` or socket paths exceed 100 bytes). Owns the warm `agy acp --sandbox` process (set `TETHER_PROCESS_PER_SESSION=1` or pass `--process-per-session` for crash isolation), a loopback HTTP MCP bus for `post_message(recipient, body)`, and the append-only worker event logs.
 2. **Thin Stdio MCP Server (`src/mcp-server.ts`)**: Stateless JSON-RPC 2.0 proxy over the daemon socket. Exposes model-visible orchestration tools, app-only (`_meta.ui.visibility: ["app"]`) sidebar tools, and the single-file `ui://tether/sidebar.html` resource.
-3. **Single-File `aux_pane` UI (`ui/sidebar.html`)**: Self-contained HTML/CSS/JS MCP App (`SEP-1865`) mounted with `type: "aux_pane"`, `title: "Workers"`, `tabKey: "resourceUri"`, `hideFloatingComposer: true`. Uses a single deduplicated polling loop (400ms active / 1500ms idle) so at most 1 `poll_events` call is in flight at any time.
+3. **Single-File `aux_pane` UI (`ui/sidebar.html`)**: Self-contained HTML/CSS/JS MCP App (`SEP-1865`) mounted with `type: "aux_pane"`, `title: "Tether"`, `tabKey: "resourceUri"`, `hideFloatingComposer: true`. Uses a single deduplicated polling loop (400ms active / 1500ms idle) so at most 1 `poll_events` call is in flight at any time.
 4. **Thin CLI Waiter (`bin/worker-ctl`)**: Connects to the same daemon socket and exposes `worker-ctl wait --any [--ids a,b] [--timeout SEC]`, exiting with compact JSON when any watched worker reaches `idle`, errors, or calls `post_message("main", ...)`.
 
 ## Install & Reload
@@ -21,7 +21,7 @@ agy plugin validate --strict .
 
 To reload the MCP server after edits:
 - Toggle **Tether** in Antigravity **MCP Servers** settings, or restart just the `tether_workers` server.
-- For UI-only edits to `ui/sidebar.html`, reopening the Workers pane picks up changes immediately without rebuilding (read via `TETHER_SIDEBAR_HTML`).
+- For UI-only edits to `ui/sidebar.html`, reopening the Tether pane picks up changes immediately without rebuilding (read via `TETHER_SIDEBAR_HTML`).
 
 ## Development & Verification
 
