@@ -214,11 +214,13 @@ export function createSidebarHarness(opts: SidebarHarnessOptions = {}) {
 
   vm.runInContext(scriptSource, context);
 
-  const sendFromHost = (data: unknown) => {
+  const sendFrom = (source: unknown, data: unknown) => {
     for (const listener of messageListeners) {
-      listener({ source: parentObj, data });
+      listener({ source, data });
     }
   };
+
+  const sendFromHost = (data: unknown) => sendFrom(parentObj, data);
 
   const respond = (id: number, result: unknown) => {
     sendFromHost({ jsonrpc: "2.0", id, result });
@@ -248,6 +250,7 @@ export function createSidebarHarness(opts: SidebarHarnessOptions = {}) {
     elementsById,
     postedMessages,
     docEl,
+    sendFrom,
     sendFromHost,
     respond,
     flush,

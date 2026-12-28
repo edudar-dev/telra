@@ -35,6 +35,8 @@ function rpcNotify(method, params) {
 }
 
 window.addEventListener("message", (event) => {
+  // Only the host may drive the sidebar. Its origin is unknown here, so match the window.
+  if (event.source !== window.parent) return;
   const msg = event.data;
   if (!msg || typeof msg !== "object" || msg.jsonrpc !== "2.0") return;
 
