@@ -178,6 +178,9 @@
   color: var(--text-secondary);
   white-space: nowrap;
 }
+.about-badge[hidden] {
+  display: none;
+}
 .about-badge.ok {
   border-color: var(--success-border);
   background: var(--success-bg);
