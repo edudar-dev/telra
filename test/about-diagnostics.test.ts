@@ -144,7 +144,10 @@ describe("ui/scripts/about.js helpers", () => {
       about.sanitizeDiagnosticText("no such 0f8fad5b-d9cb-469f-a165-70867728950e"),
       "no such [id]",
     );
-    assert.equal(about.sanitizeDiagnosticText("GET http://example.com/a"), "GET http://example.com/a");
+    assert.equal(
+      about.sanitizeDiagnosticText("GET http://example.com/a"),
+      "GET http://example.com/a",
+    );
 
     const truncated = about.sanitizeDiagnosticText("x".repeat(200), 120);
     assert.equal(truncated.length, 120);
