@@ -288,6 +288,9 @@ export async function startDaemon(options: DaemonServerOptions = {}): Promise<Ru
         const sinceSeqRaw = Number(url.searchParams.get("since_seq") ?? "0");
         const sinceSeq = Number.isFinite(sinceSeqRaw) ? sinceSeqRaw : 0;
         const conversationId = url.searchParams.get("conversation_id") ?? "";
+        if (url.searchParams.get("focus") === "1" && conversationId.trim()) {
+          manager.recordPaneFocus(conversationId);
+        }
         sendJson(res, 200, manager.pollEvents(workerId, sinceSeq, conversationId));
         return;
       }

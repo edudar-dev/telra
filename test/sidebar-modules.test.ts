@@ -160,6 +160,18 @@ describe("ui/scripts/format.js", () => {
     assert.equal(fmt.extractConversationId({ conversation_id: " conv-1 " }), "conv-1");
     assert.equal(fmt.extractConversationId({ conversationId: "conv-2" }), "conv-2");
     assert.equal(fmt.extractConversationId({ conversation: { id: "conv-3" } }), "conv-3");
+    assert.equal(
+      fmt.extractConversationId({ _meta: { conversationId: "conv-meta" } }),
+      "conv-meta",
+    );
+    assert.equal(
+      fmt.extractConversationId({ meta: { conversation_id: "conv-meta-2" } }),
+      "conv-meta-2",
+    );
+    assert.equal(
+      fmt.extractConversationId({ _meta: { meta: { conversationId: "too-deep" } } }),
+      "",
+    );
     assert.equal(fmt.extractConversationId(null), "");
   });
 });

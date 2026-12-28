@@ -3,6 +3,7 @@ export const state = {
   scopeSource: null,
   availableConversations: [],
   showConversationPicker: false,
+  lastFocusSeq: null,
   workers: [],
   activeWorkerId: null,
   eventsByWorker: new Map(),

@@ -81,6 +81,53 @@ test.describe("Tether sidebar behavior", () => {
     harness.assertHealthy();
   });
 
+  test("exits fallback picker and binds automatically when a new daemon focus_seq arrives", async ({
+    page,
+  }) => {
+    let focusSeq = 1;
+    let focusConversationId: string | null = "conv-auth-01";
+    const harness = await mountSidebar(page, {
+      initialPoll: (args) => {
+        if (args.conversation_id === "conv-db-migration-02") {
+          return makePollPayload({
+            conversation_id: "conv-db-migration-02",
+            workers: [WORKER_DB],
+            active_worker_id: WORKER_DB.worker_id,
+            events: PERMISSION_EVENTS,
+            pending_permissions: PENDING_PERMISSIONS,
+            next_seq: 7,
+          });
+        }
+        return makePollPayload({
+          conversation_id: null,
+          available_conversations: MULTI_CONVERSATIONS,
+          focus_seq: focusSeq,
+          focus_conversation_id: focusConversationId,
+        });
+      },
+    });
+
+    // Baseline focus_seq=1 must NOT auto-attach to pre-existing conversation (#53)
+    await expect(harness.frame.locator("#stream .empty")).toContainText(
+      "Waiting for sub-agents in this conversation",
+    );
+    await harness.frame.locator("#stream .empty-browse-btn").click();
+    await expect(harness.frame.locator("#stream .empty-picker-title")).toHaveText(
+      "Select a conversation",
+    );
+
+    // Main chat spawns a worker / calls open_workers_pane -> daemon bumps focus_seq
+    focusSeq = 2;
+    focusConversationId = "conv-db-migration-02";
+    await page.clock.runFor(2000);
+
+    await expect(harness.frame.locator("#stream .empty-picker")).toHaveCount(0);
+    await expect(harness.frame.locator("#switcher .pill")).toContainText("db-migrator");
+    await expect(harness.frame.locator("#switchConvBtn")).toBeVisible();
+    await expect(harness.frame.locator("#composerWrap")).toBeVisible();
+    harness.assertHealthy();
+  });
+
   test("hides composer on waiting screen with no available conversations and handles host detach", async ({
     page,
   }) => {
