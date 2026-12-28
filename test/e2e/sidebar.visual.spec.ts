@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 import {
   AUTH_EVENTS,
   ERROR_EVENTS,
+  LARGE_PROMPT_EVENTS,
   MULTI_CONVERSATIONS,
   makePollPayload,
   PENDING_PERMISSIONS,
@@ -213,6 +214,26 @@ test.describe("Telra sidebar visuals", () => {
     await harness.frame.locator("#promptInput").fill("@");
     await expect(harness.frame.locator("#mentionPopover.open .mention-item")).toHaveCount(2);
     await expect(page).toHaveScreenshot("mention-popover-open.png");
+    harness.assertHealthy();
+  });
+
+  test("large prompt collapsed and expanded", async ({ page }) => {
+    const harness = await mountSidebar(page, {
+      hostContext: THEME_PRESETS.defaultDark,
+      initialPoll: makePollPayload({
+        workers: [WORKER_AUTH],
+        active_worker_id: WORKER_AUTH.worker_id,
+        events: LARGE_PROMPT_EVENTS,
+        next_seq: 3,
+      }),
+    });
+    const card = harness.frame.locator(".msg-card.user").first();
+    await expect(card).toHaveClass(/collapsible/);
+    await expect(page).toHaveScreenshot("large-prompt-collapsed.png");
+    await card.click();
+    await expect(card).toHaveClass(/expanded/);
+    await page.mouse.move(0, 0);
+    await expect(page).toHaveScreenshot("large-prompt-expanded.png");
     harness.assertHealthy();
   });
 });

@@ -12,10 +12,10 @@ token burn.
   (`default`, `accept-edits`, `auto`, `always-proceed` / Turbo, `plan`) in strict order
   at spawn time or live from the sidebar.
 - **Interactive Telra sidebar:** Matches Antigravity's theme and active preset accent,
-  displays live streaming output (thoughts, chunks, tool calls, diffs), context-usage
-  indicators, inline permission cards, mid-turn steering and interruption, per-tab close
-  buttons (hiding closed workers), and a quiet waiting state with an explicit fallback
-  conversation picker when opened unscoped.
+  displays live streaming output (thoughts, chunks, tool calls, diffs), collapses large
+  prompts until clicked, shows context-usage indicators, inline permission cards, mid-turn
+  steering and interruption, per-tab close buttons (hiding closed workers), and a quiet
+  waiting state with an explicit fallback conversation picker when opened unscoped.
 - **Conversation-scoped isolation:** Workers and `main` inbox messages are strictly
   scoped to the spawning `conversation_id`, automatically injected by the `PreToolUse`
   hook (`hooks.json` -> `bin/telra-hook`) and documented in `rules/AGENTS.md`.
