@@ -58,7 +58,7 @@ token burn.
 - **Model-visible (`tether_workers`):** `spawn_worker`, `follow_up_worker`,
   `list_workers`, `get_worker_result`, `open_workers_pane`.
 - **App-only (sidebar UI):** `poll_events`, `steer_worker`, `interrupt_worker`,
-  `resolve_permission`, `set_worker_config`, `close_worker`.
+  `resolve_permission`, `set_worker_config`, `close_worker`, `ack_main_messages`.
 - **Worker-visible (`tether_bus` loopback MCP):** `post_message`, `spawn_worker`,
   `follow_up_worker`, `get_worker_result`, `list_workers`, `close_worker`.
 
@@ -133,6 +133,14 @@ npm run validate
 - **Closed-worker guard:** Closed workers cancel pending permissions and in-flight
   prompts, reject follow-up/steer/config operations with `WORKER_CLOSED`, and are hidden
   from the sidebar tab bar.
+- **`@main` wake forwarding:** When a subagent sends a message to `main` (via
+  `post_message("main", ...)` or `@main` auto-mention) while no `worker-ctl wait`
+  consumes it (`delivered_to_waiter` is absent), the mounted Tether sidebar forwards it
+  to the host via SEP-1865 `ui/message` (only when `hostCapabilities.message` is truthy
+  and `state.scopeSource === "host"` matches the owning `conversation_id`), then
+  acknowledges it with `ack_main_messages` so it is delivered at most once. If
+  `ui/message` fails or the sidebar is unmounted/incapable, the message remains preserved
+  in `main_inbox` (with a 15s retry backoff on RPC failures).
 
 ## Environment Variables
 

@@ -164,8 +164,15 @@ export interface MainInboxMessage {
   id: string;
   conversation_id: string;
   sender: string;
+  sender_name?: string;
   body: string;
   ts: string;
+  delivered_to_waiter?: boolean;
+}
+
+export interface AckMainMessagesResult {
+  acked_ids: string[];
+  remaining: number;
 }
 
 export type PostMessageDelivery =

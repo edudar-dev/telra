@@ -237,6 +237,56 @@ describe("daemon + worker-ctl wait", () => {
         | undefined;
       assert.equal(unscopedClose?.isError, true);
       assert.equal(unscopedClose?.structuredContent?.error?.code, "WORKER_NOT_FOUND");
+
+      // 6) Daemon POST /main-messages/ack and MCP ack_main_messages enforce validation & scoping
+      const badAckRes = await daemonHttpRequest<{ error?: { code?: string } }>(
+        daemon.info,
+        "POST",
+        "/main-messages/ack",
+        { conversation_id: "conv-ctl-a", message_ids: "not-an-array" },
+      );
+      assert.equal(badAckRes.status, 400);
+      assert.equal(badAckRes.data.error?.code, "INVALID_INPUT");
+
+      const msgConvA = await daemon.manager.handlePostMessage(wConvA.worker_id, "main", "done-a");
+      const wrongConvAck = await daemonHttpRequest<{ acked_ids: string[]; remaining: number }>(
+        daemon.info,
+        "POST",
+        "/main-messages/ack",
+        { conversation_id: "conv-ctl-b", message_ids: [msgConvA.message_id] },
+      );
+      assert.equal(wrongConvAck.status, 200);
+      assert.deepEqual(wrongConvAck.data.acked_ids, []);
+
+      const mcpAckResponses = await runMcpSession(
+        [
+          {
+            jsonrpc: "2.0",
+            id: 1,
+            method: "initialize",
+            params: { protocolVersion: "2024-11-05" },
+          },
+          {
+            jsonrpc: "2.0",
+            id: 2,
+            method: "tools/call",
+            params: {
+              name: "ack_main_messages",
+              arguments: { conversation_id: "conv-ctl-b", message_ids: [msgConvA.message_id] },
+              _meta: { conversationId: "conv-ctl-a" },
+            },
+          },
+        ],
+        { TETHER_RUNTIME_DIR: runtimeDir },
+      );
+      const mcpAckRes = mcpAckResponses.find((r) => r.id === 2)?.result as
+        | { structuredContent?: { acked_ids: string[]; remaining: number } }
+        | undefined;
+      assert.deepEqual(mcpAckRes?.structuredContent, {
+        acked_ids: [msgConvA.message_id],
+        remaining: 0,
+      });
+      assert.equal(daemon.manager.pollEvents(undefined, 0, "conv-ctl-a").main_messages.length, 0);
     } finally {
       await daemon.close();
       fs.rmSync(runtimeDir, { recursive: true, force: true });
@@ -301,6 +351,7 @@ describe("MCP server metadata & visibility split", () => {
       "resolve_permission",
       "set_worker_config",
       "close_worker",
+      "ack_main_messages",
     ]) {
       const tool = byName.get(appTool);
       assert.ok(tool, `missing app-only tool ${appTool}`);
