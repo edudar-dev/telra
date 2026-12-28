@@ -1,3 +1,4 @@
+import { POLL_ERROR_THRESHOLD } from "./constants.js";
 import { formatInitErrorWarning, formatRelativeTime } from "./format.js";
 
 const ACTIVE_WORKER_STATUSES = new Set(["starting", "running", "steering", "needs_permission"]);
@@ -40,7 +41,7 @@ export function formatBuildDate(iso) {
 export function computeConnectionState(isConnected, initError, pollErrorCount, pollStale = false) {
   if (initError) return "init error";
   if (!isConnected) return "connecting";
-  if (pollStale || (typeof pollErrorCount === "number" && pollErrorCount >= 3)) {
+  if (pollStale || (typeof pollErrorCount === "number" && pollErrorCount >= POLL_ERROR_THRESHOLD)) {
     return "disconnected";
   }
   return "connected";
