@@ -245,13 +245,12 @@
   .pill {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
-    padding: 4px 10px;
+    gap: 2px;
+    padding: 3px 4px 3px 10px;
     border-radius: var(--radius-sm);
     border: 1px solid transparent;
     background: transparent;
     color: var(--text-secondary);
-    cursor: pointer;
     white-space: nowrap;
     font-size: 12px;
     font-weight: 500;
@@ -267,6 +266,52 @@
   .pill.active {
     background: var(--accent-bg);
     border-color: var(--accent-border);
+    color: var(--text-primary);
+  }
+
+  .pill-select {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 1px 4px 1px 0;
+    border: 0;
+    border-radius: calc(var(--radius-sm) - 2px);
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    line-height: inherit;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+
+  .pill-select:focus-visible {
+    outline-offset: 2px;
+  }
+
+  .pill-close {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 16px;
+    height: 16px;
+    padding: 0;
+    border: 0;
+    border-radius: 4px;
+    background: transparent;
+    color: var(--text-tertiary);
+    font-size: 13px;
+    line-height: 1;
+    cursor: pointer;
+    flex-shrink: 0;
+    transition: background 120ms ease, color 120ms ease;
+  }
+
+  .pill-close:hover {
+    background: var(--danger-bg);
+    color: var(--danger);
+  }
+
+  .pill-close:focus-visible {
     color: var(--text-primary);
   }
 
@@ -1592,7 +1637,6 @@
     <div class="topbar-row">
       <div id="switcher" class="switcher"></div>
       <button id="switchConvBtn" class="icon-btn neutral" type="button" title="Switch conversation" aria-label="Switch conversation" style="display:none"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 5.5h8m0 0L10 3m2.5 2.5L10 8"/><path d="M11.5 10.5h-8m0 0L6 8m-2.5 2.5L6 13"/></svg></button>
-      <button id="closeWorkerBtn" class="icon-btn" type="button" title="Close worker" aria-label="Close worker" style="display:none">×</button>
     </div>
     <div id="warningsBar" class="warnings" style="display:none"></div>
   </header>
@@ -2105,7 +2149,6 @@
     permPopover: document.getElementById("permPopover"),
     permPickerBtn: document.getElementById("permPickerBtn"),
     permPickerLabel: document.getElementById("permPickerLabel"),
-    closeWorkerBtn: document.getElementById("closeWorkerBtn"),
     warningsBar: document.getElementById("warningsBar"),
     stream: document.getElementById("stream"),
     mentionPopover: document.getElementById("mentionPopover"),
@@ -2312,8 +2355,13 @@
       .replace(/\u0000CODEBLOCK(\d+)\u0000/g, (_, idx) => codeBlocks[Number(idx)] || "");
   }
 
+  function getOpenWorkers() {
+    return state.workers.filter((w) => w.status !== "closed");
+  }
+
   function getActiveWorker() {
-    return state.workers.find((w) => w.worker_id === state.activeWorkerId) || null;
+    const open = getOpenWorkers();
+    return open.find((w) => w.worker_id === state.activeWorkerId) || null;
   }
 
   function getActiveEvents() {
@@ -2445,10 +2493,21 @@
         return;
       }
     }
-    if (!state.activeWorkerId || !state.workers.some((w) => w.worker_id === state.activeWorkerId)) {
-      state.activeWorkerId = data.active_worker_id || state.workers[0]?.worker_id || null;
+    const openWorkers = getOpenWorkers();
+    const prevActiveId = state.activeWorkerId;
+    const payloadWorkerOpen = Boolean(
+      data.active_worker_id && openWorkers.some((w) => w.worker_id === data.active_worker_id),
+    );
+    if (
+      !state.activeWorkerId ||
+      !openWorkers.some((w) => w.worker_id === state.activeWorkerId)
+    ) {
+      state.activeWorkerId = payloadWorkerOpen
+        ? data.active_worker_id
+        : openWorkers[0]?.worker_id || null;
+      state.lastConfigWorkerId = null;
     }
-    const targetId = data.active_worker_id || state.activeWorkerId;
+    const targetId = payloadWorkerOpen ? data.active_worker_id : null;
     if (targetId && Array.isArray(data.events) && data.events.length > 0) {
       const existing = state.eventsByWorker.get(targetId) || [];
       const seenSeq = new Set(existing.map((e) => e.seq));
@@ -2470,12 +2529,15 @@
         state.cursorByWorker.set(targetId, data.next_seq);
       }
     }
-    if (Array.isArray(data.pending_permissions)) {
+    if (targetId && targetId === state.activeWorkerId && Array.isArray(data.pending_permissions)) {
       state.pendingPermissions = data.pending_permissions;
-    } else if (!state.activeWorkerId) {
+    } else if (!state.activeWorkerId || state.activeWorkerId !== prevActiveId) {
       state.pendingPermissions = [];
     }
     render();
+    if (state.activeWorkerId && targetId !== state.activeWorkerId && connected) {
+      void pollOnce(true);
+    }
   }
 
   function renderSwitcher() {
@@ -2484,7 +2546,8 @@
       state.conversationId && (state.scopeSource === "auto" || state.scopeSource === "manual"),
     );
     els.switchConvBtn.style.display = showSwitch ? "inline-flex" : "none";
-    if (state.workers.length === 0) {
+    const openWorkers = getOpenWorkers();
+    if (openWorkers.length === 0) {
       const span = document.createElement("span");
       span.style.color = "var(--text-tertiary)";
       span.style.fontSize = "12px";
@@ -2492,23 +2555,45 @@
       els.switcher.appendChild(span);
       return;
     }
-    for (const w of state.workers) {
-      const btn = document.createElement("button");
-      btn.type = "button";
-      btn.className = "pill" + (w.worker_id === state.activeWorkerId ? " active" : "");
+    for (const w of openWorkers) {
+      const workerName = w.name || w.worker_id;
+      const tab = document.createElement("div");
+      tab.className = "pill" + (w.worker_id === state.activeWorkerId ? " active" : "");
+      tab.dataset.workerId = w.worker_id;
+
+      const selectBtn = document.createElement("button");
+      selectBtn.type = "button";
+      selectBtn.className = "pill-select";
+      if (w.worker_id === state.activeWorkerId) {
+        selectBtn.setAttribute("aria-current", "true");
+      }
       const badge = [w.model ? w.model.split("/").pop() : "", w.thought_level || ""].filter(Boolean).join("·");
-      btn.innerHTML = `
+      selectBtn.innerHTML = `
         <span class="dot ${escapeHtml(w.status)}"></span>
-        <span>${escapeHtml(w.name || w.worker_id)}</span>
+        <span>${escapeHtml(workerName)}</span>
         ${badge ? `<span class="pill-badge">${escapeHtml(badge)}</span>` : ""}
       `;
-      btn.onclick = () => {
+      selectBtn.onclick = () => {
         state.activeWorkerId = w.worker_id;
         state.lastConfigWorkerId = null;
         render();
         void pollOnce(true);
       };
-      els.switcher.appendChild(btn);
+
+      const closeBtn = document.createElement("button");
+      closeBtn.type = "button";
+      closeBtn.className = "pill-close";
+      closeBtn.title = `Close ${workerName}`;
+      closeBtn.setAttribute("aria-label", `Close ${workerName}`);
+      closeBtn.textContent = "×";
+      closeBtn.onclick = (e) => {
+        e.stopPropagation();
+        void closeWorkerById(w.worker_id);
+      };
+
+      tab.appendChild(selectBtn);
+      tab.appendChild(closeBtn);
+      els.switcher.appendChild(tab);
     }
   }
 
@@ -2840,14 +2925,12 @@
   function renderConfigBar(worker) {
     if (!worker) {
       els.configBar.style.display = "none";
-      els.closeWorkerBtn.style.display = "none";
       els.warningsBar.style.display = "none";
       closePicker();
       closePermPicker();
       return;
     }
     els.configBar.style.display = "flex";
-    els.closeWorkerBtn.style.display = "inline-flex";
     const meta = findModelMeta(worker.model);
     const effortLabel = formatEffort(worker.thought_level || meta.defaultEffort);
     els.modelPickerLabel.innerHTML = `${sparkleSvg("trigger")}<span class="model-name">${escapeHtml(meta.name)}</span> <span class="model-effort">${escapeHtml(effortLabel)}</span>`;
@@ -3496,14 +3579,25 @@
     }
   }
 
-  async function closeActiveWorker() {
-    const worker = getActiveWorker();
-    if (!worker) return;
+  async function closeWorkerById(workerId) {
+    const worker = state.workers.find((w) => w.worker_id === workerId);
+    if (!worker || worker.status === "closed") return;
     try {
-      const res = await callServerTool("close_worker", { worker_id: worker.worker_id });
+      const res = await callServerTool("close_worker", { worker_id: workerId });
       if (res && res.isError) {
         showToast(res.content?.[0]?.text || "Close failed");
       } else {
+        const current = state.workers.find((w) => w.worker_id === workerId);
+        if (current) current.status = "closed";
+        const openWorkers = getOpenWorkers();
+        if (state.activeWorkerId === workerId) {
+          state.activeWorkerId = openWorkers[0]?.worker_id || null;
+          state.lastConfigWorkerId = null;
+          state.pendingPermissions = [];
+          closePicker();
+          closePermPicker();
+        }
+        render();
         showToast("Worker closed");
       }
       void pollOnce(true);
@@ -3599,7 +3693,6 @@
     }
   });
   els.switchConvBtn.addEventListener("click", () => detachConversation());
-  els.closeWorkerBtn.addEventListener("click", () => void closeActiveWorker());
 
   els.promptInput.addEventListener("input", () => {
     updateMentionFromInput();

@@ -1660,8 +1660,13 @@ describe("sidebar @mention routing", () => {
     const permPopover = harness.getEl("permPopover") as {
       children: Array<{ onclick?: (ev: { stopPropagation: () => void }) => void }>;
     };
-    const closeWorkerBtn = harness.getEl("closeWorkerBtn") as {
-      dispatch: (type: string, ev?: Record<string, unknown>) => void;
+    const switcher = harness.getEl("switcher") as {
+      children: Array<{
+        children: Array<{
+          className: string;
+          onclick?: (ev: { stopPropagation: () => void }) => void;
+        }>;
+      }>;
     };
 
     const getToolCalls = (name: string) =>
@@ -1755,8 +1760,17 @@ describe("sidebar @mention routing", () => {
     await harness.flush();
     assert.equal(toast.textContent, "Config updated");
 
-    // 3) closeActiveWorker: error text, fallback, and success
-    closeWorkerBtn.dispatch("click");
+    // 3) closeWorkerById: error text, fallback, and success
+    const clickActiveClose = () => {
+      const tab = [...switcher.children]
+        .reverse()
+        .find((t) => t.children.some((c) => c.className === "pill-close"));
+      const closeBtn = tab?.children.find((c) => c.className === "pill-close");
+      assert.ok(closeBtn?.onclick, "expected per-tab .pill-close button onclick");
+      closeBtn.onclick({ stopPropagation: () => {} });
+    };
+
+    clickActiveClose();
     await harness.flush();
     let closeCalls = getToolCalls("close_worker");
     assert.equal(closeCalls.length, 1);
@@ -1769,7 +1783,7 @@ describe("sidebar @mention routing", () => {
     await harness.flush();
     assert.equal(toast.textContent, "WORKER_NOT_FOUND: missing worker");
 
-    closeWorkerBtn.dispatch("click");
+    clickActiveClose();
     await harness.flush();
     closeCalls = getToolCalls("close_worker");
     assert.equal(closeCalls.length, 2);
@@ -1779,7 +1793,7 @@ describe("sidebar @mention routing", () => {
     await harness.flush();
     assert.equal(toast.textContent, "Close failed");
 
-    closeWorkerBtn.dispatch("click");
+    clickActiveClose();
     await harness.flush();
     closeCalls = getToolCalls("close_worker");
     assert.equal(closeCalls.length, 3);

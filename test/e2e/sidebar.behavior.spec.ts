@@ -25,7 +25,7 @@ test.describe("Tether sidebar behavior", () => {
       "No workers in this conversation yet",
     );
     await expect(harness.frame.locator("#configBar")).toBeHidden();
-    await expect(harness.frame.locator("#closeWorkerBtn")).toBeHidden();
+    await expect(harness.frame.locator("#closeWorkerBtn")).toHaveCount(0);
     await expect(harness.frame.locator("#switchConvBtn")).toBeHidden();
     await expect(harness.frame.locator("#footerStatus")).toHaveText("Ready");
     await harness.assertNoHorizontalOverflow();
@@ -103,22 +103,35 @@ test.describe("Tether sidebar behavior", () => {
   test("switches workers, renders stream artifacts, warnings, and closes active worker", async ({
     page,
   }) => {
+    const closedIds = new Set<string>();
+    const currentWorkers = () =>
+      [WORKER_AUTH, WORKER_UI, WORKER_ERR].map((w) =>
+        closedIds.has(w.worker_id) ? { ...w, status: "closed" as const } : w,
+      );
     const harness = await mountSidebar(page, {
       initialPoll: (args) => {
-        if (args.worker_id === WORKER_ERR.worker_id) {
+        const workers = currentWorkers();
+        if (args.worker_id === WORKER_ERR.worker_id && !closedIds.has(WORKER_ERR.worker_id)) {
           return makePollPayload({
-            workers: [WORKER_AUTH, WORKER_UI, WORKER_ERR],
+            workers,
             active_worker_id: WORKER_ERR.worker_id,
             events: ERROR_EVENTS,
             next_seq: 4,
           });
         }
         return makePollPayload({
-          workers: [WORKER_AUTH, WORKER_UI, WORKER_ERR],
+          workers,
           active_worker_id: WORKER_AUTH.worker_id,
           events: AUTH_EVENTS,
           next_seq: 10,
         });
+      },
+      onToolCall: (name, args) => {
+        if (name === "close_worker" && typeof args.worker_id === "string") {
+          closedIds.add(args.worker_id);
+          return { structuredContent: { worker_id: args.worker_id, status: "closed" } };
+        }
+        return undefined;
       },
     });
 
@@ -140,17 +153,18 @@ test.describe("Tether sidebar behavior", () => {
     await expect(stream.locator(".diff-add")).toContainText("singleFlight");
 
     // Switch to error worker
-    await harness.frame.locator("#switcher .pill").nth(2).click();
+    await harness.frame.locator("#switcher .pill .pill-select").nth(2).click();
     await expect(harness.frame.locator("#warningsBar")).toBeVisible();
     await expect(harness.frame.locator("#warningsBar")).toContainText("downgraded to 'high'");
     await expect(stream.locator(".msg-card.error")).toContainText("biome lint reported 2 unused");
 
-    // Close active worker
-    await harness.frame.locator("#closeWorkerBtn").click();
+    // Close active worker via its tab close button
+    await harness.frame.locator("#switcher .pill .pill-close").nth(2).click();
     await expect(harness.frame.locator("#toast")).toContainText("Worker closed");
     const closeCalls = await harness.getToolCalls("close_worker");
     expect(closeCalls).toHaveLength(1);
     expect(closeCalls[0]?.args.worker_id).toBe(WORKER_ERR.worker_id);
+    await expect(harness.frame.locator("#switcher .pill")).toHaveCount(2);
     await harness.assertNoHorizontalOverflow();
     harness.assertHealthy();
   });

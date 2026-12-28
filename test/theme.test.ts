@@ -23,6 +23,7 @@ function createSidebarHarness() {
 
   const makeEl = (tag = "div") => {
     const classSet = new Set<string>();
+    const elAttrs = new Map<string, string>();
     const listeners = new Map<string, Array<(...args: unknown[]) => void>>();
     const children: Array<Record<string, unknown>> = [];
     let innerHtmlVal = "";
@@ -74,9 +75,13 @@ function createSidebarHarness() {
         list.push(fn);
         listeners.set(type, list);
       },
-      setAttribute: () => {},
-      removeAttribute: () => {},
-      getAttribute: () => null,
+      setAttribute: (k: string, v: string) => {
+        elAttrs.set(k, String(v));
+      },
+      removeAttribute: (k: string) => {
+        elAttrs.delete(k);
+      },
+      getAttribute: (k: string) => elAttrs.get(k) ?? null,
       appendChild: (child: Record<string, unknown>) => {
         children.push(child);
         return child;
@@ -1726,5 +1731,414 @@ describe("sidebar unscoped conversation discovery & host lock-in", () => {
       /<table><thead><tr><th>Suite<\/th><th>File<\/th><th>Tests<\/th><th>Duration<\/th><\/tr><\/thead><tbody><tr><td>Theme &amp; preset matching<\/td><td><a class="file-ref"[^>]*>.*?theme\.test\.ts.*?<\/a><\/td><td>7<\/td><td><code>12ms<\/code><\/td><\/tr><tr><td>State machine<\/td><td><a class="file-ref"[^>]*>.*?workers\.test\.ts.*?<\/a><\/td><td>5<\/td><td><code>480ms<\/code><\/td><\/tr><\/tbody><\/table>/,
     );
     assert.match(rendered, /<p>No test exceeds <code>600ms<\/code>\.<\/p>/);
+  });
+});
+
+describe("Sidebar tab close button", () => {
+  it("removes trailing #closeWorkerBtn from sidebar markup", () => {
+    const html = fs.readFileSync(SIDEBAR_HTML_PATH, "utf8");
+    assert.doesNotMatch(html, /id="closeWorkerBtn"/);
+    assert.doesNotMatch(html, /closeActiveWorker/);
+  });
+
+  it("renders per-tab sibling close buttons and excludes closed workers", async () => {
+    const harness = createSidebarHarness();
+    const initMsg = harness.postedMessages[0] as { id: number };
+    harness.sendFromHost({
+      jsonrpc: "2.0",
+      id: initMsg.id,
+      result: {
+        hostCapabilities: {},
+        hostContext: { theme: "dark" },
+      },
+    });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    harness.sendFromHost({
+      jsonrpc: "2.0",
+      method: "ui/notifications/tool-result",
+      params: {
+        structuredContent: {
+          conversation_id: "conv-tabs",
+          workers: [
+            {
+              worker_id: "w-1",
+              name: "alpha",
+              status: "idle",
+              model: "gemini-neon",
+              thought_level: "medium",
+              mode: "auto",
+              cwd: "/w",
+              last_seq: 1,
+            },
+            {
+              worker_id: "w-2",
+              name: "beta",
+              status: "closed",
+              model: "gemini-neon",
+              thought_level: "low",
+              mode: "auto",
+              cwd: "/w",
+              last_seq: 1,
+            },
+            {
+              worker_id: "w-3",
+              name: "gamma",
+              status: "running",
+              model: "gemini-neon",
+              thought_level: "high",
+              mode: "auto",
+              cwd: "/w",
+              last_seq: 1,
+            },
+          ],
+          active_worker_id: "w-2",
+          events: [],
+          pending_permissions: [],
+          next_seq: 1,
+        },
+      },
+    });
+
+    const switcher = harness.elementsById.get("switcher") as {
+      children: Array<{
+        tagName: string;
+        className: string;
+        dataset: Record<string, string>;
+        children: Array<{
+          tagName: string;
+          className: string;
+          textContent: string;
+          getAttribute: (k: string) => string | null;
+          onclick?: (e: { stopPropagation: () => void }) => void;
+        }>;
+      }>;
+    };
+
+    assert.equal(switcher.children.length, 2);
+    assert.deepEqual(
+      switcher.children.map((tab) => tab.dataset.workerId),
+      ["w-1", "w-3"],
+    );
+    const [firstTab, secondTab] = switcher.children;
+    assert.ok(firstTab && secondTab);
+    assert.equal(firstTab.tagName, "DIV");
+    assert.ok(firstTab.className.includes("active"));
+    assert.equal(firstTab.children[0]?.className, "pill-select");
+    assert.equal(firstTab.children[0]?.getAttribute("aria-current"), "true");
+    assert.equal(secondTab.children[0]?.getAttribute("aria-current"), null);
+    assert.equal(firstTab.children[1]?.className, "pill-close");
+    assert.equal(firstTab.children[1]?.getAttribute("aria-label"), "Close alpha");
+    assert.equal(secondTab.children[1]?.getAttribute("aria-label"), "Close gamma");
+  });
+
+  it("closes the clicked worker, stops propagation, and falls back when active is closed", async () => {
+    const harness = createSidebarHarness();
+    const initMsg = harness.postedMessages[0] as { id: number };
+    harness.sendFromHost({
+      jsonrpc: "2.0",
+      id: initMsg.id,
+      result: {
+        hostCapabilities: {},
+        hostContext: { theme: "dark" },
+      },
+    });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    harness.sendFromHost({
+      jsonrpc: "2.0",
+      method: "ui/notifications/tool-result",
+      params: {
+        structuredContent: {
+          conversation_id: "conv-close",
+          workers: [
+            {
+              worker_id: "w-1",
+              name: "alpha",
+              status: "idle",
+              model: "gemini-neon",
+              thought_level: "medium",
+              mode: "auto",
+              cwd: "/w",
+              last_seq: 1,
+            },
+            {
+              worker_id: "w-2",
+              name: "beta",
+              status: "idle",
+              model: "gemini-neon",
+              thought_level: "low",
+              mode: "auto",
+              cwd: "/w",
+              last_seq: 1,
+            },
+          ],
+          active_worker_id: "w-1",
+          events: [],
+          pending_permissions: [],
+          next_seq: 1,
+        },
+      },
+    });
+
+    const switcher = harness.elementsById.get("switcher") as {
+      children: Array<{
+        className: string;
+        dataset: Record<string, string>;
+        children: Array<{
+          className: string;
+          onclick?: (e: { stopPropagation: () => void }) => void;
+        }>;
+      }>;
+    };
+
+    let stopped = false;
+    const beforeLen = harness.postedMessages.length;
+    const firstCloseBtn = switcher.children[0]?.children[1];
+    assert.ok(firstCloseBtn?.onclick);
+    firstCloseBtn.onclick({
+      stopPropagation: () => {
+        stopped = true;
+      },
+    });
+    assert.equal(stopped, true);
+
+    const closeReq = harness.postedMessages
+      .slice(beforeLen)
+      .find(
+        (m) =>
+          typeof m === "object" &&
+          m !== null &&
+          (m as { method?: string; params?: { name?: string } }).method === "tools/call" &&
+          (m as { params?: { name?: string } }).params?.name === "close_worker",
+      ) as { id: number; params: { arguments: { worker_id: string } } } | undefined;
+    assert.ok(closeReq, "expected close_worker RPC call");
+    assert.equal(closeReq.params.arguments.worker_id, "w-1");
+
+    harness.sendFromHost({
+      jsonrpc: "2.0",
+      id: closeReq.id,
+      result: { structuredContent: { worker_id: "w-1", status: "closed" } },
+    });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    assert.equal(switcher.children.length, 1);
+    const remainingTab = switcher.children[0];
+    assert.ok(remainingTab);
+    assert.equal(remainingTab.dataset.workerId, "w-2");
+    assert.ok(remainingTab.className.includes("active"));
+
+    const beforeSecondLen = harness.postedMessages.length;
+    const secondCloseBtn = remainingTab.children[1];
+    assert.ok(secondCloseBtn?.onclick);
+    secondCloseBtn.onclick({ stopPropagation: () => {} });
+    const closeReq2 = harness.postedMessages
+      .slice(beforeSecondLen)
+      .find(
+        (m) =>
+          typeof m === "object" &&
+          m !== null &&
+          (m as { method?: string; params?: { name?: string } }).method === "tools/call" &&
+          (m as { params?: { name?: string } }).params?.name === "close_worker",
+      ) as { id: number; params: { arguments: { worker_id: string } } } | undefined;
+    assert.ok(closeReq2, "expected second close_worker RPC call");
+    harness.sendFromHost({
+      jsonrpc: "2.0",
+      id: closeReq2.id,
+      result: { structuredContent: { worker_id: "w-2", status: "closed" } },
+    });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    assert.equal(switcher.children.length, 1);
+    assert.equal(
+      (switcher.children[0] as unknown as { textContent: string }).textContent,
+      "Tether",
+    );
+  });
+
+  it("closes a non-active worker tab without switching active selection", async () => {
+    const harness = createSidebarHarness();
+    const initMsg = harness.postedMessages[0] as { id: number };
+    harness.sendFromHost({
+      jsonrpc: "2.0",
+      id: initMsg.id,
+      result: {
+        hostCapabilities: {},
+        hostContext: { theme: "dark" },
+      },
+    });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    harness.sendFromHost({
+      jsonrpc: "2.0",
+      method: "ui/notifications/tool-result",
+      params: {
+        structuredContent: {
+          conversation_id: "conv-inactive-close",
+          workers: [
+            {
+              worker_id: "w-1",
+              name: "alpha",
+              status: "idle",
+              model: "gemini-neon",
+              thought_level: "medium",
+              mode: "auto",
+              cwd: "/w",
+              last_seq: 1,
+            },
+            {
+              worker_id: "w-2",
+              name: "beta",
+              status: "idle",
+              model: "gemini-neon",
+              thought_level: "low",
+              mode: "auto",
+              cwd: "/w",
+              last_seq: 1,
+            },
+          ],
+          active_worker_id: "w-1",
+          events: [],
+          pending_permissions: [],
+          next_seq: 1,
+        },
+      },
+    });
+
+    const switcher = harness.elementsById.get("switcher") as {
+      children: Array<{
+        className: string;
+        dataset: Record<string, string>;
+        children: Array<{
+          className: string;
+          getAttribute: (k: string) => string | null;
+          onclick?: (e: { stopPropagation: () => void }) => void;
+        }>;
+      }>;
+    };
+
+    const beforeLen = harness.postedMessages.length;
+    const secondCloseBtn = switcher.children[1]?.children[1];
+    assert.ok(secondCloseBtn?.onclick);
+    let stopped = false;
+    secondCloseBtn.onclick({
+      stopPropagation: () => {
+        stopped = true;
+      },
+    });
+    assert.equal(stopped, true);
+
+    const closeReq = harness.postedMessages
+      .slice(beforeLen)
+      .find(
+        (m) =>
+          typeof m === "object" &&
+          m !== null &&
+          (m as { method?: string; params?: { name?: string } }).method === "tools/call" &&
+          (m as { params?: { name?: string } }).params?.name === "close_worker",
+      ) as { id: number; params: { arguments: { worker_id: string } } } | undefined;
+    assert.ok(closeReq, "expected close_worker RPC call");
+    assert.equal(closeReq.params.arguments.worker_id, "w-2");
+
+    harness.sendFromHost({
+      jsonrpc: "2.0",
+      id: closeReq.id,
+      result: { structuredContent: { worker_id: "w-2", status: "closed" } },
+    });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    assert.equal(switcher.children.length, 1);
+    assert.equal(switcher.children[0]?.dataset.workerId, "w-1");
+    assert.ok(switcher.children[0]?.className.includes("active"));
+    assert.equal(switcher.children[0]?.children[0]?.getAttribute("aria-current"), "true");
+  });
+
+  it("ignores events and next_seq when poll returns a closed active_worker_id", async () => {
+    const harness = createSidebarHarness();
+    const initMsg = harness.postedMessages[0] as { id: number };
+    harness.sendFromHost({
+      jsonrpc: "2.0",
+      id: initMsg.id,
+      result: {
+        hostCapabilities: {},
+        hostContext: { theme: "dark" },
+      },
+    });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    const initialPoll = harness.postedMessages.find(
+      (m) =>
+        typeof m === "object" &&
+        m !== null &&
+        (m as { method?: string; params?: { name?: string } }).method === "tools/call" &&
+        (m as { params?: { name?: string } }).params?.name === "poll_events",
+    ) as { id: number } | undefined;
+    if (initialPoll) {
+      harness.sendFromHost({
+        jsonrpc: "2.0",
+        id: initialPoll.id,
+        result: { structuredContent: { workers: [], events: [], pending_permissions: [] } },
+      });
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    }
+
+    const beforeLen = harness.postedMessages.length;
+    harness.sendFromHost({
+      jsonrpc: "2.0",
+      method: "ui/notifications/tool-result",
+      params: {
+        structuredContent: {
+          conversation_id: "conv-closed-poll",
+          workers: [
+            {
+              worker_id: "w-closed",
+              name: "old",
+              status: "closed",
+              model: "gemini-neon",
+              thought_level: "low",
+              mode: "auto",
+              cwd: "/w",
+              last_seq: 99,
+            },
+            {
+              worker_id: "w-open",
+              name: "live",
+              status: "idle",
+              model: "gemini-neon",
+              thought_level: "medium",
+              mode: "auto",
+              cwd: "/w",
+              last_seq: 1,
+            },
+          ],
+          active_worker_id: "w-closed",
+          events: [{ seq: 99, type: "assistant_chunk", text: "STALE_CLOSED_TEXT" }],
+          pending_permissions: [
+            { request_id: "p-1", tool_call_id: "t-1", title: "Stale perm", options: [], ts: "" },
+          ],
+          next_seq: 99,
+        },
+      },
+    });
+
+    const stream = harness.elementsById.get("stream") as {
+      children: Array<{ innerHTML?: string; textContent?: string }>;
+    };
+    const serialized = JSON.stringify(stream.children);
+    assert.ok(!serialized.includes("STALE_CLOSED_TEXT"));
+    assert.ok(!serialized.includes("Stale perm"));
+
+    const pollReq = harness.postedMessages
+      .slice(beforeLen)
+      .find(
+        (m) =>
+          typeof m === "object" &&
+          m !== null &&
+          (m as { method?: string; params?: { name?: string } }).method === "tools/call" &&
+          (m as { params?: { name?: string } }).params?.name === "poll_events",
+      ) as { params: { arguments: { worker_id?: string; since_seq?: number } } } | undefined;
+    assert.ok(pollReq, "expected immediate poll_events for fallback open worker");
+    assert.equal(pollReq.params.arguments.worker_id, "w-open");
+    assert.equal(pollReq.params.arguments.since_seq, 0);
   });
 });
