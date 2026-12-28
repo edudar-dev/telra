@@ -1,8 +1,6 @@
 function renderSwitcher() {
   els.switcher.innerHTML = "";
-  const showSwitch = Boolean(
-    state.conversationId && (state.scopeSource === "auto" || state.scopeSource === "manual"),
-  );
+  const showSwitch = Boolean(state.conversationId && state.scopeSource === "manual");
   els.switchConvBtn.style.display = showSwitch ? "inline-flex" : "none";
   const openWorkers = getOpenWorkers();
   if (openWorkers.length === 0) {

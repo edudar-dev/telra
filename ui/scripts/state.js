@@ -2,7 +2,7 @@ export const state = {
   conversationId: null,
   scopeSource: null,
   availableConversations: [],
-  userDetached: false,
+  showConversationPicker: false,
   workers: [],
   activeWorkerId: null,
   eventsByWorker: new Map(),
@@ -42,7 +42,12 @@ export function getActiveEvents() {
 }
 
 export function isConversationPickerVisible(worker = getActiveWorker()) {
-  return !worker && !state.conversationId && state.availableConversations.length > 0;
+  return (
+    !worker &&
+    !state.conversationId &&
+    state.showConversationPicker &&
+    state.availableConversations.length > 0
+  );
 }
 
 export function applyWorkerEvents(eventsByWorker, cursorByWorker, targetId, events, nextSeq) {
@@ -91,15 +96,13 @@ export function setConversationScope(nextConvId, source = "host") {
   if (normalized === state.conversationId) {
     if (source === "host") {
       state.scopeSource = "host";
-      state.userDetached = false;
+      state.showConversationPicker = false;
     }
     return false;
   }
   state.conversationId = normalized;
   state.scopeSource = source;
-  if (source === "host") {
-    state.userDetached = false;
-  }
+  state.showConversationPicker = false;
   state.availableConversations = [];
   clearConversationCache();
   return true;
