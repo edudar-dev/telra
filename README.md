@@ -125,7 +125,8 @@ To reload after edits:
 - For UI-only edits under `ui/`, reopening the Telra pane picks up changes immediately
   without rebuilding (read via `TELRA_SIDEBAR_HTML`).
 
-Releases are described in [docs/releasing.md](docs/releasing.md).
+Releases are described in [docs/releasing.md](docs/releasing.md), and the
+<https://telra.edudar.dev> website in [docs/website.md](docs/website.md).
 
 ## Development & Verification
 
