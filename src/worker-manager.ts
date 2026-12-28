@@ -732,15 +732,19 @@ export class WorkerManager extends EventEmitter {
     };
   }
 
+  private assertWorkerOpen(worker: WorkerRecord): void {
+    if (worker.status === "closed") {
+      throw new WorkerError("WORKER_CLOSED", `Worker is closed: ${worker.workerId}`, undefined, 409);
+    }
+  }
+
   async setWorkerConfig(
     workerId: string,
     config: WorkerConfigInput,
     conversationId?: string,
   ): Promise<{ worker: WorkerSummary; warnings: string[] }> {
     const worker = this.getWorkerOrThrow(workerId, conversationId);
-    if (worker.status === "closed") {
-      throw new WorkerError("WORKER_CLOSED", `Worker is closed: ${workerId}`, undefined, 409);
-    }
+    this.assertWorkerOpen(worker);
     const warnings = await this.applyOrderedConfig(worker, config);
     return {
       worker: this.toSummary(worker),
@@ -760,9 +764,7 @@ export class WorkerManager extends EventEmitter {
     denied_permission_ids: string[];
   }> {
     const worker = this.getWorkerOrThrow(workerId, options?.conversationId);
-    if (worker.status === "closed") {
-      throw new WorkerError("WORKER_CLOSED", `Worker is closed: ${workerId}`, undefined, 409);
-    }
+    this.assertWorkerOpen(worker);
 
     const deniedIds: string[] = [];
     if (worker.pendingPermissions.size > 0) {
@@ -792,9 +794,7 @@ export class WorkerManager extends EventEmitter {
       // Flush the microtask queue so permission JSON-RPC responses are written
       // to acp.stdin strictly before the subsequent session/prompt (P2).
       await new Promise<void>((resolve) => setImmediate(resolve));
-      if (worker.status === "closed") {
-        throw new WorkerError("WORKER_CLOSED", `Worker is closed: ${workerId}`, undefined, 409);
-      }
+      this.assertWorkerOpen(worker);
       this.recomputeStatus(worker);
     }
 
@@ -824,9 +824,7 @@ export class WorkerManager extends EventEmitter {
     conversationId?: string,
   ): Promise<{ worker_id: string; status: WorkerStatus; cancelled: boolean; seq: number }> {
     const worker = this.getWorkerOrThrow(workerId, conversationId);
-    if (worker.status === "closed") {
-      throw new WorkerError("WORKER_CLOSED", `Worker is closed: ${workerId}`, undefined, 409);
-    }
+    this.assertWorkerOpen(worker);
 
     // Cancel open permissions as well so cancellation settles cleanly.
     for (const [key, perm] of Array.from(worker.pendingPermissions.entries())) {
@@ -855,9 +853,7 @@ export class WorkerManager extends EventEmitter {
       await settled;
     }
 
-    if (worker.status === "closed") {
-      throw new WorkerError("WORKER_CLOSED", `Worker is closed: ${workerId}`, undefined, 409);
-    }
+    this.assertWorkerOpen(worker);
 
     let seq = worker.nextSeq - 1;
     if (typeof prompt === "string" && prompt.trim().length > 0) {
