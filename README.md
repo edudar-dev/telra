@@ -159,6 +159,10 @@ npm run check:version
 npm run build:release
 ```
 
+CodeQL (`.github/workflows/codeql.yml`) scans the `actions` and `javascript-typescript`
+code on `main` daily when it has moved, and on manual dispatch
+(`gh workflow run codeql.yml --ref main`). Pull requests are not scanned.
+
 ## Protocol Invariants
 
 - **Strict config ordering:** `session/set_config_option` is always applied
