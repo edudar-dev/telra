@@ -139,6 +139,8 @@ npm run validate
 - `TETHER_DATA_DIR`: Override the runtime/state directory (defaults to
   `/tmp/tether-<uid>`).
 - `TETHER_SIDEBAR_HTML`: Override the path to `ui/sidebar.html`.
+- `TETHER_AGENTS_DIR`: Override the directory containing `<agent>.md` role files
+  for `spawn_worker({ agent })` (defaults to `~/.gemini/config/agents`).
 - `TETHER_MAX_SPAWN_DEPTH`: Maximum nested child-worker spawn depth allowed via
   `tether_bus` (defaults to `2`).
 - `AGY_ACP_BIN`: Override the `agy` binary path.

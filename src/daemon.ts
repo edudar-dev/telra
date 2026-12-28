@@ -89,6 +89,7 @@ export async function startDaemon(options: DaemonServerOptions = {}): Promise<Ru
     enableAutoMentionHandoff: options.enableAutoMentionHandoff,
     maxAutoMentionHops: options.maxAutoMentionHops,
     maxSpawnDepth,
+    agentsDir: options.agentsDir,
     cancelSettleTimeoutMs: options.cancelSettleTimeoutMs,
   });
   await manager.start();

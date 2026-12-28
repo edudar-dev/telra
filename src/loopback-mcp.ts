@@ -66,11 +66,20 @@ export const TETHER_BUS_TOOLS = [
   {
     name: "spawn_worker",
     description:
-      "Spawn a child agy acp worker session in the same conversation with exact model, thought_level (effort), and mode settings. Non-blocking; returns { worker_id, conversation_id, parent_worker_id, depth, status, warnings }.",
+      "Spawn a child agy acp worker session in the same conversation with optional agent role loading and exact model, thought_level (effort), and mode settings. Non-blocking; returns { worker_id, name, conversation_id, parent_worker_id, depth, status, warnings }.",
     inputSchema: {
       type: "object",
       properties: {
-        name: { type: "string", description: "Short human-readable worker name." },
+        agent: {
+          type: "string",
+          description:
+            "Optional agent role name resolved from <TETHER_AGENTS_DIR|~/.gemini/config/agents>/<agent>.md (frontmatter stripped and prepended to the initial prompt).",
+        },
+        name: {
+          type: "string",
+          description:
+            "Short human-readable worker name (auto-disambiguated with -2, -3, ... if an active worker in the same conversation already uses it; defaults to agent when omitted).",
+        },
         prompt: { type: "string", description: "Initial task prompt for the worker." },
         cwd: {
           type: "string",
@@ -234,6 +243,7 @@ export class LoopbackMcpServer {
           }
           const input: BusSpawnWorkerInput = {
             prompt,
+            ...(typeof args.agent === "string" ? { agent: args.agent } : {}),
             ...(typeof args.name === "string" ? { name: args.name } : {}),
             ...(typeof args.cwd === "string" ? { cwd: args.cwd } : {}),
             ...(typeof args.model === "string" ? { model: args.model } : {}),

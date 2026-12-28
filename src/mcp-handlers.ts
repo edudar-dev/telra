@@ -2,6 +2,7 @@ import { daemonHttpRequest, ensureDaemonRunning } from "./runtime.ts";
 import {
   normalizeConversationId,
   type PollEventsResult,
+  type SpawnWorkerResult,
   type WorkerResultPayload,
   type WorkerSummary,
 } from "./types.ts";
@@ -110,12 +111,12 @@ export async function handleToolCall(
       }
       const externalSpawnArgs: Record<string, unknown> = { ...scopedArgs };
       delete externalSpawnArgs.parent_worker_id;
-      const res = await daemonHttpRequest<{
-        worker_id: string;
-        conversation_id: string;
-        status: string;
-        warnings: string[];
-      }>(info, "POST", "/workers/spawn", externalSpawnArgs);
+      const res = await daemonHttpRequest<SpawnWorkerResult>(
+        info,
+        "POST",
+        "/workers/spawn",
+        externalSpawnArgs,
+      );
       if (res.status >= 400) {
         return toolError(res.data);
       }

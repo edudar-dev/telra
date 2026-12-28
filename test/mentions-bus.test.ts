@@ -3,6 +3,8 @@ import fs from "node:fs";
 import { describe, it } from "node:test";
 import { startDaemon } from "../src/daemon.ts";
 import { extractMentionTokens } from "../src/worker-manager.ts";
+import { resolvePeerRecipient } from "../src/worker-mentions.ts";
+import type { WorkerRecord } from "../src/worker-record.ts";
 import { createManager, delay, MOCK_ACP, waitForStatus } from "./helpers/worker-test-utils.ts";
 
 describe("tether_bus name resolution and @mention auto-handoff", () => {
@@ -82,15 +84,41 @@ describe("tether_bus name resolution and @mention auto-handoff", () => {
       assert.equal(queued.delivered, "queued");
       assert.equal(queued.resolved_worker_id, rev.worker_id);
 
-      // Ambiguous duplicate names
-      const ambig = await manager.handlePostMessage(impl.worker_id, "helper", "which-one");
-      assert.equal(ambig.ok, false);
-      assert.equal(ambig.delivered, "ambiguous_recipient");
-      assert.equal(ambig.candidates?.length, 2);
-      assert.deepEqual(
-        ambig.candidates?.map((c) => c.worker_id).sort(),
-        [helperA.worker_id, helperB.worker_id].sort(),
-      );
+      // Duplicate spawn names are auto-disambiguated so @helper and @helper-2 stay unambiguous
+      assert.equal(helperA.name, "helper");
+      assert.equal(helperB.name, "helper-2");
+      const toHelper2 = await manager.handlePostMessage(impl.worker_id, "@helper-2", "hi-2");
+      assert.equal(toHelper2.ok, true);
+      assert.equal(toHelper2.resolved_worker_id, helperB.worker_id);
+      await waitForStatus(manager, helperB.worker_id, "idle");
+
+      // resolvePeerRecipient still guards against duplicate active names directly
+      const fakeWorkers = new Map<string, WorkerRecord>([
+        [
+          "w-a",
+          {
+            workerId: "w-a",
+            conversationId: "conv-bus",
+            name: "dup",
+            status: "idle",
+          } as WorkerRecord,
+        ],
+        [
+          "w-b",
+          {
+            workerId: "w-b",
+            conversationId: "conv-bus",
+            name: "dup",
+            status: "idle",
+          } as WorkerRecord,
+        ],
+      ]);
+      const ambig = resolvePeerRecipient(fakeWorkers, "dup", "conv-bus");
+      assert.equal(ambig.kind, "error");
+      if (ambig.kind === "error") {
+        assert.equal(ambig.code, "ambiguous_recipient");
+        assert.deepEqual(ambig.candidates?.map((c) => c.worker_id).sort(), ["w-a", "w-b"]);
+      }
 
       // Closed target by name and by id
       const closedByName = await manager.handlePostMessage(impl.worker_id, "archived", "hi");

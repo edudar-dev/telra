@@ -122,6 +122,7 @@ export interface WorkerConfigInput {
 export interface SpawnWorkerInput extends WorkerConfigInput {
   conversation_id?: string;
   parent_worker_id?: string;
+  agent?: string;
   name?: string;
   prompt: string;
   cwd?: string;
@@ -129,6 +130,7 @@ export interface SpawnWorkerInput extends WorkerConfigInput {
 
 export interface SpawnWorkerResult {
   worker_id: string;
+  name: string;
   conversation_id: string;
   parent_worker_id?: string;
   depth: number;

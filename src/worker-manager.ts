@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import { EventEmitter } from "node:events";
 import { AcpClient, pickPermissionOption, type AcpMcpServerHttp } from "./acp-client.ts";
+import { loadAgentRole } from "./agent-roles.ts";
 import { LoopbackMcpServer } from "./loopback-mcp.ts";
 import { applySessionUpdate } from "./session-updates.ts";
 import {
@@ -51,6 +52,7 @@ export interface WorkerManagerOptions {
   enableAutoMentionHandoff?: boolean;
   maxAutoMentionHops?: number;
   maxSpawnDepth?: number;
+  agentsDir?: string;
   cancelSettleTimeoutMs?: number;
 }
 
@@ -493,12 +495,32 @@ export class WorkerManager extends EventEmitter {
     });
   }
 
+  private resolveUniqueWorkerName(conversationId: string, baseName: string): string {
+    const activeNames = new Set<string>();
+    for (const worker of this.workers.values()) {
+      if (worker.conversationId === conversationId && worker.status !== "closed") {
+        activeNames.add(worker.name.toLowerCase());
+      }
+    }
+    if (!activeNames.has(baseName.toLowerCase())) {
+      return baseName;
+    }
+    let suffix = 2;
+    while (activeNames.has(`${baseName}-${suffix}`.toLowerCase())) {
+      suffix += 1;
+    }
+    return `${baseName}-${suffix}`;
+  }
+
   async spawnWorker(input: SpawnWorkerInput): Promise<SpawnWorkerResult> {
     let parentWorkerId: string | undefined;
     let depth = 0;
     let conversationId = normalizeConversationId(input.conversation_id);
     let cwd = input.cwd?.trim() || process.cwd();
     let effectiveMode = input.mode?.trim() || "auto";
+
+    const rawAgent = typeof input.agent === "string" ? input.agent.trim() : "";
+    const loadedRole = rawAgent ? loadAgentRole(rawAgent, this.options.agentsDir) : null;
 
     const rawParentId =
       typeof input.parent_worker_id === "string" ? input.parent_worker_id.trim() : "";
@@ -573,13 +595,19 @@ export class WorkerManager extends EventEmitter {
       throw new Error("ACP session/new did not return sessionId");
     }
 
+    const requestedBaseName = input.name?.trim() || loadedRole?.agent || workerId;
+    const resolvedName = this.resolveUniqueWorkerName(conversationId, requestedBaseName);
+    const effectivePrompt = loadedRole?.body
+      ? `${loadedRole.body}\n\n${input.prompt}`
+      : input.prompt;
+
     const now = new Date().toISOString();
     const worker: WorkerRecord = {
       workerId,
       conversationId,
       ...(parentWorkerId ? { parentWorkerId } : {}),
       depth,
-      name: input.name?.trim() || workerId,
+      name: resolvedName,
       cwd,
       sessionId,
       model: "",
@@ -621,10 +649,11 @@ export class WorkerManager extends EventEmitter {
       prompt_id: promptId,
       text: input.prompt,
     });
-    this.dispatchPrompt(worker, input.prompt, promptId);
+    this.dispatchPrompt(worker, effectivePrompt, promptId);
 
     return {
       worker_id: workerId,
+      name: resolvedName,
       conversation_id: conversationId,
       ...(parentWorkerId ? { parent_worker_id: parentWorkerId } : {}),
       depth,
