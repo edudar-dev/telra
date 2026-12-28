@@ -161,7 +161,8 @@ npm run build:release
 
 CodeQL (`.github/workflows/codeql.yml`) scans the `actions` and `javascript-typescript`
 code on `main` daily when it has moved, and on manual dispatch
-(`gh workflow run codeql.yml --ref main`). Pull requests are not scanned.
+(`gh workflow run codeql.yml --ref main`), with the `security-extended` queries. Pull
+requests are not scanned. Dependabot proposes Actions and npm updates weekly.
 
 ## Protocol Invariants
 
