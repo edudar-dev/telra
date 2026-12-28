@@ -46,7 +46,7 @@ const TOOLS = [
     name: "spawn_worker",
     title: "Spawn Worker",
     description:
-      "Spawn an isolated agy acp worker session tied to the current conversation with exact model, thought_level (effort), and mode settings. Non-blocking; returns { worker_id, conversation_id, status, warnings } and opens/refreshes the Workers aux_pane sidebar.",
+      "Spawn an isolated agy acp worker session tied to the current conversation with exact model, thought_level (effort), and mode settings. Non-blocking; returns { worker_id, conversation_id, status, warnings } and opens/refreshes the Tether aux_pane sidebar.",
     inputSchema: {
       type: "object",
       properties: {
@@ -116,9 +116,9 @@ const TOOLS = [
   },
   {
     name: "open_workers_pane",
-    title: "Workers",
+    title: "Tether",
     description:
-      "Open or focus the persistent Workers aux_pane sidebar for the current conversation without spawning a worker.",
+      "Open or focus the persistent Tether aux_pane sidebar for the current conversation without spawning a worker.",
     inputSchema: {
       type: "object",
       properties: {
@@ -549,7 +549,7 @@ async function handleRequest(msg: {
         resources: [
           {
             uri: UI_RESOURCE_URI,
-            name: "Workers Sidebar",
+            name: "Tether",
             description:
               "Single persistent aux_pane view for monitoring and steering agy acp workers.",
             mimeType: UI_MIME_TYPE,
