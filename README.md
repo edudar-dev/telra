@@ -29,8 +29,14 @@ To reload the MCP server after edits:
 # Install devDependencies (TypeScript, @types/node, Biome; runtime stays zero-dependency)
 npm ci
 
-# Run unit & integration tests against the mock ACP stdio server
+# Run unit & integration tests against the mock ACP stdio server (zero-dependency runtime)
 npm test
+
+# Install Chromium once and run Playwright E2E + visual regression tests
+npx playwright install chromium
+npm run test:e2e
+# Update visual regression baselines intentionally
+npm run test:e2e:update
 
 # Type-check, lint, and check formatting
 npm run typecheck

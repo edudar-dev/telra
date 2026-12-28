@@ -11,6 +11,8 @@
   },
   "scripts": {
     "test": "node --test test/workers.test.ts test/theme.test.ts",
+    "test:e2e": "playwright test",
+    "test:e2e:update": "playwright test --update-snapshots",
     "typecheck": "tsc --noEmit",
     "lint": "biome lint --error-on-warnings",
     "format": "biome format --write",
@@ -25,6 +27,7 @@
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.12",
+    "@playwright/test": "^1.66.1",
     "@types/node": "^26.6.12",
     "typescript": "^7.1.2"
   }
