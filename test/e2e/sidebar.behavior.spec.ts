@@ -136,7 +136,20 @@ test.describe("Tether sidebar behavior", () => {
     });
 
     const stream = harness.frame.locator("#stream");
-    await expect(stream.locator(".msg-card.user")).toContainText("session refresh middleware");
+    const userCard = stream.locator(".msg-card.user");
+    await expect(userCard).toContainText("session refresh middleware");
+    await expect(userCard).toHaveCSS("border-radius", "18px");
+    await expect
+      .poll(async () => {
+        const cardBox = await userCard.boundingBox();
+        const streamBox = await stream.boundingBox();
+        if (!cardBox || !streamBox) return null;
+        return {
+          rightAligned: Math.abs(cardBox.x + cardBox.width - (streamBox.x + streamBox.width)) <= 24,
+          narrowerThanStream: cardBox.width <= streamBox.width * 0.86,
+        };
+      })
+      .toEqual({ rightAligned: true, narrowerThanStream: true });
     await expect(stream.locator(".msg-assistant h3")).toHaveText("Findings");
     await expect(stream.locator(".msg-assistant pre code")).toContainText("singleFlight");
     await expect(stream.locator(".steer-divider.applied .steer-tag")).toHaveText("applied");
@@ -387,6 +400,7 @@ test.describe("Tether sidebar behavior", () => {
     await expect(docEl).toHaveAttribute("data-theme", "dark");
     await expect(docEl).toHaveCSS("--color-background-primary", "#16161e");
     await expect(harness.frame.locator("#host-fonts")).toHaveCount(1);
+    await expect(harness.frame.locator("#tether-web-fonts")).toHaveCount(0);
 
     await harness.sendNotification("ui/notifications/host-context-changed", {
       ...THEME_PRESETS.solarizedLight,
@@ -399,6 +413,11 @@ test.describe("Tether sidebar behavior", () => {
       styles: null,
     });
     await expect(harness.frame.locator("#host-fonts")).toHaveCount(0);
+    await expect(harness.frame.locator("#tether-web-fonts")).toHaveCount(1);
+    await expect(harness.frame.locator("#tether-web-fonts")).toHaveAttribute(
+      "href",
+      /Google\+Sans.*Google\+Sans\+Code/,
+    );
 
     await harness.sendNotification("ui/notifications/host-context-changed", {
       ...THEME_PRESETS.strongDark,
@@ -426,14 +445,21 @@ test.describe("Tether sidebar behavior", () => {
     };
     const workerNone = { ...WORKER_DB };
 
+    const workers = [workerNormal, workerWarn, workerHigh, workerNone];
     const harness = await mountSidebar(page, {
       hostContext: THEME_PRESETS.defaultDark,
-      initialPoll: makePollPayload({
-        workers: [workerNormal, workerWarn, workerHigh, workerNone],
-        active_worker_id: workerNormal.worker_id,
-        events: AUTH_EVENTS,
-        next_seq: 10,
-      }),
+      initialPoll: (args) => {
+        const selected =
+          typeof args.worker_id === "string" && workers.some((w) => w.worker_id === args.worker_id)
+            ? args.worker_id
+            : workerNormal.worker_id;
+        return makePollPayload({
+          workers,
+          active_worker_id: selected,
+          events: AUTH_EVENTS,
+          next_seq: 10,
+        });
+      },
     });
 
     const indicator = harness.frame.locator("#contextUsage");

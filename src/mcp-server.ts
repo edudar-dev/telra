@@ -559,6 +559,9 @@ async function handleRequest(msg: {
             _meta: {
               ui: {
                 prefersBorder: false,
+                csp: {
+                  resourceDomains: ["https://fonts.googleapis.com", "https://fonts.gstatic.com"],
+                },
               },
             },
           },
@@ -592,6 +595,9 @@ async function handleRequest(msg: {
               _meta: {
                 ui: {
                   prefersBorder: false,
+                  csp: {
+                    resourceDomains: ["https://fonts.googleapis.com", "https://fonts.gstatic.com"],
+                  },
                 },
               },
             },

@@ -211,6 +211,19 @@ export async function mountSidebar(
       });
       return;
     }
+    try {
+      const parsed = new URL(url);
+      if (parsed.origin === "https://fonts.googleapis.com" && parsed.pathname === "/css2") {
+        await route.fulfill({
+          status: 200,
+          contentType: "text/css; charset=utf-8",
+          body: "",
+        });
+        return;
+      }
+    } catch {
+      // Fall through to abort invalid URLs.
+    }
     externalRequests.push(url);
     await route.abort();
   });
