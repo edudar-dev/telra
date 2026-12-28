@@ -1347,6 +1347,117 @@ describe("sidebar @mention routing", () => {
       false,
     );
   });
+
+  it("restores prompt and toasts error when active-worker interrupt_worker returns isError", async () => {
+    const harness = createSidebarHarness({ canMessage: true });
+    await harness.flush();
+
+    const pollMsg = harness.postedMessages.find(
+      (m) => m.method === "tools/call" && (m.params as { name?: string })?.name === "poll_events",
+    );
+    assert.ok(pollMsg?.id, "expected initial poll_events");
+    harness.respond(pollMsg.id, {
+      structuredContent: {
+        conversation_id: "conv-ui",
+        workers: [
+          {
+            worker_id: "w-1",
+            conversation_id: "conv-ui",
+            name: "implementer",
+            status: "running",
+            last_seq: 2,
+          },
+        ],
+        active_worker_id: "w-1",
+        events: [],
+        pending_permissions: [],
+        next_seq: 2,
+      },
+    });
+    await harness.flush();
+
+    const promptInput = harness.getEl("promptInput") as {
+      value: string;
+      dispatch: (type: string, ev?: Record<string, unknown>) => void;
+    };
+    const steerBtn = harness.getEl("steerBtn") as { textContent: string; disabled: boolean };
+    const interruptBtn = harness.getEl("interruptBtn") as { disabled: boolean };
+    const toast = harness.getEl("toast") as { textContent: string };
+
+    // 1) isError with message restores prompt, re-renders composer, and toasts error text
+    promptInput.value = "urgent follow-up";
+    promptInput.dispatch("keydown", {
+      key: "Enter",
+      metaKey: true,
+      shiftKey: true,
+      preventDefault: () => {},
+    });
+    await harness.flush();
+    assert.equal(promptInput.value, "");
+    const firstInterrupt = harness.postedMessages.find(
+      (m) =>
+        m.method === "tools/call" && (m.params as { name?: string })?.name === "interrupt_worker",
+    );
+    assert.ok(firstInterrupt?.id, "expected interrupt_worker RPC");
+    assert.deepEqual(
+      { ...((firstInterrupt.params as { arguments?: Record<string, unknown> })?.arguments ?? {}) },
+      {
+        worker_id: "w-1",
+        prompt: "urgent follow-up",
+        conversation_id: "conv-ui",
+      },
+    );
+    harness.respond(firstInterrupt.id, {
+      isError: true,
+      content: [{ type: "text", text: "WORKER_CLOSED: already stopped" }],
+    });
+    await harness.flush();
+    assert.equal(promptInput.value, "urgent follow-up");
+    assert.equal(toast.textContent, "WORKER_CLOSED: already stopped");
+    assert.equal(steerBtn.textContent, "Steer");
+    assert.equal(steerBtn.disabled, false);
+    assert.equal(interruptBtn.disabled, false);
+
+    // 2) isError without text falls back to "Interrupt failed"
+    promptInput.dispatch("keydown", {
+      key: "Enter",
+      metaKey: true,
+      shiftKey: true,
+      preventDefault: () => {},
+    });
+    await harness.flush();
+    const interruptCalls = harness.postedMessages.filter(
+      (m) =>
+        m.method === "tools/call" && (m.params as { name?: string })?.name === "interrupt_worker",
+    );
+    assert.equal(interruptCalls.length, 2, "expected second interrupt_worker RPC");
+    const secondInterrupt = interruptCalls[1];
+    assert.ok(secondInterrupt?.id);
+    harness.respond(secondInterrupt.id, { isError: true, content: [] });
+    await harness.flush();
+    assert.equal(promptInput.value, "urgent follow-up");
+    assert.equal(toast.textContent, "Interrupt failed");
+
+    // 3) Success clears prompt and toasts "Interrupted & sent"
+    promptInput.dispatch("keydown", {
+      key: "Enter",
+      metaKey: true,
+      shiftKey: true,
+      preventDefault: () => {},
+    });
+    await harness.flush();
+    const afterSuccessCalls = harness.postedMessages.filter(
+      (m) =>
+        m.method === "tools/call" && (m.params as { name?: string })?.name === "interrupt_worker",
+    );
+    assert.equal(afterSuccessCalls.length, 3, "expected third interrupt_worker RPC");
+    const thirdInterrupt = afterSuccessCalls[2];
+    assert.ok(thirdInterrupt?.id);
+    harness.respond(thirdInterrupt.id, { content: [{ type: "text", text: "ok" }] });
+    await harness.flush();
+    assert.equal(promptInput.value, "");
+    assert.equal(toast.textContent, "Interrupted & sent");
+  });
 });
 
 function runCtl(
