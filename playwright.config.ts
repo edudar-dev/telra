@@ -14,7 +14,7 @@ export default defineConfig({
     toHaveScreenshot: {
       animations: "disabled",
       threshold: 0.05,
-      maxDiffPixelRatio: 0.005,
+      maxDiffPixels: 0,
     },
   },
   use: {
