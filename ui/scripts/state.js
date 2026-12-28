@@ -2,7 +2,7 @@ export const state = {
   conversationId: null,
   scopeSource: null,
   availableConversations: [],
-  userDetached: false,
+  showConversationPicker: false,
   workers: [],
   activeWorkerId: null,
   eventsByWorker: new Map(),
@@ -14,9 +14,11 @@ export const state = {
   lastConfigWorkerId: null,
   lastStreamKey: "",
   lastModelPopoverKey: "",
+  lastContextPopoverKey: "",
   pickerOpen: false,
   pickerModelId: null,
   permOpen: false,
+  contextPopoverOpen: false,
   openGroups: new Set(),
   openTools: new Set(),
   mentionOpen: false,
@@ -43,6 +45,15 @@ export function getActiveWorker() {
 export function getActiveEvents() {
   if (!state.activeWorkerId) return [];
   return state.eventsByWorker.get(state.activeWorkerId) || [];
+}
+
+export function isConversationPickerVisible(worker = getActiveWorker()) {
+  return (
+    !worker &&
+    !state.conversationId &&
+    state.showConversationPicker &&
+    state.availableConversations.length > 0
+  );
 }
 
 export function applyWorkerEvents(eventsByWorker, cursorByWorker, targetId, events, nextSeq) {
@@ -82,6 +93,7 @@ export function clearConversationCache() {
   }
   if (typeof closePicker === "function") closePicker();
   if (typeof closePermPicker === "function") closePermPicker();
+  if (typeof closeContextPopover === "function") closeContextPopover();
   if (typeof closeMention === "function") closeMention();
 }
 
@@ -91,15 +103,13 @@ export function setConversationScope(nextConvId, source = "host") {
   if (normalized === state.conversationId) {
     if (source === "host") {
       state.scopeSource = "host";
-      state.userDetached = false;
+      state.showConversationPicker = false;
     }
     return false;
   }
   state.conversationId = normalized;
   state.scopeSource = source;
-  if (source === "host") {
-    state.userDetached = false;
-  }
+  state.showConversationPicker = false;
   state.availableConversations = [];
   clearConversationCache();
   return true;

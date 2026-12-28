@@ -14,8 +14,8 @@ token burn.
 - **Interactive Tether sidebar (`ui/sidebar.html`):** Matches Antigravity's theme and
   active preset accent, displays live streaming output (thoughts, chunks, tool calls,
   diffs), context-usage indicators, inline permission cards, mid-turn steering and
-  interruption, per-tab close buttons (hiding closed workers), and automatic conversation
-  attachment or picking when opened unscoped.
+  interruption, per-tab close buttons (hiding closed workers), and a quiet waiting state
+  with an explicit fallback conversation picker when opened unscoped.
 - **Conversation-scoped isolation:** Workers and `main` inbox messages are strictly
   scoped to the spawning `conversation_id`, automatically injected by the `PreToolUse`
   hook (`hooks.json` -> `bin/tether-hook`) and documented in `rules/AGENTS.md`.
@@ -149,5 +149,8 @@ npm run validate
   `tether_bus` (defaults to `2`).
 - `TETHER_MAX_AUTO_MENTION_HOPS`: Maximum `@name` auto-handoff hops before stopping
   (defaults to `10`).
+- `TETHER_ARCHIVE_POLL_MS`: Interval in milliseconds for polling Antigravity
+  `ConversationService/GetConversation` to automatically close and remove sub-agents
+  when their conversation is archived (defaults to `5000`; set `0` to disable).
 - `AGY_ACP_BIN`: Override the `agy` binary path.
 - `TETHER_DEBUG=1`: Forward `agy acp` stderr lines to daemon stderr.

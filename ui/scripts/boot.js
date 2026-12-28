@@ -15,6 +15,7 @@ els.interruptBtn.addEventListener("click", () => void doInterrupt());
 els.modelPickerBtn.addEventListener("click", (e) => {
   e.stopPropagation();
   closePermPicker();
+  closeContextPopover();
   closeMention();
   state.pickerOpen = !state.pickerOpen;
   state.pickerModelId = null;
@@ -23,14 +24,30 @@ els.modelPickerBtn.addEventListener("click", (e) => {
 els.permPickerBtn.addEventListener("click", (e) => {
   e.stopPropagation();
   closePicker();
+  closeContextPopover();
   closeMention();
   state.permOpen = !state.permOpen;
   renderPermPopover(getActiveWorker());
+});
+els.contextUsage.addEventListener("click", (e) => {
+  e.stopPropagation();
+  closePicker();
+  closePermPicker();
+  closeMention();
+  state.contextPopoverOpen = !state.contextPopoverOpen;
+  renderContextPopover(getActiveWorker());
 });
 document.addEventListener("click", (e) => {
   if ((state.pickerOpen || state.permOpen) && !els.configBar.contains(e.target)) {
     closePicker();
     closePermPicker();
+  }
+  if (
+    state.contextPopoverOpen &&
+    !els.contextPopover.contains(e.target) &&
+    !els.contextUsage.contains(e.target)
+  ) {
+    closeContextPopover();
   }
   if (state.mentionOpen && !els.mentionPopover.contains(e.target) && e.target !== els.promptInput) {
     closeMention();
@@ -41,6 +58,12 @@ document.addEventListener("keydown", (e) => {
     if (state.mentionOpen) closeMention();
     if (state.pickerOpen) closePicker();
     if (state.permOpen) closePermPicker();
+    if (state.contextPopoverOpen) {
+      closeContextPopover();
+      if (els.contextUsage.style.display !== "none" && typeof els.contextUsage.focus === "function") {
+        els.contextUsage.focus();
+      }
+    }
   }
 });
 els.switchConvBtn.addEventListener("click", () => detachConversation());
@@ -114,7 +137,7 @@ handlers.ontoolresult = (result) => {
       if (state.scopeSource === "host") {
         state.conversationId = null;
         state.scopeSource = null;
-        state.userDetached = false;
+        state.showConversationPicker = false;
         clearConversationCache();
       } else if (state.conversationId) {
         return;

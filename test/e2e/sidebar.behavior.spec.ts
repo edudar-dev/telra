@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 import {
   AUTH_EVENTS,
   ERROR_EVENTS,
+  type MockEvent,
   MULTI_CONVERSATIONS,
   makePollPayload,
   PENDING_PERMISSIONS,
@@ -33,7 +34,7 @@ test.describe("Tether sidebar behavior", () => {
     harness.assertHealthy();
   });
 
-  test("auto-attaches sole conversation and hides switchConvBtn on host lock-in", async ({
+  test("waits on unscoped launch with sole conversation and binds on host tool-input", async ({
     page,
   }) => {
     const harness = await mountSidebar(page, {
@@ -54,18 +55,27 @@ test.describe("Tether sidebar behavior", () => {
       },
     });
 
-    await expect(harness.frame.locator("#switcher .pill")).toContainText("auth-auditor");
-    await expect(harness.frame.locator("#switchConvBtn")).toBeVisible();
+    await expect(harness.frame.locator("#stream .empty")).toContainText(
+      "Waiting for sub-agents in this conversation",
+    );
+    await expect(harness.frame.locator("#stream .empty-browse-btn")).toHaveText(
+      "Select another conversation (1)",
+    );
+    await expect(harness.frame.locator("#switcher .pill")).toHaveCount(0);
+    await expect(harness.frame.locator("#switchConvBtn")).toBeHidden();
 
     await harness.sendNotification("ui/notifications/tool-input", {
       arguments: { conversation_id: "conv-sole-99" },
     });
 
+    await expect(harness.frame.locator("#switcher .pill")).toContainText("auth-auditor");
     await expect(harness.frame.locator("#switchConvBtn")).toBeHidden();
     harness.assertHealthy();
   });
 
-  test("picks from multiple conversations and respects manual detach", async ({ page }) => {
+  test("keeps multi-conversation picker as explicit last-resort fallback and supports Back and Switch detach", async ({
+    page,
+  }) => {
     const harness = await mountSidebar(page, {
       initialPoll: (args) => {
         if (args.conversation_id === "conv-db-migration-02") {
@@ -85,19 +95,67 @@ test.describe("Tether sidebar behavior", () => {
       },
     });
 
-    const items = harness.frame.locator("#stream .conv-item");
-    await expect(items).toHaveCount(2);
-    await expect(items.nth(1)).toContainText("db-migrator");
-    await expect(items.nth(1)).toContainText("1 permission");
+    await expect(harness.frame.locator("#stream .empty")).toContainText(
+      "Waiting for sub-agents in this conversation",
+    );
+    await expect(harness.frame.locator("#stream .conv-item")).toHaveCount(0);
+    const browseBtn = harness.frame.locator("#stream .empty-browse-btn");
+    await expect(browseBtn).toHaveText("Select another conversation (2)");
+    const browseColorMatchesTertiary = await browseBtn.evaluate((el) => {
+      const emptyEl = el.closest(".empty");
+      if (!emptyEl) return false;
+      return getComputedStyle(el).color === getComputedStyle(emptyEl).color;
+    });
+    expect(browseColorMatchesTertiary).toBe(true);
     await harness.assertNoHorizontalOverflow();
 
+    await browseBtn.click();
+    const items = harness.frame.locator("#stream .conv-item");
+    const composerWrap = harness.frame.locator("#composerWrap");
+    const promptInput = harness.frame.locator("#promptInput");
+    const mentionPopover = harness.frame.locator("#mentionPopover");
+    await expect(items).toHaveCount(2);
+    const backBtn = harness.frame.locator("#stream .empty-picker-back");
+    await expect(backBtn).toHaveCSS("height", "22px");
+    await expect(backBtn).toHaveCSS("padding-left", "6px");
+    await expect(backBtn).toHaveCSS("padding-right", "6px");
+    const backColorMatchesTertiary = await backBtn.evaluate((el) => {
+      const desc = el.closest(".empty-picker")?.querySelector(".empty-picker-desc");
+      if (!desc) return false;
+      return getComputedStyle(el).color === getComputedStyle(desc).color;
+    });
+    expect(backColorMatchesTertiary).toBe(true);
+    await expect(items.nth(1)).toContainText("db-migrator");
+    await expect(items.nth(1)).toContainText("1 permission");
+    await expect(composerWrap).toBeHidden();
+    await expect(promptInput).toBeHidden();
+    await expect(promptInput).toBeDisabled();
+    await harness.assertNoHorizontalOverflow();
+
+    await backBtn.click();
+    await expect(harness.frame.locator("#stream .empty")).toContainText(
+      "Waiting for sub-agents in this conversation",
+    );
+
+    await harness.frame.locator("#stream .empty-browse-btn").click();
     await items.nth(1).click();
     await expect(harness.frame.locator("#switcher .pill")).toContainText("db-migrator");
     await expect(harness.frame.locator("#switchConvBtn")).toBeVisible();
+    await expect(composerWrap).toBeVisible();
+    await expect(promptInput).toBeVisible();
+    await expect(promptInput).toBeEnabled();
+
+    await promptInput.fill("@");
+    await expect(mentionPopover).toHaveClass(/open/);
 
     await harness.frame.locator("#switchConvBtn").click();
     await expect(harness.frame.locator("#stream .conv-item")).toHaveCount(2);
     await expect(harness.frame.locator("#switchConvBtn")).toBeHidden();
+    await expect(composerWrap).toBeHidden();
+    await expect(promptInput).toBeHidden();
+    await expect(promptInput).toBeDisabled();
+    await expect(promptInput).toHaveValue("");
+    await expect(mentionPopover).not.toHaveClass(/open/);
     harness.assertHealthy();
   });
 
@@ -157,12 +215,14 @@ test.describe("Tether sidebar behavior", () => {
     await expect(stream.locator(".steer-divider:not(.applied) .steer-tag")).toHaveText("pending");
     await expect(stream.locator(".msg-card.peer")).toContainText("ui-polisher → auth-auditor");
 
-    // Expand work group to verify thought, tool call, and inline diff rendering
+    // Expand work group to verify thought, tool call (deduped), and inline diff rendering
     await stream.locator(".work-group > summary").click();
     await expect(stream.locator("details.thought summary")).toContainText("Thought");
+    await expect(stream.locator("details.tool")).toHaveCount(2);
     await expect(stream.locator("details.tool .tool-title").first()).toHaveText(
       "grep_search src/auth",
     );
+    await expect(stream.locator("details.tool .tool-status").first()).toHaveText("completed");
     await expect(stream.locator(".diff-del")).toContainText("refreshToken(session.id)");
     await expect(stream.locator(".diff-add")).toContainText("singleFlight");
 
@@ -474,13 +534,15 @@ test.describe("Tether sidebar behavior", () => {
     );
 
     const indicator = harness.frame.locator("#contextUsage");
+    const popover = harness.frame.locator("#contextPopover");
     await expect(indicator).toBeVisible();
-    await expect(indicator).toHaveAttribute("role", "meter");
-    await expect(indicator).toHaveAttribute("aria-label", "Context usage");
-    await expect(indicator).toHaveAttribute("aria-valuenow", "27");
-    await expect(indicator).toHaveAttribute("aria-valuetext", "53,000 / 200,000 tokens (27%)");
+    await expect(indicator).toHaveAttribute("type", "button");
+    await expect(indicator).toHaveAttribute("aria-haspopup", "dialog");
+    await expect(indicator).toHaveAttribute("aria-expanded", "false");
+    await expect(indicator).toHaveAttribute("aria-label", /53,000 \/ 200,000 tokens \(27%\)/);
     await expect(indicator).toHaveAttribute("data-level", "normal");
     await expect(indicator).toHaveAttribute("title", /53,000 \/ 200,000 tokens \(27%\)/);
+    await expect(popover).toBeHidden();
 
     const actionsBox = await harness.frame.locator(".composer-actions").boundingBox();
     const configBox = await harness.frame.locator("#configBar").boundingBox();
@@ -499,22 +561,139 @@ test.describe("Tether sidebar behavior", () => {
       actionsBox.x + actionsBox.width + 1,
     );
 
+    // Click opens Context Window breakdown popover (without any Usage/quota section)
+    await indicator.click();
+    await expect(indicator).toHaveAttribute("aria-expanded", "true");
+    await expect(popover).toBeVisible();
+    await expect(popover).toHaveAttribute("data-level", "normal");
+    await expect(popover.locator(".context-popover-title")).toHaveText("Context Window");
+    await expect(popover.locator(".context-popover-pct")).toHaveText("27% used");
+    await expect(popover.locator(".context-popover-total")).toHaveText("53K of 200K tokens");
+    await expect(popover.getByRole("meter")).toHaveAttribute("aria-valuenow", "27");
+    await expect(popover.getByRole("meter")).toHaveAttribute(
+      "aria-valuetext",
+      "53,000 / 200,000 tokens (27%)",
+    );
+    await expect(popover).toContainText("Used");
+    await expect(popover).toContainText("53K");
+    await expect(popover).toContainText("Free");
+    await expect(popover).toContainText("147K");
+    await expect(popover).not.toContainText("Weekly limit");
+    await expect(popover).not.toContainText("5h limit");
+    await expect(popover).not.toContainText("Gemini Models");
+
+    const popBox = await popover.boundingBox();
+    expect(popBox).not.toBeNull();
+    if (!popBox) throw new Error("Expected contextPopover bounding box");
+    expect(popBox.x).toBeGreaterThanOrEqual(actionsBox.x - 1);
+    expect(popBox.x + popBox.width).toBeLessThanOrEqual(actionsBox.x + actionsBox.width + 1);
+    expect(popBox.y + popBox.height).toBeLessThanOrEqual(indicatorBox.y + 1);
+    await harness.assertNoHorizontalOverflow();
+
+    // Escape closes and returns focus to the trigger
+    await indicator.press("Escape");
+    await expect(popover).toBeHidden();
+    await expect(indicator).toHaveAttribute("aria-expanded", "false");
+    await expect(indicator).toBeFocused();
+
+    // Keyboard activation re-opens; outside click closes
+    await indicator.press("Enter");
+    await expect(popover).toBeVisible();
+    await harness.frame.locator("#stream").click({ position: { x: 10, y: 10 } });
+    await expect(popover).toBeHidden();
+
+    // Toggle click closes
+    await indicator.click();
+    await expect(popover).toBeVisible();
+    await indicator.click();
+    await expect(popover).toBeHidden();
+
     // Warn level
     await harness.frame.locator("#switcher button", { hasText: workerWarn.name }).click();
-    await expect(indicator).toHaveAttribute("aria-valuenow", "80");
     await expect(indicator).toHaveAttribute("data-level", "warn");
+    await indicator.click();
+    await expect(popover).toHaveAttribute("data-level", "warn");
+    await expect(popover.getByRole("meter")).toHaveAttribute("aria-valuenow", "80");
+    await expect(popover.locator(".context-popover-pct")).toHaveText("80% used");
+    await expect(popover.locator(".context-popover-total")).toHaveText("160K of 200K tokens");
+    await expect(popover).toContainText("40K");
 
     // High level (>100% clamps aria-valuenow to 100 while preserving exact valuetext)
     await harness.frame.locator("#switcher button", { hasText: workerHigh.name }).click();
-    await expect(indicator).toHaveAttribute("aria-valuenow", "100");
-    await expect(indicator).toHaveAttribute("aria-valuetext", "220,000 / 200,000 tokens (110%)");
+    await expect(popover).toBeHidden();
     await expect(indicator).toHaveAttribute("data-level", "high");
+    await indicator.click();
+    await expect(popover).toHaveAttribute("data-level", "high");
+    await expect(popover.getByRole("meter")).toHaveAttribute("aria-valuenow", "100");
+    await expect(popover.getByRole("meter")).toHaveAttribute(
+      "aria-valuetext",
+      "220,000 / 200,000 tokens (110%)",
+    );
+    await expect(popover.locator(".context-popover-pct")).toHaveText("110% used");
+    await expect(popover.locator(".context-popover-total")).toHaveText("220K of 200K tokens");
 
-    // Absent usage hides cleanly
+    // Absent usage closes popover and hides indicator cleanly
     await harness.frame.locator("#switcher button", { hasText: workerNone.name }).click();
+    await expect(popover).toBeHidden();
     await expect(indicator).toBeHidden();
 
     await harness.assertNoHorizontalOverflow();
+    harness.assertHealthy();
+  });
+
+  test("updates context popover in place across polls and keeps bar/dot visible in forced-colors", async ({
+    page,
+  }) => {
+    let usage = { used: 50000, size: 200000 };
+    const harness = await mountSidebar(page, {
+      hostContext: THEME_PRESETS.defaultDark,
+      initialPoll: () =>
+        makePollPayload({
+          workers: [{ ...WORKER_AUTH, context_usage: usage }],
+          active_worker_id: WORKER_AUTH.worker_id,
+          events: AUTH_EVENTS,
+          next_seq: 10,
+        }),
+    });
+
+    const indicator = harness.frame.locator("#contextUsage");
+    const popover = harness.frame.locator("#contextPopover");
+    await indicator.click();
+    await expect(popover).toBeVisible();
+    await expect(popover.locator(".context-popover-pct")).toHaveText("25% used");
+
+    // Mark the segment DOM node and verify live poll updates mutate it in place
+    await popover.locator(".context-bar-segment").evaluate((el) => {
+      el.setAttribute("data-same-node", "yes");
+    });
+    usage = { used: 160000, size: 200000 };
+    await expect(popover.locator(".context-popover-pct")).toHaveText("80% used");
+    await expect(popover.locator(".context-bar-segment")).toHaveAttribute("data-same-node", "yes");
+    await expect(popover).toHaveAttribute("data-level", "warn");
+    await expect(popover.locator('[data-context-value="used"]')).toHaveText("160K");
+    await expect(popover.locator('[data-context-value="free"]')).toHaveText("40K");
+
+    // Verify forced-colors keeps the bar segment and used dot painted in CanvasText across levels
+    await page.emulateMedia({ forcedColors: "active" });
+    const forced = await popover.evaluate((el) => {
+      const read = (lvl: string) => {
+        el.setAttribute("data-level", lvl);
+        const seg = el.querySelector(".context-bar-segment");
+        const dot = el.querySelector(".context-legend-dot.used");
+        return {
+          segBg: seg ? getComputedStyle(seg).backgroundColor : "",
+          dotBg: dot ? getComputedStyle(dot).backgroundColor : "",
+        };
+      };
+      const normal = read("normal");
+      const warn = read("warn");
+      const high = read("high");
+      return { normal, warn, high };
+    });
+    expect(forced.warn.segBg).toBe(forced.normal.segBg);
+    expect(forced.warn.dotBg).toBe(forced.normal.dotBg);
+    expect(forced.high.segBg).toBe(forced.normal.segBg);
+    expect(forced.high.dotBg).toBe(forced.normal.dotBg);
     harness.assertHealthy();
   });
 
@@ -776,6 +955,86 @@ test.describe("Tether sidebar behavior", () => {
       conversation_id: "conv-e2e-wake",
       message_ids: ["msg-e2e-1"],
     });
+    harness.assertHealthy();
+  });
+
+  test("updates interleaved tool action rows in place without duplicating", async ({ page }) => {
+    const baseEvents: MockEvent[] = [
+      {
+        seq: 1,
+        ts: "2026-12-27T11:59:55.000Z",
+        type: "tool_call",
+        tool_call_id: "tc-review-1",
+        title: "rolane as reviewer submit-review --dry-run --head 702d45d --event REQUEST_CHANGES",
+        status: "in_progress",
+        raw_input: { dryRun: true },
+      },
+      {
+        seq: 2,
+        ts: "2026-12-27T11:59:56.000Z",
+        type: "tool_call",
+        tool_call_id: "tc-status-2",
+        title: "rolane status",
+        status: "completed",
+      },
+    ];
+    let currentEvents: MockEvent[] = [...baseEvents];
+    let nextSeq = 2;
+
+    const harness = await mountSidebar(page, {
+      initialPoll: () =>
+        makePollPayload({
+          workers: [{ ...WORKER_AUTH, status: "running", last_seq: nextSeq }],
+          active_worker_id: WORKER_AUTH.worker_id,
+          events: currentEvents,
+          next_seq: nextSeq,
+        }),
+    });
+
+    const stream = harness.frame.locator("#stream");
+    await stream.locator(".work-group > summary").click();
+    const tools = stream.locator("details.tool");
+    await expect(tools).toHaveCount(2);
+    await expect(tools.nth(0).locator(".tool-status")).toHaveText("in_progress");
+    await expect(tools.nth(1).locator(".tool-title")).toHaveText("rolane status");
+
+    // Expand the first row before its completion update arrives
+    await tools.nth(0).locator("summary").click();
+    await expect(tools.nth(0)).toHaveAttribute("open", "");
+
+    currentEvents = [
+      ...baseEvents,
+      {
+        seq: 3,
+        ts: "2026-12-27T11:59:57.000Z",
+        type: "tool_call_update",
+        tool_call_id: "tc-review-1",
+        title: "rolane as reviewer submit-review --dry-run --head 702d45d --event REQUEST_CHANGES",
+        status: "completed",
+        raw_output: { submitted: false, dryRun: true },
+      },
+    ];
+    nextSeq = 3;
+
+    await harness.sendNotification("ui/notifications/tool-result", {
+      structuredContent: makePollPayload({
+        workers: [{ ...WORKER_AUTH, status: "idle", last_seq: nextSeq }],
+        active_worker_id: WORKER_AUTH.worker_id,
+        events: currentEvents,
+        next_seq: nextSeq,
+      }),
+    });
+
+    await expect(tools).toHaveCount(2);
+    await expect(tools.nth(0).locator(".tool-title")).toContainText(
+      "rolane as reviewer submit-review --dry-run",
+    );
+    await expect(tools.nth(0).locator(".tool-status")).toHaveText("completed");
+    await expect(tools.nth(0).locator(".tool-timer")).toHaveText("2s");
+    await expect(tools.nth(0)).toHaveAttribute("open", "");
+    await expect(tools.nth(0).locator(".tool-body")).toContainText("submitted");
+    await expect(tools.nth(1).locator(".tool-title")).toHaveText("rolane status");
+    await harness.assertNoHorizontalOverflow();
     harness.assertHealthy();
   });
 });

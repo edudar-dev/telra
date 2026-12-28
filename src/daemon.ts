@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import http from "node:http";
 import { fileURLToPath } from "node:url";
+import { ConversationArchiveWatcher } from "./archive-watcher.ts";
 import {
   ensurePrivateDir,
   getRuntimeDir,
@@ -23,11 +24,16 @@ export interface DaemonServerOptions extends WorkerManagerOptions {
   runtimeDir?: string;
   transport?: "unix" | "tcp";
   writeRuntimeFile?: boolean;
+  archivePollIntervalMs?: number;
+  lsAddress?: string;
+  csrfToken?: string;
+  archiveFetch?: typeof fetch;
 }
 
 export interface RunningDaemon {
   server: http.Server;
   manager: WorkerManager;
+  archiveWatcher: ConversationArchiveWatcher;
   info: RuntimeInfo;
   close: () => Promise<void>;
 }
@@ -104,6 +110,18 @@ export async function startDaemon(options: DaemonServerOptions = {}): Promise<Ru
     cancelSettleTimeoutMs: options.cancelSettleTimeoutMs,
   });
   await manager.start();
+
+  const archiveWatcher = new ConversationArchiveWatcher({
+    getConversationIds: () => manager.listTrackedConversationIds(),
+    onConversationArchived: (conversationId) => {
+      manager.closeConversation(conversationId);
+    },
+    intervalMs: options.archivePollIntervalMs,
+    getLsAddress: options.lsAddress !== undefined ? () => options.lsAddress ?? "" : undefined,
+    getCsrfToken: options.csrfToken !== undefined ? () => options.csrfToken ?? "" : undefined,
+    fetchImpl: options.archiveFetch,
+  });
+  archiveWatcher.start();
 
   const server = http.createServer(async (req, res) => {
     try {
@@ -249,6 +267,18 @@ export async function startDaemon(options: DaemonServerOptions = {}): Promise<Ru
           throw new WorkerError("INVALID_INPUT", "worker_id is required", undefined, 400);
         }
         const result = await manager.closeWorker(workerId, conversationId);
+        sendJson(res, 200, result);
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/conversations/close") {
+        const body = await readJsonBody(req);
+        const conversationId =
+          typeof body.conversation_id === "string" ? body.conversation_id.trim() : "";
+        if (!conversationId) {
+          throw new WorkerError("INVALID_INPUT", "conversation_id is required", undefined, 400);
+        }
+        const result = manager.closeConversation(conversationId);
         sendJson(res, 200, result);
         return;
       }
@@ -406,6 +436,7 @@ export async function startDaemon(options: DaemonServerOptions = {}): Promise<Ru
   const close = async (): Promise<void> => {
     if (closing) return;
     closing = true;
+    archiveWatcher.stop();
     await manager.shutdown();
     await new Promise<void>((resolve) => server.close(() => resolve()));
     if (useUnix) {
@@ -420,7 +451,7 @@ export async function startDaemon(options: DaemonServerOptions = {}): Promise<Ru
     }
   };
 
-  return { server, manager, info, close };
+  return { server, manager, archiveWatcher, info, close };
 }
 
 const isMain = process.argv[1] === fileURLToPath(import.meta.url);

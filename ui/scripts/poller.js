@@ -11,7 +11,7 @@ function detachConversation() {
   if (state.scopeSource === "host") return;
   state.conversationId = null;
   state.scopeSource = null;
-  state.userDetached = true;
+  state.showConversationPicker = true;
   state.availableConversations = [];
   clearConversationCache();
   render();
@@ -129,22 +129,12 @@ function mergePollResult(data, expectedConvId) {
   }
   if (!state.conversationId && Array.isArray(data.available_conversations)) {
     state.availableConversations = data.available_conversations;
+    if (state.availableConversations.length === 0) {
+      state.showConversationPicker = false;
+    }
   } else if (state.conversationId) {
     state.availableConversations = [];
-  }
-  if (
-    !state.conversationId &&
-    state.workers.length === 0 &&
-    !state.userDetached &&
-    state.availableConversations.length === 1
-  ) {
-    const sole = state.availableConversations[0];
-    if (sole && sole.conversation_id) {
-      setConversationScope(sole.conversation_id, "auto");
-      render();
-      if (connected) void pollOnce(true);
-      return;
-    }
+    state.showConversationPicker = false;
   }
   const openWorkers = getOpenWorkers();
   const prevActiveId = state.activeWorkerId;

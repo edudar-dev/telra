@@ -10,12 +10,14 @@ const els = {
   permPickerLabel: document.getElementById("permPickerLabel"),
   warningsBar: document.getElementById("warningsBar"),
   stream: document.getElementById("stream"),
+  composerWrap: document.getElementById("composerWrap"),
   mentionPopover: document.getElementById("mentionPopover"),
   promptInput: document.getElementById("promptInput"),
   steerBtn: document.getElementById("steerBtn"),
   interruptBtn: document.getElementById("interruptBtn"),
   contextUsage: document.getElementById("contextUsage"),
   contextUsageFill: document.getElementById("contextUsageFill"),
+  contextPopover: document.getElementById("contextPopover"),
   toast: document.getElementById("toast"),
 };
 

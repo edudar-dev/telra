@@ -17,7 +17,7 @@ function updateLiveTimers() {
 
 function renderStream(worker) {
   if (!worker) {
-    if (!state.conversationId && state.availableConversations.length > 0) {
+    if (isConversationPickerVisible(worker)) {
       const pickerKey =
         "__picker__:" +
         state.availableConversations
@@ -31,12 +31,30 @@ function renderStream(worker) {
 
       const wrap = document.createElement("div");
       wrap.className = "empty-picker";
-      wrap.innerHTML = `
-        <div class="empty-picker-header">
-          <div class="empty-picker-title">Select a conversation</div>
-          <div class="empty-picker-desc">Opened without a conversation scope. Choose a session with workers to attach.</div>
-        </div>
-      `;
+      const header = document.createElement("div");
+      header.className = "empty-picker-header";
+      const topRow = document.createElement("div");
+      topRow.className = "empty-picker-top";
+      const title = document.createElement("div");
+      title.className = "empty-picker-title";
+      title.textContent = "Select a conversation";
+      const backBtn = document.createElement("button");
+      backBtn.type = "button";
+      backBtn.className = "btn btn-ghost btn-sm empty-picker-back";
+      backBtn.textContent = "Back";
+      backBtn.onclick = () => {
+        state.showConversationPicker = false;
+        render();
+      };
+      topRow.appendChild(title);
+      topRow.appendChild(backBtn);
+      const desc = document.createElement("div");
+      desc.className = "empty-picker-desc";
+      desc.textContent =
+        "No conversation scope provided by the host. Choose another session with workers to attach as a fallback.";
+      header.appendChild(topRow);
+      header.appendChild(desc);
+      wrap.appendChild(header);
       const list = document.createElement("div");
       list.className = "conv-list";
       for (const conv of state.availableConversations) {
@@ -77,7 +95,6 @@ function renderStream(worker) {
           <span class="conv-item-chevron">${CHEVRON_SVG}</span>
         `;
         btn.onclick = () => {
-          state.userDetached = false;
           if (setConversationScope(conv.conversation_id, "manual")) {
             render();
             if (connected) void pollOnce(true);
@@ -99,8 +116,40 @@ function renderStream(worker) {
       return;
     }
 
-    if (state.lastStreamKey === "__empty__") return;
-    state.lastStreamKey = "__empty__";
+    const otherCount = state.availableConversations.length;
+    const showBrowseFallback = !state.conversationId && otherCount > 0;
+    const emptyKey = state.conversationId
+      ? "__empty_scoped__"
+      : showBrowseFallback
+        ? `__empty_waiting__:${otherCount}`
+        : "__empty_waiting__:0";
+    if (state.lastStreamKey === emptyKey) return;
+    state.lastStreamKey = emptyKey;
+
+    if (!state.conversationId) {
+      const wrap = document.createElement("div");
+      wrap.className = "empty";
+      wrap.innerHTML =
+        "Waiting for sub-agents in this conversation. Ask the main agent to call <code>spawn_worker</code>, and workers will stream live here.";
+      if (showBrowseFallback) {
+        const actions = document.createElement("div");
+        actions.className = "empty-actions";
+        const browseBtn = document.createElement("button");
+        browseBtn.type = "button";
+        browseBtn.className = "btn btn-ghost btn-sm empty-browse-btn";
+        browseBtn.textContent = `Select another conversation (${otherCount})`;
+        browseBtn.onclick = () => {
+          state.showConversationPicker = true;
+          render();
+        };
+        actions.appendChild(browseBtn);
+        wrap.appendChild(actions);
+      }
+      els.stream.innerHTML = "";
+      els.stream.appendChild(wrap);
+      return;
+    }
+
     els.stream.innerHTML = `<div class="empty">No workers in this conversation yet. Ask the main agent to call <code>spawn_worker</code>, and workers will stream live here.</div>`;
     return;
   }
@@ -172,6 +221,39 @@ function renderStream(worker) {
     const ms = parseTs(ev.ts);
     if (ms > 0 && (grp.startMs === 0 || ms < grp.startMs)) grp.startMs = ms;
     if (ms > 0 && ms > grp.endMs) grp.endMs = ms;
+    return grp;
+  };
+
+  const toolRows = new Map();
+  const pickToolTitle = (existingTitle, ev) => {
+    const incoming = typeof ev.title === "string" ? ev.title : "";
+    if (incoming && (!ev.tool_call_id || incoming !== ev.tool_call_id || !existingTitle)) {
+      return incoming;
+    }
+    return existingTitle || incoming || ev.tool_call_id || "tool";
+  };
+
+  const renderToolDetails = (entry) => {
+    const timing = entry.toolCallId ? toolTiming.get(entry.toolCallId) : null;
+    const toolLive = Boolean(timing && !timing.done && isActiveWorker && timing.startMs > 0);
+    const toolMs =
+      timing && timing.startMs > 0
+        ? Math.max(0, (toolLive ? Date.now() : timing.endMs) - timing.startMs)
+        : 0;
+    const timerHtml =
+      timing && timing.startMs > 0
+        ? `<span class="tool-timer"${toolLive ? ` data-live-start="${timing.startMs}" data-live-compact="1"` : ""}>${formatDuration(toolMs, true)}</span>`
+        : "";
+
+    const bodyData = entry.rawOutput ?? entry.rawInput;
+    const bodyText = bodyData !== undefined ? JSON.stringify(bodyData, null, 2) : "";
+    entry.details.innerHTML = `
+        <summary>
+          <span class="tool-left">${CHEVRON_SVG}<span class="tool-title">${escapeHtml(entry.title)}</span></span>
+          <span class="tool-meta">${timerHtml}<span class="tool-status">${escapeHtml(entry.status)}</span></span>
+        </summary>
+        ${bodyText ? `<div class="tool-body">${escapeHtml(bodyText)}</div>` : ""}
+      `;
   };
 
   const flushWorkGroup = (isFinalGroup) => {
@@ -225,6 +307,18 @@ function renderStream(worker) {
       thoughtBuf += ev.text || "";
       continue;
     }
+    if (ev.type === "tool_call" || ev.type === "tool_call_update") {
+      const existing = ev.tool_call_id ? toolRows.get(ev.tool_call_id) : null;
+      if (existing) {
+        if (existing.group === workGroup) touchWorkGroup(ev);
+        existing.title = pickToolTitle(existing.title, ev);
+        if (ev.status) existing.status = ev.status;
+        if (ev.raw_input !== undefined) existing.rawInput = ev.raw_input;
+        if (ev.raw_output !== undefined) existing.rawOutput = ev.raw_output;
+        renderToolDetails(existing);
+        continue;
+      }
+    }
     flushAssistant();
     flushThought();
 
@@ -242,7 +336,7 @@ function renderStream(worker) {
       div.innerHTML = `<span class="steer-tag">${applied ? "applied" : "pending"}</span><span>${escapeHtml(ev.text || "")}</span>`;
       frag.appendChild(div);
     } else if (ev.type === "tool_call" || ev.type === "tool_call_update") {
-      touchWorkGroup(ev);
+      const group = touchWorkGroup(ev);
       const details = document.createElement("details");
       details.className = "tool";
       const toolKey = `${worker.worker_id}:t:${ev.tool_call_id || ev.seq}`;
@@ -251,28 +345,18 @@ function renderStream(worker) {
         if (details.open) state.openTools.add(toolKey);
         else state.openTools.delete(toolKey);
       });
-
-      const timing = ev.tool_call_id ? toolTiming.get(ev.tool_call_id) : null;
-      const toolLive = Boolean(timing && !timing.done && isActiveWorker && timing.startMs > 0);
-      const toolMs =
-        timing && timing.startMs > 0
-          ? Math.max(0, (toolLive ? Date.now() : timing.endMs) - timing.startMs)
-          : 0;
-      const timerHtml =
-        timing && timing.startMs > 0
-          ? `<span class="tool-timer"${toolLive ? ` data-live-start="${timing.startMs}" data-live-compact="1"` : ""}>${formatDuration(toolMs, true)}</span>`
-          : "";
-
-      const bodyData = ev.raw_output ?? ev.raw_input;
-      const bodyText = bodyData !== undefined ? JSON.stringify(bodyData, null, 2) : "";
-      details.innerHTML = `
-        <summary>
-          <span class="tool-left">${CHEVRON_SVG}<span class="tool-title">${escapeHtml(ev.title || ev.tool_call_id || "tool")}</span></span>
-          <span class="tool-meta">${timerHtml}<span class="tool-status">${escapeHtml(ev.status || "")}</span></span>
-        </summary>
-        ${bodyText ? `<div class="tool-body">${escapeHtml(bodyText)}</div>` : ""}
-      `;
-      workGroup.body.appendChild(details);
+      const entry = {
+        toolCallId: ev.tool_call_id || "",
+        title: pickToolTitle("", ev),
+        status: ev.status || "",
+        rawInput: ev.raw_input,
+        rawOutput: ev.raw_output,
+        details,
+        group,
+      };
+      renderToolDetails(entry);
+      if (ev.tool_call_id) toolRows.set(ev.tool_call_id, entry);
+      group.body.appendChild(details);
     } else if (ev.type === "diff") {
       touchWorkGroup(ev);
       const details = document.createElement("details");
