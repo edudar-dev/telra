@@ -178,13 +178,17 @@ function getCurrentDiagnosticsSnapshot(nowMs = Date.now()) {
 }
 
 function setAboutText(id, text) {
-  const el = els[id];
-  if (el) el.textContent = text;
+  writeText(els[id], text);
+}
+
+// Unchanged text is left alone: a rewrite drops the user's selection and re-announces alerts.
+function writeText(el, text) {
+  if (el && el.textContent !== text) el.textContent = text;
 }
 
 function setBadge(el, text, level) {
   if (!el) return;
-  el.textContent = text;
+  writeText(el, text);
   el.className = level ? `about-badge ${level}` : "about-badge";
 }
 
@@ -229,14 +233,17 @@ function renderAboutDialog() {
       if (snap.daemonMismatch) parts.push(`daemon is ${snap.daemonVersion}`);
       els.aboutMismatchAlert.hidden = false;
       els.aboutMismatchAlert.classList.remove("error");
-      els.aboutMismatchAlert.textContent = `Version mismatch: sidebar UI is ${snap.version}, ${parts.join(" and ")}. Reload the panel to load updated assets.`;
+      writeText(
+        els.aboutMismatchAlert,
+        `Version mismatch: sidebar UI is ${snap.version}, ${parts.join(" and ")}. Reload the panel to load updated assets.`,
+      );
     } else if (snap.initError) {
       els.aboutMismatchAlert.hidden = false;
       els.aboutMismatchAlert.classList.add("error");
-      els.aboutMismatchAlert.textContent = snap.initError;
+      writeText(els.aboutMismatchAlert, snap.initError);
     } else {
       els.aboutMismatchAlert.hidden = true;
-      els.aboutMismatchAlert.textContent = "";
+      writeText(els.aboutMismatchAlert, "");
     }
   }
 
@@ -259,13 +266,13 @@ function renderAboutDialog() {
     setBadge(els.aboutPollErrorsBadge, String(snap.pollErrorCount), "error");
     if (els.aboutPollErrorDetail) {
       els.aboutPollErrorDetail.hidden = !snap.lastPollError;
-      els.aboutPollErrorDetail.textContent = snap.lastPollError || "";
+      writeText(els.aboutPollErrorDetail, snap.lastPollError || "");
     }
   } else {
     setBadge(els.aboutPollErrorsBadge, "0", "");
     if (els.aboutPollErrorDetail) {
       els.aboutPollErrorDetail.hidden = true;
-      els.aboutPollErrorDetail.textContent = "";
+      writeText(els.aboutPollErrorDetail, "");
     }
   }
 

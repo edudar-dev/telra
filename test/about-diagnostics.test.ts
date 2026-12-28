@@ -355,3 +355,51 @@ describe("About dialog init errors", () => {
     assert.ok(!text.includes("[object Object]"));
   });
 });
+
+async function openWithDiagnostics(diagnostics: Record<string, unknown>) {
+  const h = createSidebarHarness({ autoInit: true, conversationId: "conv-diag" });
+  await h.flush();
+  const poll = h.postedMessages.find(
+    (m) =>
+      m.method === "tools/call" &&
+      (m.params as { name?: string } | undefined)?.name === "poll_events",
+  );
+  assert.ok(poll?.id);
+  h.respond(poll.id, {
+    structuredContent: {
+      conversation_id: "conv-diag",
+      workers: [],
+      events: [],
+      pending_permissions: [],
+      next_seq: 0,
+      diagnostics,
+    },
+  });
+  await h.flush();
+  return h;
+}
+
+function openAbout(h: ReturnType<typeof createSidebarHarness>) {
+  (h.getEl("aboutBtn").dispatch as (type: string) => void)("click");
+}
+
+describe("About dialog live updates", () => {
+  it("does not rewrite unchanged text on later renders", async () => {
+    const h = await openWithDiagnostics({ mcp_version: "9.9.9" });
+    openAbout(h);
+    let writes = 0;
+    for (const id of ["aboutVersionValue", "aboutMismatchAlert", "aboutConnectionBadge"]) {
+      const el = h.getEl(id);
+      let text = el.textContent;
+      Object.defineProperty(el, "textContent", {
+        get: () => text,
+        set: (value) => {
+          writes += 1;
+          text = value;
+        },
+      });
+    }
+    openAbout(h);
+    assert.equal(writes, 0);
+  });
+});
