@@ -14,10 +14,8 @@ const els = {
   promptInput: document.getElementById("promptInput"),
   steerBtn: document.getElementById("steerBtn"),
   interruptBtn: document.getElementById("interruptBtn"),
-  footerStatus: document.getElementById("footerStatus"),
   contextUsage: document.getElementById("contextUsage"),
   contextUsageFill: document.getElementById("contextUsageFill"),
-  contextUsageLabel: document.getElementById("contextUsageLabel"),
   toast: document.getElementById("toast"),
 };
 

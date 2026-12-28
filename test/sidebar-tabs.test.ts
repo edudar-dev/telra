@@ -95,7 +95,9 @@ describe("Sidebar tab close button", () => {
     assert.ok(firstTab.className.includes("active"));
     assert.equal(firstTab.children[0]?.className, "pill-select");
     assert.equal(firstTab.children[0]?.getAttribute("aria-current"), "true");
+    assert.equal(firstTab.children[0]?.getAttribute("aria-label"), "alpha · idle · seq 1");
     assert.equal(secondTab.children[0]?.getAttribute("aria-current"), null);
+    assert.equal(secondTab.children[0]?.getAttribute("aria-label"), "gamma · running · seq 1");
     assert.equal(firstTab.children[1]?.className, "pill-close");
     assert.equal(firstTab.children[1]?.getAttribute("aria-label"), "Close alpha");
     assert.equal(secondTab.children[1]?.getAttribute("aria-label"), "Close gamma");
@@ -409,5 +411,31 @@ describe("Sidebar tab close button", () => {
     assert.ok(pollReq, "expected immediate poll_events for fallback open worker");
     assert.equal(pollReq.params.arguments.worker_id, "w-open");
     assert.equal(pollReq.params.arguments.since_seq, 0);
+  });
+
+  it("removes footer status bar and routes init failures to #warningsBar", async () => {
+    const html = assembleSidebarHtml();
+    assert.doesNotMatch(html, /id="footerStatus"/);
+    assert.doesNotMatch(html, /class="footer"/);
+
+    const harness = createSidebarHarness();
+    const initMsg = harness.postedMessages[0] as { id: number };
+    harness.sendFromHost({
+      jsonrpc: "2.0",
+      id: initMsg.id,
+      error: { code: -32000, message: "bridge timeout" },
+    });
+    await harness.flush();
+
+    const warningsBar = harness.elementsById.get("warningsBar") as {
+      style: { display?: string };
+      className: string;
+      textContent: string;
+    };
+    const stream = harness.elementsById.get("stream") as { innerHTML: string };
+    assert.equal(warningsBar.style.display, "block");
+    assert.ok(warningsBar.className.includes("error"));
+    assert.equal(warningsBar.textContent, "Init failed: bridge timeout");
+    assert.match(stream.innerHTML, /Unable to connect to host/);
   });
 });

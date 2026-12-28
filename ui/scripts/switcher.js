@@ -22,6 +22,13 @@ function renderSwitcher() {
     const selectBtn = document.createElement("button");
     selectBtn.type = "button";
     selectBtn.className = "pill-select";
+    const statusDetail =
+      w.last_seq !== undefined && w.last_seq !== null
+        ? `${w.status} · seq ${w.last_seq}`
+        : w.status;
+    const tabLabel = `${workerName} · ${statusDetail}`;
+    selectBtn.title = tabLabel;
+    selectBtn.setAttribute("aria-label", tabLabel);
     if (w.worker_id === state.activeWorkerId) {
       selectBtn.setAttribute("aria-current", "true");
     }
