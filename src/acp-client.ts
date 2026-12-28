@@ -174,10 +174,10 @@ export class AcpClient {
         this.options
           .onPermissionRequest(requestId, params)
           .then((result) => {
-            this.sendRaw({ jsonrpc: "2.0", id: requestId, result });
+            this.trySendRaw({ jsonrpc: "2.0", id: requestId, result });
           })
           .catch((err: unknown) => {
-            this.sendRaw({
+            this.trySendRaw({
               jsonrpc: "2.0",
               id: requestId,
               error: {
@@ -187,7 +187,7 @@ export class AcpClient {
             });
           });
       } else {
-        this.sendRaw({
+        this.trySendRaw({
           jsonrpc: "2.0",
           id: requestId,
           result: { outcome: { outcome: "cancelled" } },
@@ -213,11 +213,18 @@ export class AcpClient {
     this.sendRaw({ jsonrpc: "2.0", id: requestId, result });
   }
 
-  private sendRaw(payload: unknown): void {
+  private trySendRaw(payload: unknown): boolean {
     if (!this.proc?.stdin.writable) {
-      throw new Error("ACP process stdin is not writable");
+      return false;
     }
     this.proc.stdin.write(`${JSON.stringify(payload)}\n`);
+    return true;
+  }
+
+  private sendRaw(payload: unknown): void {
+    if (!this.trySendRaw(payload)) {
+      throw new Error("ACP process stdin is not writable");
+    }
   }
 
   request<T = unknown>(method: string, params?: Record<string, unknown>): Promise<T> {
