@@ -738,6 +738,9 @@ export class WorkerManager extends EventEmitter {
     conversationId?: string,
   ): Promise<{ worker: WorkerSummary; warnings: string[] }> {
     const worker = this.getWorkerOrThrow(workerId, conversationId);
+    if (worker.status === "closed") {
+      throw new WorkerError("WORKER_CLOSED", `Worker is closed: ${workerId}`, undefined, 409);
+    }
     const warnings = await this.applyOrderedConfig(worker, config);
     return {
       worker: this.toSummary(worker),
@@ -789,6 +792,9 @@ export class WorkerManager extends EventEmitter {
       // Flush the microtask queue so permission JSON-RPC responses are written
       // to acp.stdin strictly before the subsequent session/prompt (P2).
       await new Promise<void>((resolve) => setImmediate(resolve));
+      if (worker.status === "closed") {
+        throw new WorkerError("WORKER_CLOSED", `Worker is closed: ${workerId}`, undefined, 409);
+      }
       this.recomputeStatus(worker);
     }
 
@@ -847,6 +853,10 @@ export class WorkerManager extends EventEmitter {
       });
       this.acp.cancel(worker.sessionId);
       await settled;
+    }
+
+    if (worker.status === "closed") {
+      throw new WorkerError("WORKER_CLOSED", `Worker is closed: ${workerId}`, undefined, 409);
     }
 
     let seq = worker.nextSeq - 1;
