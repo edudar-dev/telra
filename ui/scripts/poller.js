@@ -219,7 +219,9 @@ function extractPollErrorMessage(errOrRes) {
   }
   const normalized = raw.replace(/\s+/g, " ").trim();
   if (normalized) {
-    return normalized.length > 120 ? `${normalized.slice(0, 119).trimEnd()}…` : normalized;
+    return normalized.length > POLL_ERROR_MAX_LENGTH
+      ? `${normalized.slice(0, POLL_ERROR_MAX_LENGTH - 1).trimEnd()}…`
+      : normalized;
   }
   if (errOrRes && errOrRes.isError) return "poll_events returned an error";
   return "Invalid poll response";

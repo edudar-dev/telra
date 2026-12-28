@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 import {
   AUTH_EVENTS,
   ERROR_EVENTS,
+  FIXED_NOW_MS,
   type MockEvent,
   MULTI_CONVERSATIONS,
   makePollPayload,
@@ -1174,7 +1175,16 @@ test.describe("Telra sidebar behavior", () => {
         status: "in_progress",
       },
     ];
-    let pollMode: "active" | "isError" | "rpcError" | "recovered" = "active";
+    let pollPhase: "active" | "failing" | "recovered" = "active";
+    let failCount = 0;
+    let resolveTwoFailures!: () => void;
+    const twoFailuresDone = new Promise<void>((r) => {
+      resolveTwoFailures = r;
+    });
+    let releaseThirdFailure!: () => void;
+    const thirdFailureGate = new Promise<void>((r) => {
+      releaseThirdFailure = r;
+    });
 
     const harness = await mountSidebar(page, {
       initialPoll: () =>
@@ -1184,18 +1194,19 @@ test.describe("Telra sidebar behavior", () => {
           events,
           next_seq: 1,
         }),
-      onToolCall: (name) => {
+      onToolCall: async (name) => {
         if (name !== "poll_events") return undefined;
-        if (pollMode === "isError") {
+        if (pollPhase !== "failing") return undefined;
+        failCount += 1;
+        if (failCount <= 2) {
+          if (failCount === 2) resolveTwoFailures();
           return {
             isError: true,
             content: [{ type: "text", text: "Unknown tool: poll_events" }],
           };
         }
-        if (pollMode === "rpcError") {
-          throw new Error("RPC connection lost");
-        }
-        return undefined;
+        await thirdFailureGate;
+        throw new Error("RPC connection lost");
       },
     });
 
@@ -1212,15 +1223,14 @@ test.describe("Telra sidebar behavior", () => {
     const initialAnim = await activeDot.evaluate((el) => getComputedStyle(el).animationName);
     expect(initialAnim).not.toBe("none");
 
-    // First 2 failures stay below threshold
-    pollMode = "isError";
-    await harness.waitForPollCount(3);
+    // First 2 failures stay below threshold; 3rd failure is gated until assertions finish
+    pollPhase = "failing";
+    await twoFailuresDone;
     await expect(warningsBar).toBeHidden();
     await expect(activeDot).not.toHaveClass(/stale/);
 
-    // 3rd failure surfaces stale warning and pauses active indicator + live timer
-    pollMode = "rpcError";
-    await harness.waitForPollCount(4);
+    // Release 3rd failure to trip threshold and pause active indicator + live timer
+    releaseThirdFailure();
     await expect(warningsBar).toBeVisible();
     await expect(warningsBar).toContainText("Polling disconnected");
     await expect(warningsBar).toContainText("RPC connection lost");
@@ -1232,13 +1242,14 @@ test.describe("Telra sidebar behavior", () => {
     await expect(timer).toContainText("(stale)");
     await expect(timer).not.toHaveAttribute("data-live-start");
 
-    // Advancing wall clock must not keep ticking the stale timer
+    // Advancing wall-clock time and ticking intervals must not mutate the frozen timer
     const frozenText = await timer.textContent();
-    await page.clock.runFor(3000);
+    await page.clock.setFixedTime(new Date(FIXED_NOW_MS + 5000));
+    await page.clock.runFor(1500);
     await expect(timer).toHaveText(frozenText ?? "");
 
     // Recovery clears warning and applies latest idle status
-    pollMode = "recovered";
+    pollPhase = "recovered";
     harness.setPollHandler(
       makePollPayload({
         workers: [{ ...WORKER_AUTH, status: "idle", last_seq: 2 }],

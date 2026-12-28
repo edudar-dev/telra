@@ -781,10 +781,27 @@ describe("polling error handling and stale status", () => {
     const harness = createSidebarHarness({ autoInit: true, conversationId: "conv-old" });
     await harness.flush();
 
-    const oldPoll = findLatestPoll(harness.postedMessages);
-    assert.ok(oldPoll?.id);
+    const warningsBar = harness.getEl("warningsBar") as { style: { display?: string } };
 
-    // Switch host conversation scope while oldPoll is still in flight
+    // Fail two polls in conv-old so pollFailureCount reaches POLL_ERROR_THRESHOLD - 1 (2)
+    for (let i = 0; i < 2; i += 1) {
+      const poll = findLatestPoll(harness.postedMessages);
+      assert.ok(poll?.id);
+      harness.sendFromHost({
+        jsonrpc: "2.0",
+        id: poll.id,
+        error: { code: -32000, message: `old scope error ${i + 1}` },
+      });
+      await harness.flush();
+      assert.equal(warningsBar.style.display, "none");
+      harness.runPollTimer();
+      await harness.flush();
+    }
+
+    // Leave the 3rd poll in conv-old in flight, then switch host scope to conv-new
+    const thirdOldPoll = findLatestPoll(harness.postedMessages);
+    assert.ok(thirdOldPoll?.id);
+
     harness.sendFromHost({
       jsonrpc: "2.0",
       method: "ui/notifications/host-context-changed",
@@ -792,17 +809,14 @@ describe("polling error handling and stale status", () => {
     });
     await harness.flush();
 
-    // Reject the old conversation's poll; should not trip stale warning
-    for (let i = 0; i < 3; i += 1) {
-      harness.sendFromHost({
-        jsonrpc: "2.0",
-        id: oldPoll.id,
-        error: { code: -32000, message: "old scope error" },
-      });
-    }
+    // Rejecting the 3rd old-scope poll must not trip the stale threshold in conv-new
+    harness.sendFromHost({
+      jsonrpc: "2.0",
+      id: thirdOldPoll.id,
+      error: { code: -32000, message: "old scope error 3" },
+    });
     await harness.flush();
 
-    const warningsBar = harness.getEl("warningsBar") as { style: { display?: string } };
     assert.equal(warningsBar.style.display, "none");
   });
 });
