@@ -378,6 +378,11 @@ details.work-group > summary:hover {
   color: var(--text-tertiary);
   font-variant-numeric: tabular-nums;
 }
+.live-timer.stale,
+.tool-timer.stale {
+  color: var(--warning);
+  opacity: 0.85;
+}
 
 /* Collapsible Thought Block */
 details.thought {

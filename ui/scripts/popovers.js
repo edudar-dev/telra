@@ -357,14 +357,24 @@ function renderWarningsBar(worker) {
   if (state.initError) {
     els.warningsBar.style.display = "block";
     els.warningsBar.classList.add("error");
+    els.warningsBar.setAttribute("role", "alert");
     els.warningsBar.textContent = formatInitErrorWarning(state.initError);
+  } else if (state.pollStale) {
+    els.warningsBar.style.display = "block";
+    els.warningsBar.classList.remove("error");
+    els.warningsBar.setAttribute("role", "status");
+    els.warningsBar.textContent = state.pollError
+      ? `Polling disconnected — status may be stale (${state.pollError}). Reload the panel to reconnect.`
+      : "Polling disconnected — status may be stale. Reload the panel to reconnect.";
   } else if (worker?.warnings && worker.warnings.length > 0) {
     els.warningsBar.style.display = "block";
     els.warningsBar.classList.remove("error");
+    els.warningsBar.setAttribute("role", "status");
     els.warningsBar.textContent = worker.warnings.slice(-2).join(" · ");
   } else {
     els.warningsBar.style.display = "none";
     els.warningsBar.classList.remove("error");
+    els.warningsBar.removeAttribute("role");
   }
 }
 

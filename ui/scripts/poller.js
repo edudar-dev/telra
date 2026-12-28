@@ -207,6 +207,48 @@ function mergePollResult(data, expectedConvId) {
   }
 }
 
+function extractPollErrorMessage(errOrRes) {
+  let raw = "";
+  if (errOrRes && typeof errOrRes.message === "string" && errOrRes.message.trim()) {
+    raw = errOrRes.message;
+  } else if (errOrRes && Array.isArray(errOrRes.content)) {
+    const textItem = errOrRes.content.find(
+      (item) => item && typeof item.text === "string" && item.text.trim(),
+    );
+    if (textItem) raw = textItem.text;
+  }
+  const normalized = raw.replace(/\s+/g, " ").trim();
+  if (normalized) {
+    return normalized.length > POLL_ERROR_MAX_LENGTH
+      ? `${normalized.slice(0, POLL_ERROR_MAX_LENGTH - 1).trimEnd()}…`
+      : normalized;
+  }
+  if (errOrRes && errOrRes.isError) return "poll_events returned an error";
+  return "Invalid poll response";
+}
+
+function recordPollFailure(message) {
+  const prevStale = state.pollStale;
+  const prevError = state.pollError;
+  state.pollFailureCount += 1;
+  state.pollError = message || null;
+  if (state.pollFailureCount >= POLL_ERROR_THRESHOLD) {
+    state.pollStale = true;
+  }
+  if (state.pollStale !== prevStale || (state.pollStale && state.pollError !== prevError)) {
+    render();
+  }
+}
+
+function resetPollFailures() {
+  const wasStale = state.pollStale;
+  state.pollFailureCount = 0;
+  state.pollError = null;
+  state.pollStale = false;
+  state.lastPollSuccessAt = Date.now();
+  return wasStale;
+}
+
 function scheduleNextPoll() {
   clearTimeout(state.pollTimer);
   const hasActive = state.workers.some(
@@ -216,7 +258,7 @@ function scheduleNextPoll() {
       w.status === "needs_permission" ||
       w.status === "starting",
   );
-  const delay = hasActive ? 400 : 1500;
+  const delay = hasActive && !state.pollStale ? 400 : 1500;
   state.pollTimer = setTimeout(() => void pollOnce(false), delay);
 }
 
@@ -236,11 +278,31 @@ async function pollOnce(force) {
       ...(workerId ? { worker_id: workerId } : {}),
       since_seq: sinceSeq,
     });
-    if (res && res.structuredContent) {
+    const isValidResponse =
+      res &&
+      !res.isError &&
+      res.structuredContent &&
+      typeof res.structuredContent === "object" &&
+      !Array.isArray(res.structuredContent);
+    if (isValidResponse) {
+      if (reqConvId !== state.conversationId) {
+        if (resetPollFailures()) render();
+        return;
+      }
+      const wasStale = resetPollFailures();
+      const prevStreamKey = state.lastStreamKey;
       mergePollResult(res.structuredContent, reqConvId);
+      // Clear stale UI even if mergePollResult returned early without changing streamKey.
+      if (wasStale && state.lastStreamKey === prevStreamKey) {
+        render();
+      }
+    } else if (reqConvId === state.conversationId) {
+      recordPollFailure(extractPollErrorMessage(res));
     }
-  } catch {
-    // Quiet retry on next interval.
+  } catch (err) {
+    if (reqConvId === state.conversationId) {
+      recordPollFailure(extractPollErrorMessage(err));
+    }
   } finally {
     state.pollInFlight = false;
     if (state.pendingRepoll) {

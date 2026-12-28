@@ -531,3 +531,292 @@ describe("Sidebar tab close button", () => {
     assert.equal(stream.children[0]?.children[0]?.textContent, "Telra couldn't start");
   });
 });
+
+describe("polling error handling and stale status", () => {
+  const findLatestPoll = (
+    postedMessages: Array<{ id?: number; method?: string; params?: Record<string, unknown> }>,
+  ) => {
+    for (let i = postedMessages.length - 1; i >= 0; i -= 1) {
+      const m = postedMessages[i];
+      if (
+        m?.method === "tools/call" &&
+        (m.params as { name?: string } | undefined)?.name === "poll_events"
+      ) {
+        return m as { id: number; method: string; params: Record<string, unknown> };
+      }
+    }
+    return undefined;
+  };
+
+  it("surfaces stale warning and pauses live timers after repeated RPC rejections, then recovers", async () => {
+    const harness = createSidebarHarness({ autoInit: true, conversationId: "conv-stale" });
+    await harness.flush();
+
+    const firstPoll = findLatestPoll(harness.postedMessages);
+    assert.ok(firstPoll?.id);
+
+    const startIso = new Date(Date.now() - 5000).toISOString();
+    harness.respond(firstPoll.id, {
+      structuredContent: {
+        conversation_id: "conv-stale",
+        workers: [
+          {
+            worker_id: "w-1",
+            name: "reviewer",
+            status: "running",
+            model: "gemini-neon",
+            thought_level: "medium",
+            mode: "auto",
+            cwd: "/w",
+            last_seq: 1,
+          },
+        ],
+        active_worker_id: "w-1",
+        events: [
+          {
+            seq: 1,
+            ts: startIso,
+            type: "tool_call",
+            tool_call_id: "tc-1",
+            title: "run_tests",
+            status: "in_progress",
+          },
+        ],
+        pending_permissions: [],
+        next_seq: 1,
+      },
+    });
+    await harness.flush();
+
+    const warningsBar = harness.getEl("warningsBar") as {
+      style: { display?: string };
+      className: string;
+      textContent: string;
+      getAttribute: (k: string) => string | null;
+    };
+    const switcher = harness.getEl("switcher") as {
+      children: Array<{
+        children: Array<{
+          innerHTML: string;
+          title: string;
+          getAttribute: (k: string) => string | null;
+        }>;
+      }>;
+    };
+    const stream = harness.getEl("stream") as {
+      children: Array<{
+        children: Array<{
+          children: Array<{ innerHTML: string }>;
+        }>;
+      }>;
+    };
+
+    // Initially healthy and live
+    assert.equal(warningsBar.style.display, "none");
+    const getSummaryHtml = () => stream.children[0]?.children[0]?.children[0]?.innerHTML ?? "";
+    const getToolHtml = () =>
+      (stream.children[0]?.children[0]?.children[1] as { children?: Array<{ innerHTML: string }> })
+        ?.children?.[0]?.innerHTML ?? "";
+    assert.match(getSummaryHtml(), /data-live-start=/);
+    assert.match(getSummaryHtml(), /Working for /);
+    assert.match(getToolHtml(), /data-live-start=/);
+
+    // Failures 1 & 2 stay quiet (below threshold of 3)
+    for (let attempt = 1; attempt <= 2; attempt += 1) {
+      harness.runPollTimer();
+      await harness.flush();
+      const poll = findLatestPoll(harness.postedMessages);
+      assert.ok(poll?.id);
+      harness.sendFromHost({
+        jsonrpc: "2.0",
+        id: poll.id,
+        error: { code: -32000, message: `RPC failed ${attempt}` },
+      });
+      await harness.flush();
+      assert.equal(warningsBar.style.display, "none");
+      assert.doesNotMatch(switcher.children[0]?.children[0]?.innerHTML ?? "", /\bstale\b/);
+    }
+
+    // Failure 3 trips threshold: warning shown, dot marked stale, timers paused
+    harness.runPollTimer();
+    await harness.flush();
+    const fail3 = findLatestPoll(harness.postedMessages);
+    assert.ok(fail3?.id);
+    harness.sendFromHost({
+      jsonrpc: "2.0",
+      id: fail3.id,
+      error: { code: -32000, message: "RPC timeout: poll_events" },
+    });
+    await harness.flush();
+
+    assert.equal(warningsBar.style.display, "block");
+    assert.ok(!warningsBar.className.includes("error"));
+    assert.equal(warningsBar.getAttribute("role"), "status");
+    assert.match(warningsBar.textContent, /Polling disconnected/);
+    assert.match(warningsBar.textContent, /RPC timeout: poll_events/);
+    assert.match(warningsBar.textContent, /Reload the panel/);
+
+    const tabBtn = switcher.children[0]?.children[0];
+    assert.match(tabBtn?.innerHTML ?? "", /class="dot running stale"/);
+    assert.match(tabBtn?.title ?? "", /\(stale\)/);
+    assert.match(tabBtn?.getAttribute("aria-label") ?? "", /\(stale\)/);
+
+    const staleSummary = getSummaryHtml();
+    assert.match(staleSummary, /class="live-timer stale"/);
+    assert.match(staleSummary, /\(stale\)/);
+    assert.doesNotMatch(staleSummary, /data-live-start=/);
+
+    const staleTool = getToolHtml();
+    assert.match(staleTool, /class="tool-timer stale"/);
+    assert.doesNotMatch(staleTool, /data-live-start=/);
+
+    // Recovery clears warning, removes stale markers, and applies idle status
+    harness.runPollTimer();
+    await harness.flush();
+    const recoveryPoll = findLatestPoll(harness.postedMessages);
+    assert.ok(recoveryPoll?.id);
+    harness.respond(recoveryPoll.id, {
+      structuredContent: {
+        conversation_id: "conv-stale",
+        workers: [
+          {
+            worker_id: "w-1",
+            name: "reviewer",
+            status: "idle",
+            model: "gemini-neon",
+            thought_level: "medium",
+            mode: "auto",
+            cwd: "/w",
+            last_seq: 2,
+          },
+        ],
+        active_worker_id: "w-1",
+        events: [
+          {
+            seq: 2,
+            ts: new Date(Date.now()).toISOString(),
+            type: "tool_call_update",
+            tool_call_id: "tc-1",
+            title: "run_tests",
+            status: "completed",
+          },
+        ],
+        pending_permissions: [],
+        next_seq: 2,
+      },
+    });
+    await harness.flush();
+
+    assert.equal(warningsBar.style.display, "none");
+    assert.equal(warningsBar.getAttribute("role"), null);
+    assert.match(switcher.children[0]?.children[0]?.innerHTML ?? "", /class="dot idle"/);
+    assert.doesNotMatch(switcher.children[0]?.children[0]?.title ?? "", /\(stale\)/);
+    assert.match(getSummaryHtml(), /Worked for /);
+    assert.doesNotMatch(getSummaryHtml(), /\bstale\b/);
+  });
+
+  it("treats isError and missing/invalid structuredContent responses as poll failures and resets counter on success", async () => {
+    const harness = createSidebarHarness({ autoInit: true, conversationId: "conv-err-res" });
+    await harness.flush();
+
+    const warningsBar = harness.getEl("warningsBar") as {
+      style: { display?: string };
+      textContent: string;
+    };
+
+    const replyPoll = async (result: unknown) => {
+      const poll = findLatestPoll(harness.postedMessages);
+      assert.ok(poll?.id);
+      harness.respond(poll.id, result);
+      await harness.flush();
+    };
+
+    // 1. isError with structuredContent still counts as failure
+    await replyPoll({
+      isError: true,
+      content: [{ type: "text", text: "Unknown tool: poll_events" }],
+      structuredContent: { conversation_id: "conv-err-res", workers: [] },
+    });
+    assert.equal(warningsBar.style.display, "none");
+
+    // 2. Missing structuredContent counts as failure
+    harness.runPollTimer();
+    await harness.flush();
+    await replyPoll({});
+    assert.equal(warningsBar.style.display, "none");
+
+    // 3. Valid poll resets the failure counter
+    harness.runPollTimer();
+    await harness.flush();
+    await replyPoll({
+      structuredContent: { conversation_id: "conv-err-res", workers: [] },
+    });
+    assert.equal(warningsBar.style.display, "none");
+
+    // 4. Three consecutive malformed/error responses trigger warning with truncated text
+    const longErr = `MCP error:\n  ${"x".repeat(160)}`;
+    harness.runPollTimer();
+    await harness.flush();
+    await replyPoll({ structuredContent: [] });
+    assert.equal(warningsBar.style.display, "none");
+
+    harness.runPollTimer();
+    await harness.flush();
+    await replyPoll({});
+    assert.equal(warningsBar.style.display, "none");
+
+    harness.runPollTimer();
+    await harness.flush();
+    await replyPoll({
+      isError: true,
+      content: [{ type: "text", text: longErr }],
+    });
+    assert.equal(warningsBar.style.display, "block");
+    assert.match(warningsBar.textContent, /Polling disconnected/);
+    assert.match(warningsBar.textContent, /MCP error: x+…\)\. Reload the panel/);
+    assert.ok(warningsBar.textContent.length < 220);
+  });
+
+  it("ignores in-flight poll failure from a previous conversation scope", async () => {
+    const harness = createSidebarHarness({ autoInit: true, conversationId: "conv-old" });
+    await harness.flush();
+
+    const warningsBar = harness.getEl("warningsBar") as { style: { display?: string } };
+
+    // Fail two polls in conv-old so pollFailureCount reaches POLL_ERROR_THRESHOLD - 1 (2)
+    for (let i = 0; i < 2; i += 1) {
+      const poll = findLatestPoll(harness.postedMessages);
+      assert.ok(poll?.id);
+      harness.sendFromHost({
+        jsonrpc: "2.0",
+        id: poll.id,
+        error: { code: -32000, message: `old scope error ${i + 1}` },
+      });
+      await harness.flush();
+      assert.equal(warningsBar.style.display, "none");
+      harness.runPollTimer();
+      await harness.flush();
+    }
+
+    // Leave the 3rd poll in conv-old in flight, then switch host scope to conv-new
+    const thirdOldPoll = findLatestPoll(harness.postedMessages);
+    assert.ok(thirdOldPoll?.id);
+
+    harness.sendFromHost({
+      jsonrpc: "2.0",
+      method: "ui/notifications/host-context-changed",
+      params: { conversationId: "conv-new" },
+    });
+    await harness.flush();
+
+    // Rejecting the 3rd old-scope poll must not trip the stale threshold in conv-new
+    harness.sendFromHost({
+      jsonrpc: "2.0",
+      id: thirdOldPoll.id,
+      error: { code: -32000, message: "old scope error 3" },
+    });
+    await harness.flush();
+
+    assert.equal(warningsBar.style.display, "none");
+  });
+});
