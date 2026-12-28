@@ -445,14 +445,21 @@ test.describe("Tether sidebar behavior", () => {
     };
     const workerNone = { ...WORKER_DB };
 
+    const workers = [workerNormal, workerWarn, workerHigh, workerNone];
     const harness = await mountSidebar(page, {
       hostContext: THEME_PRESETS.defaultDark,
-      initialPoll: makePollPayload({
-        workers: [workerNormal, workerWarn, workerHigh, workerNone],
-        active_worker_id: workerNormal.worker_id,
-        events: AUTH_EVENTS,
-        next_seq: 10,
-      }),
+      initialPoll: (args) => {
+        const selected =
+          typeof args.worker_id === "string" && workers.some((w) => w.worker_id === args.worker_id)
+            ? args.worker_id
+            : workerNormal.worker_id;
+        return makePollPayload({
+          workers,
+          active_worker_id: selected,
+          events: AUTH_EVENTS,
+          next_seq: 10,
+        });
+      },
     });
 
     const indicator = harness.frame.locator("#contextUsage");
