@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { VERSION } from "./version.ts";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 export const DEFAULT_UI_DIR = path.resolve(__dirname, "..", "ui");
@@ -55,7 +56,7 @@ export function assembleSidebarHtml(uiDir = DEFAULT_UI_DIR): string {
     stripModuleSyntax(fs.readFileSync(path.join(uiDir, relPath), "utf8")),
   ).join("\n\n");
 
-  const wrappedScript = `(() => {\n${scriptBody}\n})();`;
+  const wrappedScript = `(() => {\nconst APP_VERSION = ${JSON.stringify(VERSION)};\n\n${scriptBody}\n})();`;
 
   return template.replace("{{STYLES}}", () => styles).replace("{{SCRIPT}}", () => wrappedScript);
 }

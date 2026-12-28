@@ -3,6 +3,7 @@ import { handleToolCall, toolError } from "./mcp-handlers.ts";
 import { SIDEBAR_RESOURCE_META, TOOLS } from "./mcp-tools.ts";
 import { readSidebarHtml } from "./sidebar-html.ts";
 import { UI_MIME_TYPE, UI_RESOURCE_URI } from "./types.ts";
+import { VERSION } from "./version.ts";
 
 function send(msg: unknown): void {
   process.stdout.write(`${JSON.stringify(msg)}\n`);
@@ -39,7 +40,7 @@ async function handleRequest(msg: {
         },
         serverInfo: {
           name: "telra",
-          version: "0.1.0",
+          version: VERSION,
         },
       },
     });

@@ -4,6 +4,14 @@
   "version": "0.1.0",
   "description": "Spawn agy acp worker sessions with exact model, thought_level, and mode settings, and monitor, approve permissions, and steer running workers mid-turn in a persistent aux_pane sidebar.",
   "logo": "assets/logo.svg",
+  "author": {
+    "name": "Eduard Dudar",
+    "url": "https://github.com/edudar"
+  },
+  "homepage": "https://github.com/edudar-dev/telra",
+  "repository": "https://github.com/edudar-dev/telra",
+  "license": "MIT",
+  "keywords": ["agents", "orchestration", "mcp-apps", "workers"],
   "suggestedPrompts": [
     "Spawn a worker to audit this repository and report findings in the Telra pane",
     "Open the Telra sidebar to monitor and steer active worker sessions",

@@ -1,6 +1,7 @@
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import readline from "node:readline";
 import type { PermissionOption } from "./types.ts";
+import { VERSION } from "./version.ts";
 
 export interface JsonRpcRequest {
   jsonrpc: "2.0";
@@ -278,7 +279,7 @@ export class AcpClient {
       clientCapabilities: {},
       clientInfo: {
         name: "telra",
-        version: "0.1.0",
+        version: VERSION,
       },
     });
     this.initialized = true;

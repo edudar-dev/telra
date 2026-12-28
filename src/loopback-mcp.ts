@@ -11,6 +11,7 @@ import {
   type SpawnWorkerResult,
   type WorkerResultPayload,
 } from "./types.ts";
+import { VERSION } from "./version.ts";
 
 export type BusSpawnWorkerInput = Omit<SpawnWorkerInput, "conversation_id" | "parent_worker_id">;
 
@@ -393,7 +394,7 @@ export class LoopbackMcpServer {
         sendJsonRpcResult(res, id, {
           protocolVersion: "2024-11-05",
           capabilities: { tools: {} },
-          serverInfo: { name: "telra_bus", version: "0.1.0" },
+          serverInfo: { name: "telra_bus", version: VERSION },
         });
         return;
       }
