@@ -233,24 +233,19 @@ function mergePollResult(data, expectedConvId) {
 }
 
 function extractPollErrorMessage(errOrRes) {
-  let raw = "";
-  if (errOrRes && typeof errOrRes.message === "string" && errOrRes.message.trim()) {
-    raw = errOrRes.message;
-  } else if (errOrRes && Array.isArray(errOrRes.content)) {
-    const textItem = errOrRes.content.find(
-      (item) => item && typeof item.text === "string" && item.text.trim(),
-    );
-    if (textItem) raw = textItem.text;
-  } else if (errOrRes?.structuredContent && typeof errOrRes.structuredContent === "object") {
-    const sc = errOrRes.structuredContent;
-    if (sc.error && typeof sc.error === "object" && typeof sc.error.message === "string") {
-      raw = sc.error.message;
-    } else if (typeof sc.error === "string") {
-      raw = sc.error;
-    } else if (typeof sc.message === "string") {
-      raw = sc.message;
-    }
-  }
+  // toolError() sends the whole payload as JSON in `content`, so the structured message wins.
+  const sc = errOrRes?.structuredContent;
+  const textItem = Array.isArray(errOrRes?.content)
+    ? errOrRes.content.find((item) => typeof item?.text === "string" && item.text.trim())
+    : null;
+  const candidates = [
+    errOrRes?.message,
+    sc?.error?.message,
+    sc?.error,
+    sc?.message,
+    textItem?.text,
+  ];
+  const raw = candidates.find((c) => typeof c === "string" && c.trim()) || "";
   const normalized = raw.replace(/\s+/g, " ").trim();
   if (normalized) {
     return normalized.length > POLL_ERROR_MAX_LENGTH

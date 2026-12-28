@@ -326,6 +326,7 @@ describe("About dialog sidebar integration", () => {
       assert.ok(latest?.id);
       h.respond(latest.id, {
         isError: true,
+        content: [{ type: "text", text: '{"error":{"code":"DAEMON_ERROR"}}' }],
         structuredContent: {
           error: { message: `HTTP 503 Bearer secret-${i}` },
         },
