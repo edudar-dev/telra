@@ -268,15 +268,22 @@ function renderConfigBar(worker) {
   els.configBar.style.display = "flex";
   const meta = findModelMeta(worker.model);
   const effortLabel = formatEffort(worker.thought_level || meta.defaultEffort);
-  els.modelPickerLabel.innerHTML = `${sparkleSvg("trigger")}<span class="model-name">${escapeHtml(meta.name)}</span> <span class="model-effort">${escapeHtml(effortLabel)}</span>`;
+  const modelNameHtml = meta.name.startsWith("Gemini ")
+    ? `<span class="model-vendor">Gemini </span>${escapeHtml(meta.name.slice("Gemini ".length))}`
+    : escapeHtml(meta.name);
+  els.modelPickerLabel.innerHTML = `${sparkleSvg("trigger")}<span class="model-name">${modelNameHtml}</span> <span class="model-effort">${escapeHtml(effortLabel)}</span>`;
   els.modelPickerLabel.style.display = "inline-flex";
   els.modelPickerLabel.style.alignItems = "center";
   els.modelPickerLabel.style.gap = "6px";
+  els.modelPickerBtn.setAttribute("aria-label", `${meta.name} ${effortLabel}`);
+  els.modelPickerBtn.title = `${meta.name} ${effortLabel}`;
   const permMeta = findPermMeta(worker.mode || "auto");
-  els.permPickerLabel.innerHTML = `${permMeta.smIcon}<span>${escapeHtml(permMeta.label)}</span>`;
+  els.permPickerLabel.innerHTML = `${permMeta.smIcon}<span class="perm-label-text">${escapeHtml(permMeta.label)}</span>`;
   els.permPickerLabel.style.display = "inline-flex";
   els.permPickerLabel.style.alignItems = "center";
   els.permPickerLabel.style.gap = "5px";
+  els.permPickerBtn.setAttribute("aria-label", `Local Permissions: ${permMeta.label}`);
+  els.permPickerBtn.title = `Local Permissions: ${permMeta.label}`;
   state.lastConfigWorkerId = worker.worker_id;
   renderModelPopover(worker);
   renderPermPopover(worker);
