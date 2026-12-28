@@ -22,8 +22,9 @@ interface PackageManifest {
 }
 
 export function buildRelease(rootDir: string, outDir: string): Release {
+  // The manifest comes from HEAD like the archive, so their versions cannot differ.
   const pkg = JSON.parse(
-    fs.readFileSync(path.join(rootDir, "package.json"), "utf8"),
+    execFileSync("git", ["show", "HEAD:package.json"], { cwd: rootDir, encoding: "utf8" }),
   ) as PackageManifest;
   const archiveName = `${pkg.name}-${pkg.version}.zip`;
   const release: Release = {

@@ -8,9 +8,12 @@ import { after, before, describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import { buildRelease, type Release } from "../scripts/build-release.ts";
 import { smokeRelease } from "../scripts/smoke-release.ts";
-import { VERSION } from "../src/version.ts";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+// The build packages HEAD, so expectations come from HEAD, not an edited working tree.
+const { version: VERSION } = JSON.parse(
+  execFileSync("git", ["show", "HEAD:package.json"], { cwd: ROOT, encoding: "utf8" }),
+) as { version: string };
 
 describe("release build", () => {
   let outDir: string;
@@ -44,6 +47,17 @@ describe("release build", () => {
       "src",
       "ui",
     ]);
+  });
+
+  it("labels the archive with the committed version, not an uncommitted bump", () => {
+    const clone = path.join(outDir, "clone");
+    execFileSync("git", ["clone", "--quiet", ROOT, clone]);
+    const manifest = path.join(clone, "package.json");
+    const bumped = { ...JSON.parse(fs.readFileSync(manifest, "utf8")), version: "99.0.0" };
+    fs.writeFileSync(manifest, JSON.stringify(bumped));
+
+    const built = buildRelease(clone, path.join(outDir, "bumped"));
+    assert.equal(path.basename(built.archive), `telra-${VERSION}.zip`);
   });
 
   it("publishes the archive checksum in SHA256SUMS.txt and the marketplace catalog", () => {
