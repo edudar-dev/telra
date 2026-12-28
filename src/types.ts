@@ -1,6 +1,6 @@
 export const UI_RESOURCE_URI = "ui://tether/sidebar.html";
 export const UI_MIME_TYPE = "text/html;profile=mcp-app";
-export const AUX_PANE_TITLE = "Workers";
+export const AUX_PANE_TITLE = "Tether";
 export const AUX_PANE_TAB_KEY = "resourceUri";
 
 export const CONFIG_OPTION_ORDER = ["model", "thought_level", "mode"] as const;
@@ -108,6 +108,23 @@ export interface MainInboxMessage {
   sender: string;
   body: string;
   ts: string;
+}
+
+export type PostMessageDelivery =
+  | "main_inbox"
+  | "immediate"
+  | "queued"
+  | "recipient_not_found"
+  | "ambiguous_recipient"
+  | "recipient_closed";
+
+export interface PostMessageResult {
+  ok: boolean;
+  delivered: PostMessageDelivery;
+  message_id: string;
+  resolved_worker_id?: string;
+  resolved_name?: string;
+  candidates?: Array<{ worker_id: string; name: string }>;
 }
 
 export interface ConversationSummary {

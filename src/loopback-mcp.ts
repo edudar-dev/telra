@@ -1,17 +1,12 @@
 import crypto from "node:crypto";
 import http from "node:http";
+import type { PostMessageResult } from "./types.ts";
 
 export type PostMessageHandler = (
   senderWorkerId: string,
   recipient: string,
   body: string,
-) =>
-  | Promise<{ ok: boolean; delivered: string; message_id: string }>
-  | {
-      ok: boolean;
-      delivered: string;
-      message_id: string;
-    };
+) => Promise<PostMessageResult> | PostMessageResult;
 
 export class LoopbackMcpServer {
   private server: http.Server | null = null;
@@ -119,11 +114,15 @@ export class LoopbackMcpServer {
                 {
                   name: "post_message",
                   description:
-                    'Send a message to another worker (recipient=worker_id) or to the main orchestrator inbox (recipient="main").',
+                    'Send a message to another worker (recipient=worker_id or worker name, with or without leading @) or to the main orchestrator inbox (recipient="main").',
                   inputSchema: {
                     type: "object",
                     properties: {
-                      recipient: { type: "string", description: 'Target worker_id or "main"' },
+                      recipient: {
+                        type: "string",
+                        description:
+                          'Target worker_id, worker name (with or without leading @), or "main"',
+                      },
                       body: { type: "string", description: "Message text" },
                     },
                     required: ["recipient", "body"],
@@ -179,6 +178,7 @@ export class LoopbackMcpServer {
               jsonrpc: "2.0",
               id,
               result: {
+                ...(outcome.ok ? {} : { isError: true }),
                 content: [{ type: "text", text: JSON.stringify(outcome) }],
                 structuredContent: outcome,
               },
