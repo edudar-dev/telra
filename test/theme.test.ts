@@ -1664,6 +1664,15 @@ describe("sidebar unscoped conversation discovery & host lock-in", () => {
       html,
       /\.msg-card\.user\s*\{[^}]*align-self:\s*flex-end[^}]*border-radius:\s*18px/s,
     );
+    assert.match(html, /function ensureWebFonts\(/);
+    assert.match(html, /--font:\s*var\(--font-sans,\s*"Google Sans"/);
+    assert.match(html, /--mono:\s*var\(--font-mono,\s*"Google Sans Code"/);
+    const mcpServerSrc = fs.readFileSync(
+      path.resolve(path.dirname(SIDEBAR_HTML_PATH), "../src/mcp-server.ts"),
+      "utf8",
+    );
+    assert.match(mcpServerSrc, /https:\/\/fonts\.googleapis\.com/);
+    assert.match(mcpServerSrc, /https:\/\/fonts\.gstatic\.com/);
   });
 
   it("renders multi-row GFM markdown tables with file-ref chips and inline code in tbody", async () => {

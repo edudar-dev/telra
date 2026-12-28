@@ -53,8 +53,8 @@
     --scrollbar-thumb: var(--border-primary);
     --surface-shadow-md: var(--shadow-md, var(--shadow-md-fallback));
     --surface-shadow-lg: var(--shadow-lg, var(--shadow-lg-fallback));
-    --font: var(--font-sans, "Google Sans Flex", "Inter", -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, "Segoe UI", sans-serif);
-    --mono: var(--font-mono, "JetBrains Mono", "Geist Mono", "SF Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace);
+    --font: var(--font-sans, "Google Sans", "Google Sans Flex", "Inter", -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, "Segoe UI", sans-serif);
+    --mono: var(--font-mono, "Google Sans Code", "JetBrains Mono", "Geist Mono", "SF Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace);
     --text-xs: var(--font-text-xs-size, 11px);
     --text-xs-lh: var(--font-text-xs-line-height, 1.4);
     --text-sm: var(--font-text-sm-size, 12.5px);
@@ -2013,6 +2013,47 @@
         existing.remove();
       }
     }
+
+    ensureWebFonts(
+      hostContext.styles && hostContext.styles.variables && typeof hostContext.styles.variables === "object"
+        ? hostContext.styles.variables
+        : {},
+      Boolean(document.getElementById("host-fonts")),
+    );
+  }
+
+  function ensureWebFonts(hostVars, hasHostFontCss) {
+    const existing = document.getElementById("tether-web-fonts");
+    if (hasHostFontCss) {
+      if (existing) existing.remove();
+      return;
+    }
+    const sans = String((hostVars && hostVars["--font-sans"]) || "").toLowerCase();
+    const mono = String((hostVars && hostVars["--font-mono"]) || "").toLowerCase();
+    const families = [];
+    if (!sans || sans.includes("google sans")) {
+      families.push("Google Sans:wght@400;500;600;700");
+    }
+    if (sans.includes("inter")) {
+      families.push("Inter:wght@400;500;600;700");
+    }
+    if (!mono || mono.includes("google sans code")) {
+      families.push("Google Sans Code:wght@400;500;600");
+    }
+    if (families.length === 0) {
+      if (existing) existing.remove();
+      return;
+    }
+    const url = new URL("/css2", "https://fonts.googleapis.com");
+    for (const fam of families) url.searchParams.append("family", fam);
+    url.searchParams.set("display", "swap");
+    const href = url.toString();
+    if (existing && existing.getAttribute("href") === href) return;
+    const link = existing || document.createElement("link");
+    link.id = "tether-web-fonts";
+    link.rel = "stylesheet";
+    link.setAttribute("href", href);
+    if (!existing) document.head.appendChild(link);
   }
 
   if (typeof window.matchMedia === "function") {
