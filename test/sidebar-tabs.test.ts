@@ -654,7 +654,7 @@ describe("polling error handling and stale status", () => {
     assert.equal(warningsBar.getAttribute("role"), "status");
     assert.match(warningsBar.textContent, /Polling disconnected/);
     assert.match(warningsBar.textContent, /RPC timeout: poll_events/);
-    assert.match(warningsBar.textContent, /Reload the panel/);
+    assert.match(warningsBar.textContent, /Retrying automatically/);
 
     const tabBtn = switcher.children[0]?.children[0];
     assert.match(tabBtn?.innerHTML ?? "", /class="dot running stale"/);
@@ -773,7 +773,7 @@ describe("polling error handling and stale status", () => {
     });
     assert.equal(warningsBar.style.display, "block");
     assert.match(warningsBar.textContent, /Polling disconnected/);
-    assert.match(warningsBar.textContent, /MCP error: x+…\)\. Reload the panel/);
+    assert.match(warningsBar.textContent, /MCP error: x+…\)\. Retrying automatically/);
     assert.ok(warningsBar.textContent.length < 220);
   });
 

@@ -237,16 +237,26 @@ function extractPollErrorMessage(errOrRes) {
 }
 
 function recordPollFailure(message) {
-  const prevStale = state.pollStale;
-  const prevError = state.pollError;
   state.pollFailureCount += 1;
   state.pollError = message || null;
   if (state.pollFailureCount >= POLL_ERROR_THRESHOLD) {
     state.pollStale = true;
   }
-  if (state.pollStale !== prevStale || (state.pollStale && state.pollError !== prevError)) {
-    render();
-  }
+  // While stale, every failure changes the attempt number in the warning.
+  if (state.pollStale) render();
+}
+
+function getPollRetryAttempt() {
+  return state.pollFailureCount - POLL_ERROR_THRESHOLD + 1;
+}
+
+function getPollRetryDelayMs() {
+  const delay = POLL_RETRY_BASE_DELAY_MS * 2 ** (getPollRetryAttempt() - 1);
+  return Math.min(delay, POLL_RETRY_MAX_DELAY_MS);
+}
+
+function retryPollNowIfStale() {
+  if (connected && state.pollStale) void pollOnce(true);
 }
 
 function resetPollFailures() {
@@ -267,7 +277,8 @@ function scheduleNextPoll() {
       w.status === "needs_permission" ||
       w.status === "starting",
   );
-  const delay = hasActive && !state.pollStale ? 400 : 1500;
+  const healthyDelay = hasActive ? POLL_ACTIVE_DELAY_MS : POLL_IDLE_DELAY_MS;
+  const delay = state.pollStale ? getPollRetryDelayMs() : healthyDelay;
   state.pollTimer = setTimeout(() => void pollOnce(false), delay);
 }
 

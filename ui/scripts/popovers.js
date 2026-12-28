@@ -363,9 +363,10 @@ function renderWarningsBar(worker) {
     els.warningsBar.style.display = "block";
     els.warningsBar.classList.remove("error");
     els.warningsBar.setAttribute("role", "status");
-    els.warningsBar.textContent = state.pollError
-      ? `Polling disconnected — status may be stale (${state.pollError}). Reload the panel to reconnect.`
-      : "Polling disconnected — status may be stale. Reload the panel to reconnect.";
+    const cause = state.pollError ? ` (${state.pollError})` : "";
+    const reloadHint =
+      getPollRetryDelayMs() >= POLL_RETRY_MAX_DELAY_MS ? " Reload the panel if this persists." : "";
+    els.warningsBar.textContent = `Polling disconnected — status may be stale${cause}. Retrying automatically (attempt ${getPollRetryAttempt()}).${reloadHint}`;
   } else {
     const parts = [];
     if (worker?.warnings && worker.warnings.length > 0) {
