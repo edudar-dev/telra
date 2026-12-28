@@ -100,6 +100,8 @@ export function createSidebarHarness(opts: SidebarHarnessOptions = {}) {
         children.push(child);
         return child;
       },
+      contains: (target: unknown) =>
+        target === el || children.includes(target as Record<string, unknown>),
       querySelector: () => null,
       querySelectorAll: () => [],
       closest: () => null,
@@ -131,6 +133,7 @@ export function createSidebarHarness(opts: SidebarHarnessOptions = {}) {
     },
   };
 
+  const docListeners = new Map<string, Array<(...args: unknown[]) => void>>();
   const documentObj = {
     documentElement: docEl,
     head: {
@@ -148,7 +151,11 @@ export function createSidebarHarness(opts: SidebarHarnessOptions = {}) {
     },
     createElement: (tag: string) => makeEl(tag),
     createDocumentFragment: () => makeEl("fragment"),
-    addEventListener: () => {},
+    addEventListener: (type: string, fn: (...args: unknown[]) => void) => {
+      const list = docListeners.get(type) ?? [];
+      list.push(fn);
+      docListeners.set(type, list);
+    },
     querySelectorAll: () => [],
   };
 
@@ -232,6 +239,9 @@ export function createSidebarHarness(opts: SidebarHarnessOptions = {}) {
     respond,
     flush,
     triggerSystemThemeChange,
+    dispatchDoc: (type: string, event: Record<string, unknown> = {}) => {
+      for (const fn of docListeners.get(type) ?? []) fn(event);
+    },
     getEl: (id: string) => documentObj.getElementById(id) as Record<string, unknown>,
   };
 }

@@ -91,12 +91,18 @@
   justify-content: center;
   width: 28px;
   height: 28px;
+  padding: 0;
+  border: none;
   border-radius: 999px;
+  background: transparent;
   color: var(--text-primary);
+  font: inherit;
+  cursor: pointer;
   flex-shrink: 0;
   transition: background 120ms ease;
 }
-.context-usage:hover {
+.context-usage:hover,
+.context-usage[aria-expanded="true"] {
   background: var(--bg-tertiary);
 }
 .context-usage[data-level="warn"] {
@@ -156,6 +162,7 @@
   .composer,
   .perm-popover,
   .model-popover,
+  .context-popover,
   .effort-flyout,
   .mention-popover,
   .toast {
@@ -169,5 +176,16 @@
   }
   .context-usage-fill {
     stroke: CanvasText;
+  }
+  .context-bar-track {
+    background: GrayText;
+    border: 1px solid CanvasText;
+  }
+  .context-bar-segment,
+  .context-legend-dot.used {
+    background: CanvasText;
+  }
+  .context-legend-dot.free {
+    border-color: GrayText;
   }
 }

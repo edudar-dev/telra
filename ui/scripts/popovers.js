@@ -12,6 +12,99 @@ function closePermPicker() {
   els.permPickerBtn.setAttribute("aria-expanded", "false");
 }
 
+function parseContextUsage(worker) {
+  const usage = worker?.context_usage;
+  if (
+    usage &&
+    typeof usage.used === "number" &&
+    Number.isFinite(usage.used) &&
+    usage.used >= 0 &&
+    typeof usage.size === "number" &&
+    Number.isFinite(usage.size) &&
+    usage.size >= 1
+  ) {
+    const rawPct = (usage.used / usage.size) * 100;
+    const pct = Math.round(rawPct);
+    const fillPct = Math.min(100, Math.max(0, rawPct));
+    const level =
+      rawPct >= CONTEXT_USAGE_HIGH_PCT
+        ? "high"
+        : rawPct >= CONTEXT_USAGE_WARN_PCT
+          ? "warn"
+          : "normal";
+    const free = Math.max(0, usage.size - usage.used);
+    const valueText = `${usage.used.toLocaleString()} / ${usage.size.toLocaleString()} tokens (${pct}%)`;
+    return {
+      used: usage.used,
+      size: usage.size,
+      free,
+      pct,
+      fillPct,
+      level,
+      valueText,
+    };
+  }
+  return null;
+}
+
+function closeContextPopover() {
+  state.contextPopoverOpen = false;
+  if (els.contextPopover) {
+    els.contextPopover.classList.remove("open");
+    els.contextPopover.innerHTML = "";
+    delete els.contextPopover.dataset.level;
+  }
+  if (els.contextUsage) {
+    els.contextUsage.setAttribute("aria-expanded", "false");
+  }
+}
+
+function renderContextPopover(worker) {
+  const parsed = parseContextUsage(worker);
+  if (!state.contextPopoverOpen || !parsed || !els.contextPopover) {
+    if (els.contextPopover) {
+      els.contextPopover.classList.remove("open");
+      els.contextPopover.innerHTML = "";
+      delete els.contextPopover.dataset.level;
+    }
+    if (els.contextUsage) {
+      els.contextUsage.setAttribute("aria-expanded", "false");
+    }
+    if (!parsed) {
+      state.contextPopoverOpen = false;
+    }
+    return;
+  }
+  els.contextPopover.classList.add("open");
+  els.contextPopover.dataset.level = parsed.level;
+  if (els.contextUsage) {
+    els.contextUsage.setAttribute("aria-expanded", "true");
+  }
+  const usedLabel = formatCompactTokens(parsed.used);
+  const sizeLabel = formatCompactTokens(parsed.size);
+  const freeLabel = formatCompactTokens(parsed.free);
+  els.contextPopover.innerHTML = `
+    <div class="context-popover-title">Context Window</div>
+    <div class="context-popover-summary">
+      <span class="context-popover-pct">${parsed.pct}% used</span>
+      <span class="context-popover-total">${escapeHtml(usedLabel)} of ${escapeHtml(sizeLabel)} tokens</span>
+    </div>
+    <div class="context-bar-track" role="meter" aria-label="Context usage" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(parsed.fillPct)}" aria-valuetext="${escapeHtml(parsed.valueText)}">
+      <div class="context-bar-segment" style="width:${parsed.fillPct.toFixed(1)}%"></div>
+    </div>
+    <div class="context-popover-rows">
+      <div class="context-popover-row">
+        <span class="context-popover-label"><span class="context-legend-dot used" aria-hidden="true"></span><span>Used</span></span>
+        <span class="context-popover-value">${escapeHtml(usedLabel)}</span>
+      </div>
+      <div class="context-popover-row">
+        <span class="context-popover-label"><span class="context-legend-dot free" aria-hidden="true"></span><span>Free</span></span>
+        <span class="context-popover-value">${escapeHtml(freeLabel)}</span>
+      </div>
+    </div>
+  `;
+}
+
 function renderPermPopover(worker) {
   if (!state.permOpen || !worker) {
     els.permPopover.classList.remove("open");

@@ -30,6 +30,22 @@ export function formatShortConvId(id) {
   return text.length <= 12 ? text : `${text.slice(0, 8)}…`;
 }
 
+export function formatCompactTokens(count) {
+  if (typeof count !== "number" || !Number.isFinite(count) || count <= 0) {
+    return "0";
+  }
+  if (count < 1000) {
+    return String(Math.round(count));
+  }
+  if (count < 1_000_000) {
+    const k = count / 1000;
+    const rounded = k.toFixed(1).replace(/\.0$/, "");
+    if (rounded === "1000") return "1M";
+    return `${rounded}K`;
+  }
+  return `${(count / 1_000_000).toFixed(1).replace(/\.0$/, "")}M`;
+}
+
 export function formatRelativeTime(iso, nowMs = Date.now()) {
   const ms = parseTs(iso);
   if (!ms) return "";

@@ -16,6 +16,7 @@ const els = {
   interruptBtn: document.getElementById("interruptBtn"),
   contextUsage: document.getElementById("contextUsage"),
   contextUsageFill: document.getElementById("contextUsageFill"),
+  contextPopover: document.getElementById("contextPopover"),
   toast: document.getElementById("toast"),
 };
 
