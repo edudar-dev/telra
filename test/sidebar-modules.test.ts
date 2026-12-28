@@ -1,0 +1,315 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { describe, it } from "node:test";
+import {
+  assembleSidebarHtml,
+  DEFAULT_UI_DIR,
+  readSidebarHtml,
+  SCRIPT_FILES,
+  STYLE_FILES,
+  stripModuleSyntax,
+} from "../src/sidebar-html.ts";
+
+async function loadUiModule<T>(name: string): Promise<T> {
+  const url = new URL(`../ui/scripts/${name}.js`, import.meta.url).href;
+  return (await import(url)) as T;
+}
+
+describe("sidebar HTML assembly", () => {
+  it("assembles a self-contained HTML document with valid inline JS and no external runtime fetches", () => {
+    const html = assembleSidebarHtml();
+    assert.match(html, /^<!doctype html>/i);
+    assert.ok(html.includes("<style>"));
+    assert.ok(html.includes("<script>"));
+    assert.doesNotMatch(html, /\{\{STYLES\}\}/);
+    assert.doesNotMatch(html, /\{\{SCRIPT\}\}/);
+    assert.doesNotMatch(html, /<link\s+rel="stylesheet"/);
+    assert.doesNotMatch(html, /<script\s+src=/);
+
+    // Every style and script module contributes to the assembled document
+    assert.ok(STYLE_FILES.length >= 5);
+    assert.ok(SCRIPT_FILES.length >= 10);
+
+    // Inline script must parse cleanly as valid JavaScript
+    const match = html.match(/<script>([\s\S]*?)<\/script>/);
+    const script = match?.[1];
+    assert.ok(script, "expected inline <script> block");
+    assert.doesNotThrow(() => new Function(script));
+    // No stray ES module syntax left inside the IIFE
+    assert.doesNotMatch(script, /^\s*import\s+/m);
+    assert.doesNotMatch(script, /^\s*export\s+/m);
+  });
+
+  it("strips single-line, multi-line, and named ES module syntax cleanly", () => {
+    const sample = [
+      `import { a, b } from "./format.js";`,
+      `import {`,
+      `  c,`,
+      `  d,`,
+      `} from "./state.js";`,
+      `export const X = 1;`,
+      `export function greet(name) { return name; }`,
+      `export async function run() { return 2; }`,
+    ].join("\n");
+
+    const stripped = stripModuleSyntax(sample);
+    assert.doesNotMatch(stripped, /\bimport\b/);
+    assert.doesNotMatch(stripped, /\bexport\b/);
+    assert.match(stripped, /const X = 1;/);
+    assert.match(stripped, /function greet\(name\)/);
+    assert.match(stripped, /async function run\(\)/);
+  });
+
+  it("supports TETHER_SIDEBAR_HTML pointing to a custom file, modular directory, or legacy sidebar.html", () => {
+    const prev = process.env.TETHER_SIDEBAR_HTML;
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "tether-sidebar-test-"));
+    try {
+      // 1) Custom single HTML file override
+      const customFile = path.join(tmpDir, "custom.html");
+      fs.writeFileSync(customFile, "<!doctype html><html><body>custom-override</body></html>");
+      process.env.TETHER_SIDEBAR_HTML = customFile;
+      assert.equal(readSidebarHtml(), "<!doctype html><html><body>custom-override</body></html>");
+
+      // 2) Directory pointing to modular ui/ root
+      process.env.TETHER_SIDEBAR_HTML = DEFAULT_UI_DIR;
+      assert.equal(readSidebarHtml(), assembleSidebarHtml(DEFAULT_UI_DIR));
+
+      // 3) Legacy directory containing sidebar.html (no template.html)
+      const legacyDir = path.join(tmpDir, "legacy-ui");
+      fs.mkdirSync(legacyDir);
+      fs.writeFileSync(path.join(legacyDir, "sidebar.html"), "<html>legacy-sidebar</html>");
+      process.env.TETHER_SIDEBAR_HTML = legacyDir;
+      assert.equal(readSidebarHtml(), "<html>legacy-sidebar</html>");
+
+      // 4) Legacy `<uiDir>/sidebar.html` path falls back to modular assembly
+      process.env.TETHER_SIDEBAR_HTML = path.join(DEFAULT_UI_DIR, "sidebar.html");
+      assert.equal(readSidebarHtml(), assembleSidebarHtml(DEFAULT_UI_DIR));
+
+      // 5) Unset env falls back to default modular assembly
+      delete process.env.TETHER_SIDEBAR_HTML;
+      assert.equal(readSidebarHtml(), assembleSidebarHtml());
+    } finally {
+      if (prev === undefined) {
+        delete process.env.TETHER_SIDEBAR_HTML;
+      } else {
+        process.env.TETHER_SIDEBAR_HTML = prev;
+      }
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("ui/scripts/format.js", () => {
+  it("escapes HTML, formats durations/relative times, shortens IDs, and extracts conversation IDs", async () => {
+    const fmt = await loadUiModule<{
+      escapeHtml: (s: unknown) => string;
+      formatDuration: (ms: number, compact?: boolean) => string;
+      formatShortConvId: (id: string) => string;
+      formatRelativeTime: (iso: string) => string;
+      extractConversationId: (obj: unknown) => string;
+    }>("format");
+
+    assert.equal(
+      fmt.escapeHtml(`<a href="x">&test</a>`),
+      "&lt;a href=&quot;x&quot;&gt;&amp;test&lt;/a&gt;",
+    );
+    assert.equal(fmt.formatDuration(450), "<1s");
+    assert.equal(fmt.formatDuration(450, true), "450ms");
+    assert.equal(fmt.formatDuration(2400), "2s");
+    assert.equal(fmt.formatDuration(125_000), "2m 5s");
+    assert.equal(fmt.formatShortConvId("short-id"), "short-id");
+    assert.equal(fmt.formatShortConvId("12345678-aaaa-bbbb-cccc-999988887777"), "12345678…");
+    assert.equal(fmt.formatRelativeTime(new Date().toISOString()), "just now");
+    assert.equal(fmt.extractConversationId({ conversation_id: " conv-1 " }), "conv-1");
+    assert.equal(fmt.extractConversationId({ conversationId: "conv-2" }), "conv-2");
+    assert.equal(fmt.extractConversationId({ conversation: { id: "conv-3" } }), "conv-3");
+    assert.equal(fmt.extractConversationId(null), "");
+  });
+});
+
+describe("ui/scripts/markdown.js", () => {
+  it("parses file refs, builds file:// URLs, and renders markdown safely", async () => {
+    const md = await loadUiModule<{
+      parseFileRef: (
+        raw: string,
+        baseCwd?: string,
+      ) => {
+        fullPath: string;
+        href: string;
+        basename: string;
+        ext: string;
+        lineSuffix: string;
+      } | null;
+      toFileHref: (rawPath: string, lineSuffix?: string) => string;
+      renderMarkdown: (src: string, cwd?: string) => string;
+    }>("markdown");
+
+    assert.deepEqual(md.parseFileRef("src/mcp-server.ts:42", "/workspace/tether"), {
+      fullPath: "/workspace/tether/src/mcp-server.ts:42",
+      href: "file:///workspace/tether/src/mcp-server.ts#L42",
+      basename: "mcp-server.ts",
+      ext: "ts",
+      lineSuffix: "42",
+    });
+    assert.equal(md.parseFileRef("foo.bar()"), null);
+    assert.equal(md.parseFileRef("https://example.com/a.ts"), null);
+
+    assert.equal(
+      md.toFileHref("/workspace/tether/src/mcp-server.ts", "42"),
+      "file:///workspace/tether/src/mcp-server.ts#L42",
+    );
+    assert.equal(md.toFileHref("C:\\repo\\app.ts"), "file:///C:/repo/app.ts");
+
+    const rendered = md.renderMarkdown("Check **bold** and `src/types.ts:10` and `12ms`.", "/repo");
+    assert.match(rendered, /<strong>bold<\/strong>/);
+    assert.match(rendered, /href="file:\/\/\/repo\/src\/types\.ts#L10"/);
+    assert.match(rendered, /<code>12ms<\/code>/);
+  });
+});
+
+describe("ui/scripts/mentions.js", () => {
+  it("parses leading @mentions and builds active mention candidates", async () => {
+    const mentions = await loadUiModule<{
+      parseLeadingMention: (
+        text: string,
+        workers: Array<{ worker_id: string; name?: string; status: string }>,
+      ) => {
+        kind: string;
+        target: string;
+        label?: string;
+        body: string;
+        worker?: { worker_id: string };
+        candidates?: Array<{ worker_id: string }>;
+      } | null;
+      getMentionCandidates: (
+        query: string,
+        workers: Array<{ worker_id: string; name?: string; status: string }>,
+        activeWorkerId?: string | null,
+      ) => Array<{ name: string; id: string; status: string; insertToken: string }>;
+    }>("mentions");
+
+    const workers = [
+      { worker_id: "w-1", name: "implementer", status: "running" },
+      { worker_id: "w-2", name: "reviewer", status: "idle" },
+      { worker_id: "w-3", name: "dup", status: "idle" },
+      { worker_id: "w-4", name: "dup", status: "idle" },
+      { worker_id: "w-5", name: "archived", status: "closed" },
+    ];
+
+    assert.equal(mentions.parseLeadingMention("plain text", workers), null);
+    assert.deepEqual(mentions.parseLeadingMention("@main hello", workers), {
+      kind: "main",
+      target: "main",
+      label: "main",
+      body: "hello",
+    });
+
+    const single = mentions.parseLeadingMention("@reviewer check this", workers);
+    assert.equal(single?.kind, "worker");
+    assert.equal(single?.worker?.worker_id, "w-2");
+    assert.equal(single?.body, "check this");
+
+    const ambig = mentions.parseLeadingMention("@dup test", workers);
+    assert.equal(ambig?.kind, "ambiguous");
+    assert.equal(ambig?.candidates?.length, 2);
+
+    // Closed workers are not matched as active mention targets
+    assert.equal(mentions.parseLeadingMention("@archived ping", workers), null);
+
+    const allCandidates = mentions.getMentionCandidates("", workers, "w-1");
+    assert.ok(allCandidates.some((c) => c.insertToken === "main"));
+    assert.ok(allCandidates.some((c) => c.insertToken === "reviewer"));
+    // Duplicate worker names fall back to worker_id insertToken
+    assert.ok(allCandidates.some((c) => c.insertToken === "w-3"));
+    assert.ok(allCandidates.some((c) => c.insertToken === "w-4"));
+    // Active worker and closed worker are excluded from candidates
+    assert.ok(!allCandidates.some((c) => c.id === "w-1"));
+    assert.ok(!allCandidates.some((c) => c.id === "w-5"));
+  });
+});
+
+describe("ui/scripts/state.js", () => {
+  it("deduplicates merged events by seq, updates user_steer status, and excludes closed workers", async () => {
+    const mod = await loadUiModule<{
+      state: {
+        workers: Array<{ worker_id: string; status: string }>;
+        eventsByWorker: Map<string, Array<{ seq: number; type: string; status?: string }>>;
+        cursorByWorker: Map<string, number>;
+      };
+      applyWorkerEvents: (
+        eventsByWorker: Map<string, Array<{ seq: number; type: string; status?: string }>>,
+        cursorByWorker: Map<string, number>,
+        targetId: string,
+        events: Array<{ seq: number; type: string; status?: string; target_seq?: number }>,
+        nextSeq?: number,
+      ) => void;
+      getOpenWorkers: () => Array<{ worker_id: string; status: string }>;
+      clearConversationCache: () => void;
+    }>("state");
+
+    mod.clearConversationCache();
+    mod.state.workers = [
+      { worker_id: "w-1", status: "running" },
+      { worker_id: "w-2", status: "closed" },
+    ];
+    assert.deepEqual(
+      mod.getOpenWorkers().map((w) => w.worker_id),
+      ["w-1"],
+    );
+
+    mod.applyWorkerEvents(
+      mod.state.eventsByWorker,
+      mod.state.cursorByWorker,
+      "w-1",
+      [
+        { seq: 1, type: "user_prompt" },
+        { seq: 2, type: "user_steer", status: "pending" },
+      ],
+      2,
+    );
+    // Duplicate seq 1 must be ignored; user_steer_applied flips seq 2 status to applied
+    mod.applyWorkerEvents(
+      mod.state.eventsByWorker,
+      mod.state.cursorByWorker,
+      "w-1",
+      [
+        { seq: 1, type: "user_prompt" },
+        { seq: 3, type: "user_steer_applied", target_seq: 2, status: "applied" },
+      ],
+      3,
+    );
+
+    const stored = mod.state.eventsByWorker.get("w-1") ?? [];
+    assert.equal(stored.length, 3);
+    assert.equal(stored[1]?.status, "applied");
+    assert.equal(mod.state.cursorByWorker.get("w-1"), 3);
+  });
+});
+
+describe("ui/scripts/theme.js", () => {
+  it("resolves preset seeds and strong contrast flags accurately", async () => {
+    const theme = await loadUiModule<{
+      resolveThemeSeeds: (
+        ctx: Record<string, unknown>,
+        resolvedTheme: string,
+      ) => Record<string, string>;
+      isStrongContrastEnabled: (ctx: Record<string, unknown>) => boolean;
+    }>("theme");
+
+    const tokyo = theme.resolveThemeSeeds(
+      { "com.google.antigravity/theme": { preset: "Tokyo Night" } },
+      "dark",
+    );
+    assert.equal(tokyo["--color-background-primary"], "#1a1b26");
+    assert.equal(tokyo["--color-text-code"], "#bb9af7");
+
+    assert.equal(theme.isStrongContrastEnabled({ strongContrast: true }), true);
+    assert.equal(
+      theme.isStrongContrastEnabled({ "com.google.antigravity/theme": { strongContrast: true } }),
+      true,
+    );
+    assert.equal(theme.isStrongContrastEnabled({}), false);
+  });
+});

@@ -1,0 +1,265 @@
+import { daemonHttpRequest, ensureDaemonRunning } from "./runtime.ts";
+import {
+  normalizeConversationId,
+  type PollEventsResult,
+  type WorkerResultPayload,
+  type WorkerSummary,
+} from "./types.ts";
+
+export function toCompactList(workers: WorkerSummary[]) {
+  return workers.map((w) => ({
+    worker_id: w.worker_id,
+    conversation_id: w.conversation_id,
+    name: w.name,
+    model: w.model,
+    thought_level: w.thought_level,
+    mode: w.mode,
+    status: w.status,
+    pending_permissions: w.pending_permissions,
+    last_seq: w.last_seq,
+  }));
+}
+
+export function extractConversationIdFromMeta(meta?: Record<string, unknown>): string {
+  if (!meta || typeof meta !== "object") return "";
+  const direct =
+    meta.conversationId ??
+    meta.conversation_id ??
+    meta["com.google.antigravity/conversationId"] ??
+    meta["com.google.antigravity/conversation_id"] ??
+    meta.cascadeId ??
+    meta.cascade_id;
+  if (typeof direct === "string" && direct.trim()) return direct.trim();
+
+  const nested = meta["com.google.antigravity/conversation"] ?? meta.conversation;
+  if (typeof nested === "string" && nested.trim()) return nested.trim();
+  if (nested && typeof nested === "object") {
+    const obj = nested as Record<string, unknown>;
+    const id = obj.conversationId ?? obj.conversation_id ?? obj.id;
+    if (typeof id === "string" && id.trim()) return id.trim();
+  }
+  return "";
+}
+
+export function resolveConversationId(
+  args: Record<string, unknown>,
+  meta?: Record<string, unknown>,
+): string {
+  const fromMeta = extractConversationIdFromMeta(meta);
+  if (fromMeta) return fromMeta;
+  const fromArgs = normalizeConversationId(args.conversation_id ?? args.conversationId);
+  if (fromArgs) return fromArgs;
+  return normalizeConversationId(process.env.ANTIGRAVITY_CONVERSATION_ID);
+}
+
+export function toolError(data: unknown) {
+  return {
+    isError: true,
+    content: [{ type: "text", text: JSON.stringify(data) }],
+    structuredContent: data,
+  };
+}
+
+export async function handleToolCall(
+  name: string,
+  args: Record<string, unknown>,
+  meta?: Record<string, unknown>,
+) {
+  const info = await ensureDaemonRunning();
+  const conversationId = resolveConversationId(args, meta);
+  const scopedArgs = { ...args, conversation_id: conversationId };
+
+  switch (name) {
+    case "open_workers_pane": {
+      const res = await daemonHttpRequest<PollEventsResult>(
+        info,
+        "GET",
+        `/events?since_seq=0&conversation_id=${encodeURIComponent(conversationId)}`,
+      );
+      if (res.status >= 400) {
+        return toolError(res.data);
+      }
+      const compact = {
+        conversation_id: res.data.conversation_id,
+        workers: toCompactList(res.data.workers),
+        active_worker_id: res.data.active_worker_id,
+        ...(res.data.available_conversations
+          ? { available_conversations: res.data.available_conversations }
+          : {}),
+      };
+      return {
+        content: [{ type: "text", text: JSON.stringify(compact) }],
+        structuredContent: res.data,
+      };
+    }
+
+    case "spawn_worker": {
+      // Entrypoint launches may pass {} with no prompt; fall back gracefully to pane view.
+      if (typeof args.prompt !== "string" || !args.prompt.trim()) {
+        const res = await daemonHttpRequest<PollEventsResult>(
+          info,
+          "GET",
+          `/events?since_seq=0&conversation_id=${encodeURIComponent(conversationId)}`,
+        );
+        return {
+          content: [
+            {
+              type: "text",
+              text: JSON.stringify({
+                conversation_id: res.data.conversation_id,
+                workers: toCompactList(res.data.workers),
+                ...(res.data.available_conversations
+                  ? { available_conversations: res.data.available_conversations }
+                  : {}),
+              }),
+            },
+          ],
+          structuredContent: res.data,
+        };
+      }
+      const res = await daemonHttpRequest<{
+        worker_id: string;
+        conversation_id: string;
+        status: string;
+        warnings: string[];
+      }>(info, "POST", "/workers/spawn", scopedArgs);
+      if (res.status >= 400) {
+        return toolError(res.data);
+      }
+      const effectiveConv = res.data.conversation_id || conversationId;
+      const snapshot = await daemonHttpRequest<PollEventsResult>(
+        info,
+        "GET",
+        `/events?worker_id=${encodeURIComponent(res.data.worker_id)}&since_seq=0&conversation_id=${encodeURIComponent(effectiveConv)}`,
+      );
+      return {
+        content: [{ type: "text", text: JSON.stringify(res.data) }],
+        structuredContent: {
+          ...res.data,
+          ...(snapshot.status < 400 ? snapshot.data : {}),
+          conversation_id: effectiveConv || null,
+        },
+      };
+    }
+
+    case "follow_up_worker": {
+      const res = await daemonHttpRequest(info, "POST", "/workers/follow-up", scopedArgs);
+      if (res.status >= 400) return toolError(res.data);
+      return {
+        content: [{ type: "text", text: JSON.stringify(res.data) }],
+        structuredContent: res.data,
+      };
+    }
+
+    case "list_workers": {
+      const res = await daemonHttpRequest<{ workers: WorkerSummary[] }>(
+        info,
+        "GET",
+        `/workers?conversation_id=${encodeURIComponent(conversationId)}`,
+      );
+      if (res.status >= 400) return toolError(res.data);
+      const compact = toCompactList(res.data.workers);
+      return {
+        content: [{ type: "text", text: JSON.stringify(compact) }],
+        structuredContent: { conversation_id: conversationId || null, workers: compact },
+      };
+    }
+
+    case "get_worker_result": {
+      const workerId = encodeURIComponent(String(args.worker_id ?? ""));
+      const tail =
+        typeof args.tail_lines === "number" && args.tail_lines > 0
+          ? `&tail_lines=${Math.floor(args.tail_lines)}`
+          : "";
+      const convParam = `&conversation_id=${encodeURIComponent(conversationId)}`;
+      const res = await daemonHttpRequest<WorkerResultPayload>(
+        info,
+        "GET",
+        `/result?worker_id=${workerId}${tail}${convParam}`,
+      );
+      if (res.status >= 400) return toolError(res.data);
+      return {
+        content: [{ type: "text", text: JSON.stringify(res.data) }],
+        structuredContent: res.data,
+      };
+    }
+
+    case "poll_events": {
+      const params = new URLSearchParams();
+      if (typeof args.worker_id === "string" && args.worker_id) {
+        params.set("worker_id", args.worker_id);
+      }
+      const sinceSeq = typeof args.since_seq === "number" ? args.since_seq : 0;
+      params.set("since_seq", String(sinceSeq));
+      params.set("conversation_id", conversationId);
+      const res = await daemonHttpRequest<PollEventsResult>(
+        info,
+        "GET",
+        `/events?${params.toString()}`,
+      );
+      if (res.status >= 400) return toolError(res.data);
+      return {
+        content: [
+          {
+            type: "text",
+            text: JSON.stringify({
+              conversation_id: res.data.conversation_id,
+              active_worker_id: res.data.active_worker_id,
+              next_seq: res.data.next_seq,
+              count: res.data.events.length,
+            }),
+          },
+        ],
+        structuredContent: res.data,
+      };
+    }
+
+    case "steer_worker": {
+      const res = await daemonHttpRequest(info, "POST", "/workers/steer", scopedArgs);
+      if (res.status >= 400) return toolError(res.data);
+      return {
+        content: [{ type: "text", text: JSON.stringify(res.data) }],
+        structuredContent: res.data,
+      };
+    }
+
+    case "interrupt_worker": {
+      const res = await daemonHttpRequest(info, "POST", "/workers/interrupt", scopedArgs);
+      if (res.status >= 400) return toolError(res.data);
+      return {
+        content: [{ type: "text", text: JSON.stringify(res.data) }],
+        structuredContent: res.data,
+      };
+    }
+
+    case "resolve_permission": {
+      const res = await daemonHttpRequest(info, "POST", "/workers/permission", scopedArgs);
+      if (res.status >= 400) return toolError(res.data);
+      return {
+        content: [{ type: "text", text: JSON.stringify(res.data) }],
+        structuredContent: res.data,
+      };
+    }
+
+    case "set_worker_config": {
+      const res = await daemonHttpRequest(info, "POST", "/workers/config", scopedArgs);
+      if (res.status >= 400) return toolError(res.data);
+      return {
+        content: [{ type: "text", text: JSON.stringify(res.data) }],
+        structuredContent: res.data,
+      };
+    }
+
+    case "close_worker": {
+      const res = await daemonHttpRequest(info, "POST", "/workers/close", scopedArgs);
+      if (res.status >= 400) return toolError(res.data);
+      return {
+        content: [{ type: "text", text: JSON.stringify(res.data) }],
+        structuredContent: res.data,
+      };
+    }
+
+    default:
+      return toolError({ error: { code: "UNKNOWN_TOOL", message: `Unknown tool: ${name}` } });
+  }
+}

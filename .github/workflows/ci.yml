@@ -42,8 +42,9 @@ jobs:
 
       - name: Validate manifests, zero-dep runtime & sidebar script
         run: |
-          node -e '
-            const fs = require("node:fs");
+          node --input-type=module -e '
+            import fs from "node:fs";
+            import { assembleSidebarHtml } from "./src/sidebar-html.ts";
             for (const file of [
               "package.json",
               "plugin.json",
@@ -58,10 +59,10 @@ jobs:
             if (pkg.dependencies && Object.keys(pkg.dependencies).length > 0) {
               throw new Error("Expected zero runtime dependencies in package.json");
             }
-            const html = fs.readFileSync("ui/sidebar.html", "utf8");
+            const html = assembleSidebarHtml();
             const scripts = [...html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)];
             if (scripts.length === 0) {
-              throw new Error("No <script> block found in ui/sidebar.html");
+              throw new Error("No <script> block found in assembled sidebar HTML");
             }
             for (const [, code] of scripts) {
               new Function(code);

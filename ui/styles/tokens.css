@@ -1,0 +1,203 @@
+:root {
+  color-scheme: light dark;
+  --bg-primary-fallback: #0e0e0e;
+  --text-primary-fallback: #ededed;
+  --primary-fallback: #f0f0f0;
+  --primary-fg-fallback: #0e0e0e;
+  --accent-fallback: #60a5fa;
+  --file-ref-fg-fallback: #6ea8fe;
+  --success-fallback: #4ade80;
+  --warning-fallback: #fbbf24;
+  --warning-fg-fallback: #181004;
+  --danger-fallback: #f87171;
+  --shadow-md-fallback: 0 6px 20px rgba(0, 0, 0, 0.32);
+  --shadow-lg-fallback: 0 12px 32px rgba(0, 0, 0, 0.45);
+
+  --bg-primary: var(--color-background-primary, var(--bg-primary-fallback));
+  --text-primary: var(--color-text-primary, var(--text-primary-fallback));
+  --bg-secondary: var(--color-background-secondary, color-mix(in oklab, var(--bg-primary) 94%, var(--text-primary)));
+  --bg-tertiary: var(--color-background-tertiary, color-mix(in oklab, var(--bg-primary) 88%, var(--text-primary)));
+  --bg-inverse: var(--color-background-inverse, var(--primary-fallback));
+  --bg-disabled: var(--color-background-disabled, color-mix(in oklab, var(--text-primary) 5%, transparent));
+  --text-secondary: var(--color-text-secondary, color-mix(in oklab, var(--text-primary) 68%, var(--bg-primary)));
+  --text-tertiary: var(--color-text-tertiary, color-mix(in oklab, var(--text-primary) 52%, var(--bg-primary)));
+  --text-inverse: var(--color-text-inverse, var(--primary-fg-fallback));
+  --text-disabled: var(--color-text-disabled, color-mix(in oklab, var(--text-primary) 36%, var(--bg-primary)));
+  --border-primary: var(--color-border-primary, color-mix(in oklab, var(--text-primary) 16%, transparent));
+  --border-secondary: var(--color-border-secondary, color-mix(in oklab, var(--text-primary) 9%, transparent));
+  --ring-primary: var(--color-ring-primary, color-mix(in oklab, var(--text-primary) 26%, transparent));
+  --accent: var(--color-ring-primary, var(--color-text-info, var(--accent-fallback)));
+  --accent-solid: var(--accent);
+  --accent-bg: color-mix(in oklab, var(--accent) 10%, transparent);
+  --accent-border: color-mix(in oklab, var(--accent) 34%, transparent);
+  --success: var(--color-text-success, var(--success-fallback));
+  --success-bg: var(--color-background-success, color-mix(in oklab, var(--success) 13%, transparent));
+  --success-border: var(--color-border-success, color-mix(in oklab, var(--success) 28%, transparent));
+  --warning: var(--color-text-warning, var(--warning-fallback));
+  --warning-bg: var(--color-background-warning, color-mix(in oklab, var(--warning) 12%, transparent));
+  --warning-border: var(--color-border-warning, color-mix(in oklab, var(--warning) 30%, transparent));
+  --danger: var(--color-text-danger, var(--danger-fallback));
+  --danger-bg: var(--color-background-danger, color-mix(in oklab, var(--danger) 12%, transparent));
+  --danger-border: var(--color-border-danger, color-mix(in oklab, var(--danger) 28%, transparent));
+  --code-fg: var(--color-text-code, color-mix(in oklab, var(--accent) 72%, var(--text-primary)));
+  --file-ref-fg: var(--color-text-link, var(--color-text-info, var(--file-ref-fg-fallback)));
+  --selection-bg: color-mix(in oklab, var(--ring-primary) 28%, transparent);
+  --scrollbar-thumb: var(--border-primary);
+  --surface-shadow-md: var(--shadow-md, var(--shadow-md-fallback));
+  --surface-shadow-lg: var(--shadow-lg, var(--shadow-lg-fallback));
+  --font: var(--font-sans, "Google Sans", "Google Sans Flex", "Inter", -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, "Segoe UI", sans-serif);
+  --mono: var(--font-mono, "Google Sans Code", "JetBrains Mono", "Geist Mono", "SF Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace);
+  --text-xs: var(--font-text-xs-size, 11px);
+  --text-xs-lh: var(--font-text-xs-line-height, 1.4);
+  --text-sm: var(--font-text-sm-size, 12.5px);
+  --text-sm-lh: var(--font-text-sm-line-height, 1.45);
+  --text-md: var(--font-text-md-size, 14px);
+  --text-md-lh: var(--font-text-md-line-height, 1.6);
+  --heading-sm: var(--font-heading-sm-size, 16px);
+  --heading-sm-lh: var(--font-heading-sm-line-height, 1.35);
+  --heading-xs: var(--font-heading-xs-size, 14.5px);
+  --heading-xs-lh: var(--font-heading-xs-line-height, 1.4);
+  --fw-normal: var(--font-weight-normal, 400);
+  --fw-medium: var(--font-weight-medium, 500);
+  --fw-semibold: var(--font-weight-semibold, 600);
+  --fw-bold: var(--font-weight-bold, 700);
+  --radius-xs: var(--border-radius-xs, 4px);
+  --radius-sm: var(--border-radius-sm, 6px);
+  --radius-md: var(--border-radius-md, 8px);
+  --radius-lg: var(--border-radius-lg, 14px);
+  --radius-full: var(--border-radius-full, 999px);
+  accent-color: var(--accent);
+}
+
+@supports (color: color(from red xyz x y z)) {
+  :root {
+    --accent-solid: color(from var(--accent) xyz x y z / 1);
+  }
+}
+
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]) {
+    --bg-primary-fallback: #ffffff;
+    --text-primary-fallback: #18181b;
+    --primary-fallback: #18181b;
+    --primary-fg-fallback: #fafafa;
+    --accent-fallback: #2563eb;
+    --file-ref-fg-fallback: #2563eb;
+    --success-fallback: #16a34a;
+    --warning-fallback: #b45309;
+    --warning-fg-fallback: #ffffff;
+    --danger-fallback: #dc2626;
+    --shadow-md-fallback: 0 6px 18px rgba(0, 0, 0, 0.12);
+    --shadow-lg-fallback: 0 10px 28px rgba(0, 0, 0, 0.16);
+  }
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg-primary-fallback: #0e0e0e;
+  --text-primary-fallback: #ededed;
+  --primary-fallback: #f0f0f0;
+  --primary-fg-fallback: #0e0e0e;
+  --accent-fallback: #60a5fa;
+  --file-ref-fg-fallback: #6ea8fe;
+  --success-fallback: #4ade80;
+  --warning-fallback: #fbbf24;
+  --warning-fg-fallback: #181004;
+  --danger-fallback: #f87171;
+  --shadow-md-fallback: 0 6px 20px rgba(0, 0, 0, 0.32);
+  --shadow-lg-fallback: 0 12px 32px rgba(0, 0, 0, 0.45);
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+  --bg-primary-fallback: #ffffff;
+  --text-primary-fallback: #18181b;
+  --primary-fallback: #18181b;
+  --primary-fg-fallback: #fafafa;
+  --accent-fallback: #2563eb;
+  --file-ref-fg-fallback: #2563eb;
+  --success-fallback: #16a34a;
+  --warning-fallback: #b45309;
+  --warning-fg-fallback: #ffffff;
+  --danger-fallback: #dc2626;
+  --shadow-md-fallback: 0 6px 18px rgba(0, 0, 0, 0.12);
+  --shadow-lg-fallback: 0 10px 28px rgba(0, 0, 0, 0.16);
+}
+
+:root[data-contrast="strong"] {
+  --border-primary: var(--color-border-primary, color-mix(in oklab, var(--text-primary) 34%, transparent));
+  --border-secondary: var(--color-border-secondary, color-mix(in oklab, var(--text-primary) 22%, transparent));
+  --text-secondary: var(--color-text-secondary, color-mix(in oklab, var(--text-primary) 82%, var(--bg-primary)));
+  --text-tertiary: var(--color-text-tertiary, color-mix(in oklab, var(--text-primary) 70%, var(--bg-primary)));
+}
+
+@media (prefers-contrast: more) {
+  :root {
+    --border-primary: var(--color-border-primary, color-mix(in oklab, var(--text-primary) 34%, transparent));
+    --border-secondary: var(--color-border-secondary, color-mix(in oklab, var(--text-primary) 22%, transparent));
+    --text-secondary: var(--color-text-secondary, color-mix(in oklab, var(--text-primary) 82%, var(--bg-primary)));
+    --text-tertiary: var(--color-text-tertiary, color-mix(in oklab, var(--text-primary) 70%, var(--bg-primary)));
+  }
+}
+
+* {
+  box-sizing: border-box;
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb) transparent;
+}
+
+@supports not (scrollbar-color: auto) {
+  * {
+    scrollbar-width: auto;
+  }
+  ::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: var(--scrollbar-thumb);
+    border-radius: 999px;
+  }
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+}
+
+::selection {
+  background: var(--selection-bg);
+  color: var(--text-primary);
+}
+
+html, body {
+  margin: 0;
+  padding: 0;
+  height: 100%;
+  overflow: hidden;
+  background: var(--bg-primary);
+  color: var(--text-primary);
+  font-family: var(--font);
+  font-size: var(--text-sm);
+  font-weight: var(--fw-normal);
+  line-height: var(--text-sm-lh);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+button, input, select, textarea {
+  font-family: inherit;
+  color: inherit;
+}
+
+button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, summary:focus-visible {
+  outline: 1.5px solid var(--ring-primary);
+  outline-offset: 1px;
+}
+
+.app {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--bg-primary);
+}

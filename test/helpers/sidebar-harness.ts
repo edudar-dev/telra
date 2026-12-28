@@ -1,0 +1,237 @@
+import assert from "node:assert/strict";
+import vm from "node:vm";
+import { assembleSidebarHtml } from "../../src/sidebar-html.ts";
+
+export interface SidebarHarnessOptions {
+  autoInit?: boolean;
+  canMessage?: boolean;
+  conversationId?: string;
+}
+
+export function createSidebarHarness(opts: SidebarHarnessOptions = {}) {
+  const html = assembleSidebarHtml();
+  const scriptMatch = html.match(/<script>([\s\S]*?)<\/script>/);
+  const scriptSource = scriptMatch?.[1];
+  assert.ok(scriptSource, "expected inline <script> in assembled sidebar HTML");
+
+  const attrs = new Map<string, string>();
+  const styleProps = new Map<string, string>();
+  const headChildren: Array<Record<string, unknown>> = [];
+  const messageListeners: Array<(event: { source: unknown; data: unknown }) => void> = [];
+  const mediaListeners: Array<(event: { matches: boolean }) => void> = [];
+  const postedMessages: Array<{
+    id?: number;
+    method?: string;
+    params?: Record<string, unknown>;
+  }> = [];
+
+  const makeEl = (tag = "div") => {
+    const classSet = new Set<string>();
+    const elAttrs = new Map<string, string>();
+    const listeners = new Map<string, Array<(...args: unknown[]) => void>>();
+    const children: Array<Record<string, unknown>> = [];
+    let innerHtmlVal = "";
+    const el: Record<string, unknown> = {
+      tagName: tag.toUpperCase(),
+      id: "",
+      textContent: "",
+      get innerHTML() {
+        return innerHtmlVal;
+      },
+      set innerHTML(val: string) {
+        innerHtmlVal = String(val);
+        children.length = 0;
+      },
+      get className() {
+        return Array.from(classSet).join(" ");
+      },
+      set className(val: string) {
+        classSet.clear();
+        for (const name of String(val).split(/\s+/).filter(Boolean)) {
+          classSet.add(name);
+        }
+      },
+      value: "",
+      placeholder: "",
+      disabled: false,
+      selectionStart: 0,
+      scrollHeight: 0,
+      scrollTop: 0,
+      clientHeight: 0,
+      offsetTop: 0,
+      style: {},
+      dataset: {},
+      children,
+      listeners,
+      classList: {
+        add: (...names: string[]) => {
+          for (const n of names) classSet.add(n);
+        },
+        remove: (...names: string[]) => {
+          for (const n of names) classSet.delete(n);
+        },
+        toggle: (name: string, force?: boolean) => {
+          if (force === undefined) {
+            if (classSet.has(name)) classSet.delete(name);
+            else classSet.add(name);
+          } else if (force) classSet.add(name);
+          else classSet.delete(name);
+        },
+        contains: (name: string) => classSet.has(name),
+      },
+      addEventListener: (type: string, fn: (...args: unknown[]) => void) => {
+        const list = listeners.get(type) ?? [];
+        list.push(fn);
+        listeners.set(type, list);
+      },
+      dispatch: (type: string, event: Record<string, unknown> = {}) => {
+        const list = listeners.get(type) ?? [];
+        for (const fn of list) fn(event);
+      },
+      setAttribute: (k: string, v: string) => {
+        elAttrs.set(k, String(v));
+      },
+      removeAttribute: (k: string) => {
+        elAttrs.delete(k);
+      },
+      getAttribute: (k: string) => elAttrs.get(k) ?? null,
+      setSelectionRange: () => {},
+      appendChild: (child: Record<string, unknown>) => {
+        children.push(child);
+        return child;
+      },
+      querySelector: () => null,
+      querySelectorAll: () => [],
+      closest: () => null,
+      focus: () => {},
+      remove: () => {
+        const idx = headChildren.indexOf(el);
+        if (idx >= 0) headChildren.splice(idx, 1);
+      },
+    };
+    return el;
+  };
+
+  const elementsById = new Map<string, Record<string, unknown>>();
+  const docEl = {
+    setAttribute: (k: string, v: string) => attrs.set(k, String(v)),
+    removeAttribute: (k: string) => attrs.delete(k),
+    getAttribute: (k: string) => attrs.get(k) ?? null,
+    style: {
+      colorScheme: "",
+      setProperty: (k: string, v: string) => styleProps.set(k, v),
+      removeProperty: (k: string) => styleProps.delete(k),
+      getPropertyValue: (k: string) => styleProps.get(k) ?? "",
+    },
+  };
+
+  const parentObj = {
+    postMessage: (msg: { id?: number; method?: string; params?: Record<string, unknown> }) => {
+      postedMessages.push(msg);
+    },
+  };
+
+  const documentObj = {
+    documentElement: docEl,
+    head: {
+      appendChild: (node: Record<string, unknown>) => {
+        headChildren.push(node);
+        return node;
+      },
+    },
+    getElementById: (id: string) => {
+      const fromHead = headChildren.find((c) => c.id === id);
+      if (fromHead) return fromHead;
+      if (id === "host-fonts" || id === "tether-web-fonts") return null;
+      if (!elementsById.has(id)) elementsById.set(id, makeEl());
+      return elementsById.get(id);
+    },
+    createElement: (tag: string) => makeEl(tag),
+    createDocumentFragment: () => makeEl("fragment"),
+    addEventListener: () => {},
+    querySelectorAll: () => [],
+  };
+
+  const windowObj: Record<string, unknown> = {
+    parent: parentObj,
+    addEventListener: (type: string, fn: (event: { source: unknown; data: unknown }) => void) => {
+      if (type === "message") messageListeners.push(fn);
+    },
+    matchMedia: () => ({
+      matches: true,
+      addEventListener: (_type: string, fn: (event: { matches: boolean }) => void) => {
+        mediaListeners.push(fn);
+      },
+    }),
+    setInterval: () => 0,
+    setTimeout: () => 0,
+    clearTimeout: () => {},
+  };
+
+  const context = vm.createContext({
+    window: windowObj,
+    document: documentObj,
+    console,
+    setInterval: () => 0,
+    clearInterval: () => {},
+    setTimeout: () => 0,
+    clearTimeout: () => {},
+    Date,
+    Math,
+    Map,
+    Set,
+    Array,
+    Object,
+    String,
+    Number,
+    Boolean,
+    RegExp,
+    JSON,
+    Promise,
+    Error,
+    URL,
+  });
+
+  vm.runInContext(scriptSource, context);
+
+  const sendFromHost = (data: unknown) => {
+    for (const listener of messageListeners) {
+      listener({ source: parentObj, data });
+    }
+  };
+
+  const respond = (id: number, result: unknown) => {
+    sendFromHost({ jsonrpc: "2.0", id, result });
+  };
+
+  const flush = () => new Promise<void>((r) => setImmediate(r));
+
+  const triggerSystemThemeChange = (matchesDark: boolean) => {
+    for (const listener of mediaListeners) {
+      listener({ matches: matchesDark });
+    }
+  };
+
+  if (opts.autoInit) {
+    const initMsg = postedMessages.find((m) => m.method === "ui/initialize");
+    assert.ok(initMsg?.id, "expected ui/initialize request");
+    respond(initMsg.id, {
+      hostCapabilities: { message: opts.canMessage ?? true },
+      hostContext: { conversationId: opts.conversationId ?? "conv-ui" },
+    });
+  }
+
+  return {
+    attrs,
+    styleProps,
+    headChildren,
+    elementsById,
+    postedMessages,
+    docEl,
+    sendFromHost,
+    respond,
+    flush,
+    triggerSystemThemeChange,
+    getEl: (id: string) => documentObj.getElementById(id) as Record<string, unknown>,
+  };
+}

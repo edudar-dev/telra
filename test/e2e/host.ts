@@ -1,7 +1,5 @@
-import fs from "node:fs";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { expect, type FrameLocator, type Page } from "@playwright/test";
+import { assembleSidebarHtml } from "../../src/sidebar-html.ts";
 import {
   DEFAULT_HOST_CAPABILITIES,
   FIXED_NOW_MS,
@@ -9,9 +7,7 @@ import {
   makePollPayload,
 } from "./fixtures.ts";
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const SIDEBAR_HTML_PATH = path.resolve(__dirname, "..", "..", "ui", "sidebar.html");
-const SIDEBAR_HTML = fs.readFileSync(SIDEBAR_HTML_PATH, "utf8");
+const SIDEBAR_HTML = assembleSidebarHtml();
 
 export const HOST_URL = "http://tether.test/host";
 export const SIDEBAR_URL = "http://tether.test/sidebar.html";

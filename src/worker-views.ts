@@ -1,0 +1,218 @@
+import {
+  normalizeConversationId,
+  type ConversationSummary,
+  type MainInboxMessage,
+  type PendingPermissionSummary,
+  type PollEventsResult,
+  type WorkerResultPayload,
+  type WorkerStatus,
+  type WorkerSummary,
+} from "./types.ts";
+import type { WorkerRecord } from "./worker-record.ts";
+
+export function toWorkerSummary(
+  worker: WorkerRecord,
+  mainInbox: readonly MainInboxMessage[],
+): WorkerSummary {
+  const unreadMain = mainInbox.filter(
+    (m) => m.sender === worker.workerId && m.conversation_id === worker.conversationId,
+  ).length;
+  return {
+    worker_id: worker.workerId,
+    conversation_id: worker.conversationId,
+    name: worker.name,
+    cwd: worker.cwd,
+    session_id: worker.sessionId,
+    model: worker.model,
+    thought_level: worker.thoughtLevel,
+    mode: worker.mode,
+    status: worker.status,
+    in_flight_prompts: worker.inFlightPrompts,
+    pending_permissions: worker.pendingPermissions.size,
+    last_seq: worker.nextSeq - 1,
+    unread_main_messages: unreadMain,
+    ...(worker.contextUsage ? { context_usage: { ...worker.contextUsage } } : {}),
+    warnings: [...worker.warnings],
+    ...(worker.error ? { error: worker.error } : {}),
+    created_at: worker.createdAt,
+    updated_at: worker.updatedAt,
+  };
+}
+
+export function buildConversationSummaries(workers: Iterable<WorkerRecord>): ConversationSummary[] {
+  const grouped = new Map<string, WorkerRecord[]>();
+  for (const worker of workers) {
+    if (!worker.conversationId || worker.status === "closed") continue;
+    const list = grouped.get(worker.conversationId);
+    if (list) {
+      list.push(worker);
+    } else {
+      grouped.set(worker.conversationId, [worker]);
+    }
+  }
+
+  const activeStatuses = new Set<WorkerStatus>([
+    "starting",
+    "running",
+    "steering",
+    "needs_permission",
+  ]);
+
+  const summaries: ConversationSummary[] = [];
+  for (const [conversationId, convWorkers] of grouped.entries()) {
+    let activeCount = 0;
+    let pendingPermissions = 0;
+    let lastActivityAt = "";
+    const workerNames: string[] = [];
+
+    for (const w of convWorkers) {
+      if (activeStatuses.has(w.status)) activeCount += 1;
+      pendingPermissions += w.pendingPermissions.size;
+      workerNames.push(w.name);
+      if (w.updatedAt > lastActivityAt) {
+        lastActivityAt = w.updatedAt;
+      }
+    }
+
+    summaries.push({
+      conversation_id: conversationId,
+      worker_count: convWorkers.length,
+      active_count: activeCount,
+      pending_permissions: pendingPermissions,
+      worker_names: workerNames,
+      last_activity_at: lastActivityAt,
+    });
+  }
+
+  summaries.sort(
+    (a, b) =>
+      b.last_activity_at.localeCompare(a.last_activity_at) ||
+      a.conversation_id.localeCompare(b.conversation_id),
+  );
+  return summaries;
+}
+
+export interface PollEventsContext {
+  workers: ReadonlyMap<string, WorkerRecord>;
+  mainInbox: readonly MainInboxMessage[];
+  activeWorkerByConversation: Map<string, string>;
+  workerId?: string;
+  sinceSeq: number;
+  conversationId?: string;
+}
+
+export function buildPollEventsResult(ctx: PollEventsContext): PollEventsResult {
+  const scope = normalizeConversationId(ctx.conversationId);
+  const availableConversations = scope
+    ? undefined
+    : buildConversationSummaries(ctx.workers.values());
+  const workers = Array.from(ctx.workers.values())
+    .filter((w) => w.conversationId === scope)
+    .map((w) => toWorkerSummary(w, ctx.mainInbox));
+  const scopedMessages = ctx.mainInbox.filter((m) => m.conversation_id === scope);
+  const requested = ctx.workerId ? ctx.workers.get(ctx.workerId) : undefined;
+  const rememberedId = ctx.activeWorkerByConversation.get(scope);
+  const remembered = rememberedId ? ctx.workers.get(rememberedId) : undefined;
+
+  const chosenId =
+    requested && requested.conversationId === scope
+      ? requested.workerId
+      : remembered && remembered.conversationId === scope
+        ? remembered.workerId
+        : (workers[0]?.worker_id ?? null);
+
+  if (!chosenId) {
+    return {
+      conversation_id: scope || null,
+      workers,
+      active_worker_id: null,
+      events: [],
+      pending_permissions: [],
+      next_seq: 0,
+      main_messages: scopedMessages,
+      ...(availableConversations ? { available_conversations: availableConversations } : {}),
+    };
+  }
+
+  const worker = ctx.workers.get(chosenId);
+  if (!worker) {
+    return {
+      conversation_id: scope || null,
+      workers,
+      active_worker_id: null,
+      events: [],
+      pending_permissions: [],
+      next_seq: 0,
+      main_messages: scopedMessages,
+      ...(availableConversations ? { available_conversations: availableConversations } : {}),
+    };
+  }
+
+  ctx.activeWorkerByConversation.set(scope, chosenId);
+  const effectiveSinceSeq = ctx.workerId && chosenId === ctx.workerId ? ctx.sinceSeq : 0;
+  const events = worker.events.filter((e) => e.seq > effectiveSinceSeq);
+  const pendingPermissions: PendingPermissionSummary[] = Array.from(
+    worker.pendingPermissions.values(),
+  ).map((p) => ({
+    request_id: p.requestId,
+    tool_call_id: p.toolCallId,
+    title: p.title,
+    options: p.options,
+    ts: p.ts,
+  }));
+
+  return {
+    conversation_id: scope || null,
+    workers,
+    active_worker_id: chosenId,
+    events,
+    pending_permissions: pendingPermissions,
+    next_seq: worker.nextSeq - 1,
+    main_messages: scopedMessages,
+    ...(availableConversations ? { available_conversations: availableConversations } : {}),
+  };
+}
+
+export function buildWorkerResult(
+  worker: WorkerRecord,
+  mainInbox: readonly MainInboxMessage[],
+  tailLines?: number,
+): WorkerResultPayload {
+  const combined =
+    worker.currentTurnText.trim().length > 0
+      ? [...worker.assistantChunks, worker.currentTurnText].join("\n\n")
+      : worker.assistantChunks.join("\n\n");
+
+  let finalMessage = combined;
+  if (typeof tailLines === "number" && tailLines > 0) {
+    const lines = combined.split("\n");
+    if (lines.length > tailLines) {
+      finalMessage = lines.slice(lines.length - tailLines).join("\n");
+    }
+  }
+
+  const toolSummary = Array.from(worker.toolStates.entries()).map(([id, state]) => ({
+    tool_call_id: id,
+    title: state.title,
+    status: state.status,
+  }));
+
+  return {
+    worker_id: worker.workerId,
+    conversation_id: worker.conversationId,
+    name: worker.name,
+    status: worker.status,
+    model: worker.model,
+    thought_level: worker.thoughtLevel,
+    mode: worker.mode,
+    final_message: finalMessage,
+    modified_files: Array.from(worker.modifiedFiles),
+    tool_summary: toolSummary,
+    warnings: [...worker.warnings],
+    ...(worker.error ? { error: worker.error } : {}),
+    last_seq: worker.nextSeq - 1,
+    main_messages: mainInbox.filter(
+      (m) => m.sender === worker.workerId && m.conversation_id === worker.conversationId,
+    ),
+  };
+}

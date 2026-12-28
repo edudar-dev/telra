@@ -5,7 +5,7 @@
       "args": ["${PLUGIN_ROOT}/bin/tether-mcp"],
       "env": {
         "TETHER_DATA_DIR": "${PLUGIN_DATA}",
-        "TETHER_SIDEBAR_HTML": "${PLUGIN_ROOT}/ui/sidebar.html"
+        "TETHER_SIDEBAR_HTML": "${PLUGIN_ROOT}/ui"
       }
     }
   }

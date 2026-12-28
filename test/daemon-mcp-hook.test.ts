@@ -1,0 +1,384 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { describe, it } from "node:test";
+import { startDaemon } from "../src/daemon.ts";
+import { buildHookOutput } from "../src/hook.ts";
+import {
+  daemonHttpRequest,
+  ensureDaemonRunning,
+  readRuntimeInfo,
+  writeRuntimeInfo,
+} from "../src/runtime.ts";
+import { MOCK_ACP, runCtl, runMcpSession } from "./helpers/worker-test-utils.ts";
+
+describe("PreToolUse conversation_id hook", () => {
+  it("injects conversation_id for tether_workers calls and ignores other servers", () => {
+    const injected = buildHookOutput({
+      conversationId: "conv-123",
+      toolCall: {
+        name: "call_mcp_tool",
+        args: {
+          ServerName: "tether_workers",
+          ToolName: "spawn_worker",
+          Arguments: { name: "auditor", prompt: "audit repo" },
+        },
+      },
+    });
+    assert.deepEqual(injected, {
+      decision: "allow",
+      overwrite: {
+        Arguments: {
+          name: "auditor",
+          prompt: "audit repo",
+          conversation_id: "conv-123",
+        },
+      },
+    });
+
+    // No-op when already matching
+    const alreadySet = buildHookOutput({
+      conversationId: "conv-123",
+      toolCall: {
+        name: "call_mcp_tool",
+        args: {
+          ServerName: "tether_workers",
+          ToolName: "list_workers",
+          Arguments: { conversation_id: "conv-123" },
+        },
+      },
+    });
+    assert.deepEqual(alreadySet, {});
+
+    // Ignores unrelated MCP servers
+    const otherServer = buildHookOutput({
+      conversationId: "conv-123",
+      toolCall: {
+        name: "call_mcp_tool",
+        args: {
+          ServerName: "other_server",
+          ToolName: "spawn_worker",
+          Arguments: {},
+        },
+      },
+    });
+    assert.deepEqual(otherServer, {});
+
+    // Supports direct MCP tool calls
+    const direct = buildHookOutput({
+      conversationId: "conv-456",
+      toolCall: {
+        name: "mcp_tether_workers_open_workers_pane",
+        args: {},
+      },
+    });
+    assert.deepEqual(direct, {
+      decision: "allow",
+      overwrite: {
+        conversation_id: "conv-456",
+      },
+    });
+  });
+});
+
+describe("daemon + worker-ctl wait", () => {
+  it("exits on worker idle and on post_message('main', ...)", async () => {
+    const runtimeDir = fs.mkdtempSync("/tmp/agy-w-");
+    const daemon = await startDaemon({
+      runtimeDir,
+      transport: "unix",
+      acpCommand: process.execPath,
+      acpArgs: [MOCK_ACP],
+      sandbox: false,
+      enableLoopbackMcp: true,
+    });
+
+    try {
+      // 1) Exit on idle
+      const w1 = await daemon.manager.spawnWorker({ name: "w1", prompt: "quick-job" });
+      const waitIdleOut = await runCtl(runtimeDir, [
+        "wait",
+        "--any",
+        "--ids",
+        w1.worker_id,
+        "--timeout",
+        "5",
+      ]);
+      assert.equal(waitIdleOut.code, 0, `worker-ctl failed: ${waitIdleOut.stderr}`);
+      const waitIdleJson = JSON.parse(waitIdleOut.stdout);
+      assert.equal(waitIdleJson.reason, "worker_idle");
+      assert.equal(waitIdleJson.worker.worker_id, w1.worker_id);
+
+      // 2) Exit on post_message("main", ...) BEFORE worker reaches idle
+      const w2 = await daemon.manager.spawnWorker({ name: "w2", prompt: "[POST_MAIN]" });
+      const waitMsgOut = await runCtl(runtimeDir, [
+        "wait",
+        "--any",
+        "--ids",
+        w2.worker_id,
+        "--timeout",
+        "5",
+      ]);
+      assert.equal(waitMsgOut.code, 0, `worker-ctl failed: ${waitMsgOut.stderr}`);
+      const waitMsgJson = JSON.parse(waitMsgOut.stdout);
+      assert.equal(waitMsgJson.reason, "main_message");
+      assert.equal(waitMsgJson.message.sender, w2.worker_id);
+      assert.equal(waitMsgJson.message.body, "hello from worker");
+
+      // 3) Conversation-scoped worker-ctl list only sees workers from that conversation
+      const wConvA = await daemon.manager.spawnWorker({
+        conversation_id: "conv-ctl-a",
+        name: "ctl-a",
+        prompt: "quick-a",
+      });
+      const wConvB = await daemon.manager.spawnWorker({
+        conversation_id: "conv-ctl-b",
+        name: "ctl-b",
+        prompt: "quick-b",
+      });
+      const listA = await runCtl(runtimeDir, ["list"], {
+        ANTIGRAVITY_CONVERSATION_ID: "conv-ctl-a",
+      });
+      assert.equal(listA.code, 0, `worker-ctl list failed: ${listA.stderr}`);
+      const listAJson = JSON.parse(listA.stdout);
+      assert.deepEqual(
+        listAJson.workers.map((w: { worker_id: string }) => w.worker_id),
+        [wConvA.worker_id],
+      );
+
+      const waitB = await runCtl(runtimeDir, ["wait", "--any", "--timeout", "5"], {
+        ANTIGRAVITY_CONVERSATION_ID: "conv-ctl-b",
+      });
+      assert.equal(waitB.code, 0, `worker-ctl wait conv-b failed: ${waitB.stderr}`);
+      const waitBJson = JSON.parse(waitB.stdout);
+      assert.equal(waitBJson.worker.worker_id, wConvB.worker_id);
+
+      // 4) Daemon HTTP GET /result preserves explicit empty conversation_id= and rejects scoped worker
+      const emptyResultRes = await daemonHttpRequest<{ error?: { code?: string } }>(
+        daemon.info,
+        "GET",
+        `/result?worker_id=${encodeURIComponent(wConvA.worker_id)}&conversation_id=`,
+      );
+      assert.equal(emptyResultRes.status, 404);
+      assert.equal(emptyResultRes.data.error?.code, "WORKER_NOT_FOUND");
+
+      const matchingResultRes = await daemonHttpRequest<{
+        worker_id?: string;
+        conversation_id?: string;
+      }>(
+        daemon.info,
+        "GET",
+        `/result?worker_id=${encodeURIComponent(wConvA.worker_id)}&conversation_id=conv-ctl-a`,
+      );
+      assert.equal(matchingResultRes.status, 200);
+      assert.equal(matchingResultRes.data.worker_id, wConvA.worker_id);
+      assert.equal(matchingResultRes.data.conversation_id, "conv-ctl-a");
+
+      // 5) MCP server prioritizes host _meta over caller args and forwards empty conversation_id
+      const mcpResponses = await runMcpSession(
+        [
+          {
+            jsonrpc: "2.0",
+            id: 1,
+            method: "initialize",
+            params: { protocolVersion: "2024-11-05" },
+          },
+          {
+            jsonrpc: "2.0",
+            id: 2,
+            method: "tools/call",
+            params: {
+              name: "list_workers",
+              arguments: { conversation_id: "conv-ctl-b" },
+              _meta: { conversationId: "conv-ctl-a" },
+            },
+          },
+          {
+            jsonrpc: "2.0",
+            id: 3,
+            method: "tools/call",
+            params: {
+              name: "get_worker_result",
+              arguments: { worker_id: wConvA.worker_id },
+            },
+          },
+          {
+            jsonrpc: "2.0",
+            id: 4,
+            method: "tools/call",
+            params: {
+              name: "close_worker",
+              arguments: { worker_id: wConvA.worker_id },
+            },
+          },
+        ],
+        { TETHER_RUNTIME_DIR: runtimeDir },
+      );
+
+      const metaListRes = mcpResponses.find((r) => r.id === 2)?.result as
+        | {
+            structuredContent?: { conversation_id?: string; workers: Array<{ worker_id: string }> };
+          }
+        | undefined;
+      assert.equal(metaListRes?.structuredContent?.conversation_id, "conv-ctl-a");
+      assert.deepEqual(
+        metaListRes?.structuredContent?.workers.map((w) => w.worker_id),
+        [wConvA.worker_id],
+      );
+
+      const unscopedResult = mcpResponses.find((r) => r.id === 3)?.result as
+        | { isError?: boolean; structuredContent?: { error?: { code?: string } } }
+        | undefined;
+      assert.equal(unscopedResult?.isError, true);
+      assert.equal(unscopedResult?.structuredContent?.error?.code, "WORKER_NOT_FOUND");
+
+      const unscopedClose = mcpResponses.find((r) => r.id === 4)?.result as
+        | { isError?: boolean; structuredContent?: { error?: { code?: string } } }
+        | undefined;
+      assert.equal(unscopedClose?.isError, true);
+      assert.equal(unscopedClose?.structuredContent?.error?.code, "WORKER_NOT_FOUND");
+    } finally {
+      await daemon.close();
+      fs.rmSync(runtimeDir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("MCP server metadata & visibility split", () => {
+  it("exposes aux_pane entrypoints without global and splits app-only tools", async () => {
+    const responses = await runMcpSession([
+      { jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2024-11-05" } },
+      { jsonrpc: "2.0", id: 2, method: "tools/list", params: {} },
+      { jsonrpc: "2.0", id: 4, method: "resources/list", params: {} },
+      {
+        jsonrpc: "2.0",
+        id: 3,
+        method: "resources/read",
+        params: { uri: "ui://tether/sidebar.html" },
+      },
+    ]);
+
+    interface McpToolEntry {
+      name: string;
+      _meta?: {
+        ui?: {
+          resourceUri?: string;
+          visibility?: string[];
+        };
+        "com.google.antigravity/ui"?: {
+          entrypoints?: Array<{
+            type?: string;
+            title?: string;
+            tabKey?: string;
+          }>;
+        };
+      };
+    }
+
+    const toolsResult = responses.find((r) => r.id === 2)?.result as
+      | { tools?: McpToolEntry[] }
+      | undefined;
+    const toolsList = toolsResult?.tools ?? [];
+    const byName = new Map(toolsList.map((t) => [t.name, t]));
+
+    for (const modelTool of [
+      "spawn_worker",
+      "follow_up_worker",
+      "list_workers",
+      "get_worker_result",
+      "open_workers_pane",
+    ]) {
+      const tool = byName.get(modelTool);
+      assert.ok(tool, `missing model tool ${modelTool}`);
+      const vis = tool._meta?.ui?.visibility;
+      assert.notDeepEqual(vis, ["app"]);
+    }
+
+    for (const appTool of [
+      "poll_events",
+      "steer_worker",
+      "interrupt_worker",
+      "resolve_permission",
+      "set_worker_config",
+      "close_worker",
+    ]) {
+      const tool = byName.get(appTool);
+      assert.ok(tool, `missing app-only tool ${appTool}`);
+      assert.deepEqual(tool._meta?.ui?.visibility, ["app"]);
+    }
+
+    for (const paneTool of ["spawn_worker", "open_workers_pane"]) {
+      const meta = byName.get(paneTool)?._meta;
+      assert.equal(meta?.ui?.resourceUri, "ui://tether/sidebar.html");
+      const entrypoints = meta?.["com.google.antigravity/ui"]?.entrypoints ?? [];
+      assert.equal(entrypoints.length, 1);
+      assert.equal(entrypoints[0]?.type, "aux_pane");
+      assert.equal(entrypoints[0]?.title, "Tether");
+      assert.equal(entrypoints[0]?.tabKey, "resourceUri");
+    }
+
+    const listResult = responses.find((r) => r.id === 4)?.result as
+      | {
+          resources?: Array<{
+            uri?: string;
+            _meta?: { ui?: { csp?: { resourceDomains?: string[] } } };
+          }>;
+        }
+      | undefined;
+    const listedSidebar = listResult?.resources?.find((r) => r.uri === "ui://tether/sidebar.html");
+    assert.deepEqual(listedSidebar?._meta?.ui?.csp?.resourceDomains, [
+      "https://fonts.googleapis.com",
+      "https://fonts.gstatic.com",
+    ]);
+
+    const readResult = responses.find((r) => r.id === 3)?.result as
+      | {
+          contents?: Array<{
+            mimeType?: string;
+            text?: string;
+            _meta?: { ui?: { csp?: { resourceDomains?: string[] } } };
+          }>;
+        }
+      | undefined;
+    const resRead = readResult?.contents?.[0];
+    assert.equal(resRead?.mimeType, "text/html;profile=mcp-app");
+    assert.ok(resRead?.text?.includes("poll_events"));
+    assert.deepEqual(resRead?._meta?.ui?.csp?.resourceDomains, [
+      "https://fonts.googleapis.com",
+      "https://fonts.gstatic.com",
+    ]);
+  });
+
+  it("refuses to overwrite runtime.json when an existing daemon PID is alive but unreachable", async () => {
+    const runtimeDir = fs.mkdtempSync("/tmp/tether-live-guard-");
+    try {
+      const sentinel = {
+        transport: "unix" as const,
+        socketPath: path.join(runtimeDir, "missing.sock"),
+        token: "sentinel-token",
+        pid: process.pid,
+        startedAt: new Date().toISOString(),
+        processPerSession: false,
+      };
+      writeRuntimeInfo(sentinel, runtimeDir);
+
+      await assert.rejects(
+        () => ensureDaemonRunning({ runtimeDir, startupTimeoutMs: 1_000 }),
+        /Refusing to overwrite live daemon state/,
+      );
+
+      const after = readRuntimeInfo(runtimeDir);
+      assert.deepEqual(after, sentinel);
+
+      // worker-ctl stop-daemon must exit non-zero with error JSON when daemon socket is unreachable
+      const stopRes = await runCtl(runtimeDir, ["stop-daemon"]);
+      assert.notEqual(stopRes.code, 0);
+      const stopErr = JSON.parse(stopRes.stderr);
+      assert.equal(stopErr.ok, false);
+      assert.equal(stopErr.stopped, false);
+      assert.ok(typeof stopErr.error === "string" && stopErr.error.length > 0);
+    } finally {
+      fs.rmSync(runtimeDir, { recursive: true, force: true });
+    }
+  });
+});

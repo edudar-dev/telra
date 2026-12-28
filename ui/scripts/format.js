@@ -1,0 +1,64 @@
+export function escapeHtml(s) {
+  return String(s)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+export function parseTs(ts) {
+  if (!ts) return 0;
+  const ms = Date.parse(ts);
+  return Number.isFinite(ms) ? ms : 0;
+}
+
+export function formatDuration(ms, compact = false) {
+  const safe = Math.max(0, Math.round(ms));
+  if (compact && safe < 1000) {
+    return `${safe}ms`;
+  }
+  const sec = Math.floor(safe / 1000);
+  if (sec < 1) return compact ? `${safe}ms` : "<1s";
+  if (sec < 60) return `${sec}s`;
+  const mins = Math.floor(sec / 60);
+  const rem = sec % 60;
+  return rem > 0 ? `${mins}m ${rem}s` : `${mins}m`;
+}
+
+export function formatShortConvId(id) {
+  const text = String(id || "");
+  return text.length <= 12 ? text : `${text.slice(0, 8)}…`;
+}
+
+export function formatRelativeTime(iso, nowMs = Date.now()) {
+  const ms = parseTs(iso);
+  if (!ms) return "";
+  const diff = Math.max(0, nowMs - ms);
+  const sec = Math.floor(diff / 1000);
+  if (sec < 5) return "just now";
+  if (sec < 60) return `${sec}s ago`;
+  const min = Math.floor(sec / 60);
+  if (min < 60) return `${min}m ago`;
+  const hr = Math.floor(min / 60);
+  if (hr < 24) return `${hr}h ago`;
+  return `${Math.floor(hr / 24)}d ago`;
+}
+
+export function extractConversationId(obj) {
+  if (!obj || typeof obj !== "object") return "";
+  const direct =
+    obj.conversation_id ??
+    obj.conversationId ??
+    obj["com.google.antigravity/conversationId"] ??
+    obj["com.google.antigravity/conversation_id"] ??
+    obj.cascadeId ??
+    obj.cascade_id;
+  if (typeof direct === "string" && direct.trim()) return direct.trim();
+  const nested = obj["com.google.antigravity/conversation"] ?? obj.conversation;
+  if (typeof nested === "string" && nested.trim()) return nested.trim();
+  if (nested && typeof nested === "object") {
+    const id = nested.conversationId ?? nested.conversation_id ?? nested.id;
+    if (typeof id === "string" && id.trim()) return id.trim();
+  }
+  return "";
+}
