@@ -29,8 +29,85 @@ test.describe("Telra sidebar behavior", () => {
     await expect(harness.frame.locator("#configBar")).toBeHidden();
     await expect(harness.frame.locator("#closeWorkerBtn")).toHaveCount(0);
     await expect(harness.frame.locator("#switchConvBtn")).toBeHidden();
+    await expect(harness.frame.locator("#composerWrap")).toBeHidden();
+    await expect(harness.frame.locator("#promptInput")).toBeHidden();
+    await expect(harness.frame.locator("#promptInput")).toBeDisabled();
+    await expect(harness.frame.locator("#steerBtn")).toBeDisabled();
+    await expect(harness.frame.locator("#interruptBtn")).toBeDisabled();
+    await page.keyboard.press("Tab");
+    await expect(harness.frame.locator("#promptInput")).not.toBeFocused();
     await expect(harness.frame.locator("#footerStatus")).toHaveCount(0);
     await expect(harness.frame.locator("footer.footer")).toHaveCount(0);
+    await harness.assertNoHorizontalOverflow();
+    harness.assertHealthy();
+  });
+
+  test("hides composer and closes mention popover when the last worker is closed", async ({
+    page,
+  }) => {
+    let closed = false;
+    const harness = await mountSidebar(page, {
+      initialPoll: () =>
+        makePollPayload({
+          conversation_id: "conv-closing",
+          workers: closed ? [] : [WORKER_AUTH],
+          active_worker_id: closed ? null : WORKER_AUTH.worker_id,
+          events: closed ? [] : AUTH_EVENTS,
+          next_seq: closed ? 0 : 10,
+        }),
+      onToolCall: (name, args) => {
+        if (name === "close_worker" && args.worker_id === WORKER_AUTH.worker_id) {
+          closed = true;
+          return { structuredContent: { worker_id: args.worker_id, status: "closed" } };
+        }
+        return undefined;
+      },
+    });
+
+    const composerWrap = harness.frame.locator("#composerWrap");
+    const promptInput = harness.frame.locator("#promptInput");
+    const mentionPopover = harness.frame.locator("#mentionPopover");
+
+    await expect(harness.frame.locator("#switcher .pill")).toContainText("auth-auditor");
+    await expect(composerWrap).toBeVisible();
+    await expect(promptInput).toBeEnabled();
+
+    await promptInput.fill("@");
+    await expect(mentionPopover).toHaveClass(/open/);
+
+    const pollsBeforeClose = (await harness.getToolCalls("poll_events")).length;
+    await harness.frame.locator("#switcher .pill .pill-close").click();
+    await expect(harness.frame.locator("#toast")).toContainText("Worker closed");
+    await expect(harness.frame.locator("#stream .empty")).toContainText(
+      "No workers in this conversation yet",
+    );
+    await expect(harness.frame.locator("#switcher .pill")).toHaveCount(0);
+    await expect(composerWrap).toBeHidden();
+    await expect(promptInput).toBeHidden();
+    await expect(promptInput).toBeDisabled();
+    await expect(harness.frame.locator("#steerBtn")).toBeDisabled();
+    await expect(harness.frame.locator("#interruptBtn")).toBeDisabled();
+    await expect(mentionPopover).not.toHaveClass(/open/);
+
+    await page.keyboard.press("Tab");
+    await expect(promptInput).not.toBeFocused();
+
+    // Wait for the post-close poll to settle and update the mock handler before respawning
+    await harness.waitForPollCount(pollsBeforeClose + 1);
+    const respawnedPayload = makePollPayload({
+      conversation_id: "conv-closing",
+      workers: [WORKER_DB],
+      active_worker_id: WORKER_DB.worker_id,
+      events: PERMISSION_EVENTS,
+      next_seq: 7,
+    });
+    harness.setPollHandler(respawnedPayload);
+    await harness.sendNotification("ui/notifications/tool-result", {
+      structuredContent: respawnedPayload,
+    });
+    await expect(harness.frame.locator("#switcher .pill")).toContainText("db-migrator");
+    await expect(composerWrap).toBeVisible();
+    await expect(promptInput).toBeEnabled();
     await harness.assertNoHorizontalOverflow();
     harness.assertHealthy();
   });

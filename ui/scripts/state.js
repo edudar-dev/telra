@@ -63,7 +63,7 @@ export function isConversationPickerVisible(worker = getActiveWorker()) {
 }
 
 export function shouldHideComposer(worker = getActiveWorker()) {
-  return !worker && !state.conversationId;
+  return !worker;
 }
 
 export function applyWorkerEvents(eventsByWorker, cursorByWorker, targetId, events, nextSeq) {
