@@ -734,7 +734,12 @@ export class WorkerManager extends EventEmitter {
 
   private assertWorkerOpen(worker: WorkerRecord): void {
     if (worker.status === "closed") {
-      throw new WorkerError("WORKER_CLOSED", `Worker is closed: ${worker.workerId}`, undefined, 409);
+      throw new WorkerError(
+        "WORKER_CLOSED",
+        `Worker is closed: ${worker.workerId}`,
+        undefined,
+        409,
+      );
     }
   }
 
