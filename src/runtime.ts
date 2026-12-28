@@ -30,9 +30,12 @@ export function getSocketPath(runtimeDir = getRuntimeDir()): string {
  */
 function assertOwnedByCurrentUser(dir: string): void {
   const uid = process.getuid?.();
-  const entry = fs.lstatSync(dir, { throwIfNoEntry: false });
-  if (uid === undefined || !entry) return;
-  if (entry.uid !== uid || fs.statSync(dir).uid !== uid) {
+  if (uid === undefined) return;
+  const targetPath = dir.replace(/\/+$/, "") || dir;
+  const entry = fs.lstatSync(targetPath, { throwIfNoEntry: false });
+  if (!entry) return;
+  const target = fs.statSync(targetPath, { throwIfNoEntry: false });
+  if (entry.uid !== uid || (target && target.uid !== uid)) {
     throw new Error(`Refusing to use ${dir}: it is owned by another user`);
   }
 }

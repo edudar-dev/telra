@@ -46,8 +46,50 @@ describe("runtime directory ownership", { skip }, () => {
     assert.throws(() => writeRuntimeInfo(info, dir), /owned by another user/);
   });
 
+  it("refuses a current-user symlink pointing to a directory another user owns", () => {
+    const uid = process.getuid?.() ?? 0;
+    const link = path.join(root, "link-to-other");
+    fs.symlinkSync(dir, link);
+    const realStatSync = fs.statSync;
+    mock.method(fs, "statSync", ((target: fs.PathLike, opts?: fs.StatSyncOptions) => {
+      const stat = realStatSync(target, opts);
+      if (stat && target === link) {
+        return { ...stat, uid: uid + 1 };
+      }
+      return stat;
+    }) as typeof fs.statSync);
+    assert.throws(() => readRuntimeInfo(link), /owned by another user/);
+    assert.throws(() => ensurePrivateDir(link), /owned by another user/);
+    assert.throws(() => writeRuntimeInfo(info, link), /owned by another user/);
+  });
+
+  it("refuses a symlink another user owns even with a trailing slash", () => {
+    const uid = process.getuid?.() ?? 0;
+    const link = path.join(root, "other-link");
+    fs.symlinkSync(dir, link);
+    const realLstatSync = fs.lstatSync;
+    mock.method(fs, "lstatSync", ((target: fs.PathLike, opts?: fs.StatSyncOptions) => {
+      const stat = realLstatSync(target, opts);
+      if (stat?.isSymbolicLink()) {
+        return { ...stat, uid: uid + 1 };
+      }
+      return stat;
+    }) as typeof fs.lstatSync);
+    for (const candidate of [link, `${link}/`]) {
+      assert.throws(() => readRuntimeInfo(candidate), /owned by another user/);
+      assert.throws(() => ensurePrivateDir(candidate), /owned by another user/);
+      assert.throws(() => writeRuntimeInfo(info, candidate), /owned by another user/);
+    }
+  });
+
   it("treats a directory that does not exist as having no daemon", () => {
     becomeAnotherUser();
     assert.equal(readRuntimeInfo(path.join(root, "absent")), null);
+  });
+
+  it("treats a dangling symlink owned by the current user as having no daemon", () => {
+    const dangling = path.join(root, "dangling");
+    fs.symlinkSync(path.join(root, "missing"), dangling);
+    assert.equal(readRuntimeInfo(dangling), null);
   });
 });
