@@ -830,6 +830,12 @@ describe("sidebar main_inbox wakeup forwarding", () => {
       message_ids: ["msg-1"],
     });
 
+    // A poll arriving while ack_main_messages is still in flight must NOT fire a duplicate ack
+    sendPoll(harness, payload);
+    await harness.flush();
+    assert.equal(getUiMessages(harness.postedMessages).length, 1);
+    assert.equal(getAckCalls(harness.postedMessages).length, 1);
+
     // Fail the first ack response transiently -> next poll retries ack ONLY without re-sending ui/message
     assert.ok(ackCalls[0]?.id);
     harness.respond(ackCalls[0].id, { isError: true });
@@ -945,6 +951,92 @@ describe("sidebar main_inbox wakeup forwarding", () => {
     await unscoped.flush();
     assert.equal(getUiMessages(unscoped.postedMessages).length, 0);
     assert.equal(getAckCalls(unscoped.postedMessages).length, 0);
+
+    // 4) Manual fallback picker scope (scopeSource === "manual") must neither forward nor ack
+    const manual = createSidebarHarness({ autoInit: false });
+    const manualInit = manual.postedMessages.find((m) => m.method === "ui/initialize");
+    assert.ok(manualInit?.id);
+    manual.respond(manualInit.id, { hostCapabilities: { message: true }, hostContext: {} });
+    await manual.flush();
+
+    const manualFirstPoll = manual.postedMessages
+      .filter(
+        (m): m is { id: number; method: string; params?: { name?: string } } =>
+          m.method === "tools/call" && (m.params as { name?: string })?.name === "poll_events",
+      )
+      .at(-1);
+    assert.ok(manualFirstPoll?.id);
+    manual.respond(manualFirstPoll.id, {
+      structuredContent: {
+        conversation_id: null,
+        workers: [],
+        active_worker_id: null,
+        events: [],
+        pending_permissions: [],
+        next_seq: 0,
+        main_messages: [],
+        available_conversations: [
+          {
+            conversation_id: "conv-manual",
+            worker_count: 1,
+            active_count: 0,
+            pending_permissions: 0,
+            worker_names: ["other"],
+            last_activity_at: new Date().toISOString(),
+          },
+        ],
+      },
+    });
+    await manual.flush();
+
+    const stream = manual.elementsById.get("stream") as {
+      children: Array<{
+        children: Array<{
+          children: Array<{ onclick?: () => void }>;
+          onclick?: () => void;
+        }>;
+      }>;
+    };
+    stream.children.at(-1)?.children[0]?.children[0]?.onclick?.();
+    await manual.flush();
+    stream.children.at(-1)?.children[1]?.children[0]?.onclick?.();
+    await manual.flush();
+
+    const manualScopedPoll = manual.postedMessages
+      .filter(
+        (
+          m,
+        ): m is {
+          id: number;
+          method: string;
+          params: { name: string; arguments: Record<string, unknown> };
+        } => m.method === "tools/call" && (m.params as { name?: string })?.name === "poll_events",
+      )
+      .at(-1);
+    assert.equal(manualScopedPoll?.params.arguments.conversation_id, "conv-manual");
+    manual.respond(manualScopedPoll.id, {
+      structuredContent: {
+        conversation_id: "conv-manual",
+        workers: [{ worker_id: "w-m", name: "other", status: "idle", last_seq: 1 }],
+        active_worker_id: "w-m",
+        events: [],
+        pending_permissions: [],
+        next_seq: 1,
+        main_messages: [
+          {
+            id: "msg-manual-other",
+            conversation_id: "conv-manual",
+            sender: "w-m",
+            sender_name: "other",
+            body: "must not leak into host chat",
+            ts: new Date().toISOString(),
+          },
+        ],
+      },
+    });
+    await manual.flush();
+    assert.equal(getUiMessages(manual.postedMessages).length, 0);
+    assert.equal(getAckCalls(manual.postedMessages).length, 0);
   });
 
   it("preserves failed ui/message delivery in main_inbox without acking and applies retry backoff", async () => {

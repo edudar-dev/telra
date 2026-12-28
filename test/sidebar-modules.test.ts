@@ -153,6 +153,10 @@ describe("ui/scripts/format.js", () => {
       fmt.formatMainInboxWakeMessage({ sender: "w-3", body: "raw" }, []),
       "[Message from w-3]\nraw",
     );
+    assert.equal(
+      fmt.formatMainInboxWakeMessage({ sender: "", sender_name: "impl", body: "name-only" }, []),
+      "[Message from impl]\nname-only",
+    );
     assert.equal(fmt.extractConversationId({ conversation_id: " conv-1 " }), "conv-1");
     assert.equal(fmt.extractConversationId({ conversationId: "conv-2" }), "conv-2");
     assert.equal(fmt.extractConversationId({ conversation: { id: "conv-3" } }), "conv-3");

@@ -72,7 +72,9 @@ export function formatMainInboxWakeMessage(msg, workers) {
     (matched && typeof matched.name === "string" && matched.name.trim()) ||
     "";
   const label =
-    rawName && rawName !== senderId ? `${rawName} (${senderId || rawName})` : senderId || "worker";
+    rawName && senderId && rawName !== senderId
+      ? `${rawName} (${senderId})`
+      : rawName || senderId || "worker";
   const body = msg && typeof msg.body === "string" ? msg.body : "";
   return `[Message from ${label}]\n${body}`;
 }

@@ -20,7 +20,12 @@ function detachConversation() {
 
 function getEligibleMainMessages(messages, convId) {
   if (!connected || !hostCapabilities.message) return { toSend: [], toAck: [] };
-  if (!convId || !state.conversationId || convId !== state.conversationId) {
+  if (
+    state.scopeSource !== "host" ||
+    !convId ||
+    !state.conversationId ||
+    convId !== state.conversationId
+  ) {
     return { toSend: [], toAck: [] };
   }
   if (!Array.isArray(messages) || messages.length === 0) {
@@ -77,7 +82,12 @@ async function forwardMainMessages(messages, convId) {
   const ackIds = [...toAck];
   try {
     for (const msg of toSend) {
-      if (!connected || !hostCapabilities.message || state.conversationId !== convId) {
+      if (
+        !connected ||
+        !hostCapabilities.message ||
+        state.scopeSource !== "host" ||
+        state.conversationId !== convId
+      ) {
         break;
       }
       const text = formatMainInboxWakeMessage(msg, state.workers);
@@ -90,8 +100,6 @@ async function forwardMainMessages(messages, convId) {
       } catch {
         // Preserve unacked message in main_inbox and back off before retrying.
         state.failedMainMessageRetryAt.set(msg.id, Date.now() + MAIN_MESSAGE_RETRY_DELAY_MS);
-      } finally {
-        state.inFlightMainMessageIds.delete(msg.id);
       }
     }
     if (ackIds.length > 0) {
@@ -161,7 +169,12 @@ function mergePollResult(data, expectedConvId) {
     state.pendingPermissions = [];
   }
   render();
-  if (incomingConv && state.conversationId && incomingConv === state.conversationId) {
+  if (
+    state.scopeSource === "host" &&
+    incomingConv &&
+    state.conversationId &&
+    incomingConv === state.conversationId
+  ) {
     void forwardMainMessages(data.main_messages, incomingConv);
   }
   if (state.activeWorkerId && targetId !== state.activeWorkerId && connected) {
