@@ -309,3 +309,17 @@ describe("About dialog sidebar integration", () => {
     assert.ok(!String(h.getEl("aboutPollErrorDetail").textContent).includes("secret-3"));
   });
 });
+
+describe("About dialog init errors", () => {
+  it("shows and copies the formatted init error, not [object Object]", async () => {
+    const h = createSidebarHarness();
+    const init = h.postedMessages.find((m) => m.method === "ui/initialize");
+    assert.ok(init?.id);
+    h.sendFromHost({ jsonrpc: "2.0", id: init.id, error: { message: "host said no" } });
+    await h.flush();
+    (h.getEl("aboutBtn").dispatch as (type: string) => void)("click");
+    const text = String(h.getEl("aboutMismatchAlert").textContent);
+    assert.match(text, /host said no/);
+    assert.ok(!text.includes("[object Object]"));
+  });
+});

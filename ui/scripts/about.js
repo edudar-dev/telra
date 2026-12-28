@@ -1,4 +1,4 @@
-import { formatRelativeTime } from "./format.js";
+import { formatInitErrorWarning, formatRelativeTime } from "./format.js";
 
 const ACTIVE_WORKER_STATUSES = new Set(["starting", "running", "steering", "needs_permission"]);
 const DIAG_ERROR_MAX_LENGTH = 120;
@@ -78,7 +78,9 @@ export function buildDiagnosticsSnapshot(input) {
         : "unknown";
   const scopeSource = input.scopeSource || "none";
   const lastPollError = input.lastPollError ? sanitizeDiagnosticText(input.lastPollError) : null;
-  const initError = input.initError ? sanitizeDiagnosticText(input.initError) : null;
+  const initError = input.initError
+    ? sanitizeDiagnosticText(formatInitErrorWarning(input.initError))
+    : null;
 
   return {
     version: uiVersion,
