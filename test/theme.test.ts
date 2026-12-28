@@ -1542,4 +1542,82 @@ describe("sidebar unscoped conversation discovery & host lock-in", () => {
     );
     assert.equal(setCfgReq?.params.arguments.mode, "always-proceed");
   });
+
+  it("derives inline code accent and file-ref color from host SEP-1865 tokens and binds typography variables", () => {
+    const html = fs.readFileSync(SIDEBAR_HTML_PATH, "utf8");
+    assert.match(
+      html,
+      /--code-fg:\s*var\(--color-text-code,\s*color-mix\(in oklab,\s*var\(--accent\)/,
+    );
+    assert.match(html, /--file-ref-fg:\s*var\(--color-text-link,\s*var\(--color-text-info,/);
+    assert.match(html, /--text-md:\s*var\(--font-text-md-size,/);
+    assert.match(html, /--text-md-lh:\s*var\(--font-text-md-line-height,/);
+    assert.match(html, /--fw-semibold:\s*var\(--font-weight-semibold,/);
+  });
+
+  it("renders multi-row GFM markdown tables with file-ref chips and inline code in tbody", async () => {
+    const harness = createSidebarHarness();
+    const initReq = harness.postedMessages.find(
+      (m): m is { id: number; method: string } =>
+        typeof m === "object" &&
+        m !== null &&
+        (m as { method?: string }).method === "ui/initialize",
+    );
+    assert.ok(initReq);
+
+    harness.sendFromHost({
+      jsonrpc: "2.0",
+      id: initReq.id,
+      result: {
+        protocolVersion: "2026-01-26",
+        hostCapabilities: {},
+        hostContext: { theme: "dark" },
+      },
+    });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    const md = [
+      "| Suite | File | Tests | Duration |",
+      "| --- | --- | --- | --- |",
+      "| Theme & preset matching | `test/theme.test.ts` | 7 | `12ms` |",
+      "| State machine | `test/workers.test.ts` | 5 | `480ms` |",
+      "No test exceeds `600ms`.",
+    ].join("\n");
+
+    harness.sendFromHost({
+      jsonrpc: "2.0",
+      method: "ui/notifications/tool-result",
+      params: {
+        structuredContent: {
+          conversation_id: "conv-table",
+          workers: [
+            {
+              worker_id: "w-1",
+              name: "worker-1",
+              status: "idle",
+              model: "gemini-neon",
+              thought_level: "medium",
+              mode: "auto",
+              cwd: "/Users/edudar/Code/tether",
+              last_seq: 1,
+            },
+          ],
+          active_worker_id: "w-1",
+          events: [{ seq: 1, type: "assistant_chunk", text: md }],
+          pending_permissions: [],
+          next_seq: 1,
+        },
+      },
+    });
+
+    const stream = harness.elementsById.get("stream") as {
+      children: Array<{ children: Array<{ className: string; innerHTML: string }> }>;
+    };
+    const rendered = stream.children[0]?.children[0]?.innerHTML ?? "";
+    assert.match(
+      rendered,
+      /<table><thead><tr><th>Suite<\/th><th>File<\/th><th>Tests<\/th><th>Duration<\/th><\/tr><\/thead><tbody><tr><td>Theme &amp; preset matching<\/td><td><a class="file-ref"[^>]*>.*?theme\.test\.ts.*?<\/a><\/td><td>7<\/td><td><code>12ms<\/code><\/td><\/tr><tr><td>State machine<\/td><td><a class="file-ref"[^>]*>.*?workers\.test\.ts.*?<\/a><\/td><td>5<\/td><td><code>480ms<\/code><\/td><\/tr><\/tbody><\/table>/,
+    );
+    assert.match(rendered, /<p>No test exceeds <code>600ms<\/code>\.<\/p>/);
+  });
 });

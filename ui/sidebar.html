@@ -47,17 +47,33 @@
     --danger: var(--color-text-danger, var(--danger-fallback));
     --danger-bg: var(--color-background-danger, color-mix(in oklab, var(--danger) 12%, transparent));
     --danger-border: var(--color-border-danger, color-mix(in oklab, var(--danger) 28%, transparent));
-    --code-fg: var(--color-text-code, var(--text-primary));
-    --file-ref-fg: var(--color-text-link, var(--file-ref-fg-fallback));
+    --code-fg: var(--color-text-code, color-mix(in oklab, var(--accent) 72%, var(--text-primary)));
+    --file-ref-fg: var(--color-text-link, var(--color-text-info, var(--file-ref-fg-fallback)));
     --selection-bg: color-mix(in oklab, var(--ring-primary) 28%, transparent);
     --scrollbar-thumb: var(--border-primary);
     --surface-shadow-md: var(--shadow-md, var(--shadow-md-fallback));
     --surface-shadow-lg: var(--shadow-lg, var(--shadow-lg-fallback));
-    --font: var(--font-sans, -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", system-ui, "Segoe UI", sans-serif);
-    --mono: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace);
+    --font: var(--font-sans, "Google Sans Flex", "Inter", -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, "Segoe UI", sans-serif);
+    --mono: var(--font-mono, "JetBrains Mono", "Geist Mono", "SF Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace);
+    --text-xs: var(--font-text-xs-size, 11px);
+    --text-xs-lh: var(--font-text-xs-line-height, 1.4);
+    --text-sm: var(--font-text-sm-size, 12.5px);
+    --text-sm-lh: var(--font-text-sm-line-height, 1.45);
+    --text-md: var(--font-text-md-size, 14px);
+    --text-md-lh: var(--font-text-md-line-height, 1.6);
+    --heading-sm: var(--font-heading-sm-size, 16px);
+    --heading-sm-lh: var(--font-heading-sm-line-height, 1.35);
+    --heading-xs: var(--font-heading-xs-size, 14.5px);
+    --heading-xs-lh: var(--font-heading-xs-line-height, 1.4);
+    --fw-normal: var(--font-weight-normal, 400);
+    --fw-medium: var(--font-weight-medium, 500);
+    --fw-semibold: var(--font-weight-semibold, 600);
+    --fw-bold: var(--font-weight-bold, 700);
+    --radius-xs: var(--border-radius-xs, 4px);
     --radius-sm: var(--border-radius-sm, 6px);
     --radius-md: var(--border-radius-md, 8px);
     --radius-lg: var(--border-radius-lg, 14px);
+    --radius-full: var(--border-radius-full, 999px);
     accent-color: var(--accent);
   }
 
@@ -168,8 +184,9 @@
     background: var(--bg-primary);
     color: var(--text-primary);
     font-family: var(--font);
-    font-size: 13px;
-    line-height: 1.5;
+    font-size: var(--text-sm);
+    font-weight: var(--fw-normal);
+    line-height: var(--text-sm-lh);
     -webkit-font-smoothing: antialiased;
     text-rendering: optimizeLegibility;
   }
@@ -873,8 +890,8 @@
   /* Assistant prose flows directly on surface like Antigravity chat */
   .msg-assistant {
     color: var(--text-primary);
-    font-size: 13px;
-    line-height: 1.55;
+    font-size: var(--text-md);
+    line-height: var(--text-md-lh);
     padding: 2px 2px;
     word-break: break-word;
   }
@@ -886,8 +903,8 @@
     border-radius: var(--radius-md);
     padding: 8px 11px;
     word-break: break-word;
-    font-size: 12.5px;
-    line-height: 1.45;
+    font-size: var(--text-md);
+    line-height: var(--text-md-lh);
   }
 
   .msg-card.user {
@@ -1075,14 +1092,25 @@
   /* Markdown */
   .md p { margin: 0 0 8px; }
   .md p:last-child { margin-bottom: 0; }
-  .md h1, .md h2, .md h3 {
-    margin: 10px 0 5px;
-    font-size: 13px;
-    font-weight: 600;
+  .md h1, .md h2 {
+    margin: 14px 0 6px;
+    font-size: var(--heading-sm);
+    line-height: var(--heading-sm-lh);
+    font-weight: var(--fw-semibold);
+    letter-spacing: -0.01em;
+    color: var(--text-primary);
+  }
+  .md h3 {
+    margin: 12px 0 4px;
+    font-size: var(--heading-xs);
+    line-height: var(--heading-xs-lh);
+    font-weight: var(--fw-semibold);
     letter-spacing: -0.01em;
     color: var(--text-primary);
   }
   .md h1:first-child, .md h2:first-child, .md h3:first-child { margin-top: 0; }
+  .md strong { font-weight: var(--fw-semibold); }
+  .md ol { margin: 4px 0 8px 18px; padding: 0; }
   .md pre {
     background: var(--bg-secondary);
     border: 1px solid var(--border-secondary);
@@ -1090,19 +1118,36 @@
     padding: 8px 10px;
     overflow-x: auto;
     font-family: var(--mono);
-    font-size: 11px;
-    line-height: 1.45;
-    margin: 6px 0;
+    font-size: 0.86em;
+    line-height: 1.5;
+    margin: 8px 0;
   }
   .md code {
     font-family: var(--mono);
-    font-size: 11.5px;
+    font-size: 0.89em;
     color: var(--code-fg);
     background: var(--bg-tertiary);
-    padding: 1px 5px;
-    border-radius: 4px;
+    padding: 1.5px 5px;
+    border-radius: var(--radius-xs);
   }
   .md pre code { background: none; padding: 0; font-size: inherit; color: inherit; }
+  .md table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 8px 0;
+    font-size: var(--text-sm);
+    line-height: var(--text-sm-lh);
+  }
+  .md th, .md td {
+    text-align: left;
+    padding: 6px 8px;
+    border-bottom: 1px solid var(--border-secondary);
+  }
+  .md th {
+    color: var(--text-secondary);
+    font-weight: var(--fw-medium);
+    border-bottom-color: var(--border-primary);
+  }
   .file-ref {
     display: inline-flex;
     align-items: center;
@@ -1113,9 +1158,9 @@
     border: none;
     color: var(--file-ref-fg);
     font-family: var(--font);
-    font-size: 12px;
-    font-weight: 500;
-    line-height: 1.55;
+    font-size: inherit;
+    font-weight: var(--fw-medium);
+    line-height: 1.45;
     vertical-align: -1px;
     text-decoration: none;
     white-space: nowrap;
@@ -1433,7 +1478,8 @@
     color: var(--text-primary);
     border: none;
     padding: 0;
-    font-size: 12.5px;
+    font-family: var(--font);
+    font-size: var(--text-md);
     line-height: 1.45;
     outline: none;
   }
@@ -1756,7 +1802,7 @@
       "one dark pro": { background: "#282c34", foreground: "#abb2bf", primary: "#61afef", primaryForeground: "#1e222a", codeForeground: "#d193e6", card: "#2f343e", border: "rgba(171, 178, 191, 0.16)", link: "#61afef", success: "#98c379", warning: "#e5c07b", error: "#eb838c" },
       "solarized dark": { background: "#002b36", foreground: "#a6b3b3", primary: "#58ace8", primaryForeground: "#002b36", codeForeground: "#35bdb3", card: "#073642", border: "rgba(147, 161, 161, 0.2)", link: "#58ace8", success: "#a5bf15", warning: "#d9a404", error: "#f27977" },
       "tokyo night": { background: "#1a1b26", foreground: "#c0caf5", primary: "#7aa2f7", primaryForeground: "#15161e", codeForeground: "#bb9af7", card: "#24283b", border: "rgba(192, 202, 245, 0.15)", link: "#7dcfff", success: "#9ece6a", warning: "#e0af68", error: "#f7768e" },
-      "vesper": { background: "#101010", foreground: "#e4e4e4", primary: "#ffc799", primaryForeground: "#101010", codeForeground: "#99ffe4", card: "#181818", border: "rgba(228, 228, 228, 0.13)", link: "#ffc799", success: "#99ffe4", warning: "#ffc799", error: "#ff8080" },
+      "vesper": { background: "#101010", foreground: "#e4e4e4", primary: "#ffc799", primaryForeground: "#101010", codeForeground: "#ffc799", card: "#181818", border: "rgba(228, 228, 228, 0.13)", link: "#6a9fcb", success: "#99ffe4", warning: "#ffc799", error: "#ff8080" },
     },
     light: {
       "catppuccin": { background: "#eff1f5", foreground: "#4c4f69", primary: "#8839ef", primaryForeground: "#ffffff", codeForeground: "#9d2f7f", card: "#e6e9ef", border: "rgba(76, 79, 105, 0.16)", link: "#1a56d6", success: "#256d1b", warning: "#8d5500", error: "#c20e35" },
@@ -2237,8 +2283,32 @@
     text = text.replace(/^### (.+)$/gm, "<h3>$1</h3>");
     text = text.replace(/^## (.+)$/gm, "<h2>$1</h2>");
     text = text.replace(/^# (.+)$/gm, "<h1>$1</h1>");
+    text = text.replace(
+      /(^\|[^\n]+\|[ \t]*\n\|[ \t:|-]+\|[ \t]*(?:\n\|[^\n]+\|[ \t]*)*)/gm,
+      (block) => {
+        const rows = block
+          .trim()
+          .split("\n")
+          .map((line) =>
+            line
+              .trim()
+              .replace(/^\||\|$/g, "")
+              .split("|")
+              .map((cell) => cell.trim()),
+          );
+        if (rows.length < 2) return block;
+        const head = `<thead><tr>${rows[0].map((c) => `<th>${c}</th>`).join("")}</tr></thead>`;
+        const bodyRows = rows
+          .slice(2)
+          .map((r) => `<tr>${r.map((c) => `<td>${c}</td>`).join("")}</tr>`)
+          .join("");
+        return `\n\n<table>${head}${bodyRows ? `<tbody>${bodyRows}</tbody>` : ""}</table>\n\n`;
+      },
+    );
     text = text.replace(/^- (.+)$/gm, "<li>$1</li>");
     text = text.replace(/(<li>.*<\/li>\n?)+/g, (m) => `<ul>${m}</ul>`);
+    text = text.replace(/^\d+\. (.+)$/gm, "<oli>$1</oli>");
+    text = text.replace(/(<oli>.*<\/oli>\n?)+/g, (m) => `<ol>${m.replace(/<(\/?)oli>/g, "<$1li>")}</ol>`);
     const parts = text.split(/\n{2,}/).map((p) => {
       const t = p.trim();
       if (!t) return "";
@@ -2246,7 +2316,9 @@
         t.startsWith("\u0000CODEBLOCK") ||
         t.startsWith("<pre>") ||
         t.startsWith("<h") ||
-        t.startsWith("<ul>")
+        t.startsWith("<ul>") ||
+        t.startsWith("<ol>") ||
+        t.startsWith("<table>")
       ) {
         return t;
       }
