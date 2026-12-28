@@ -182,7 +182,9 @@
     border: 1px solid CanvasText;
   }
   .context-bar-segment,
-  .context-legend-dot.used {
+  .context-popover[data-level] .context-bar-segment,
+  .context-legend-dot.used,
+  .context-popover[data-level] .context-legend-dot.used {
     background: CanvasText;
   }
   .context-legend-dot.free {

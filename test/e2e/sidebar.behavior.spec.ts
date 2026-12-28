@@ -581,6 +581,62 @@ test.describe("Tether sidebar behavior", () => {
     harness.assertHealthy();
   });
 
+  test("updates context popover in place across polls and keeps bar/dot visible in forced-colors", async ({
+    page,
+  }) => {
+    let usage = { used: 50000, size: 200000 };
+    const harness = await mountSidebar(page, {
+      hostContext: THEME_PRESETS.defaultDark,
+      initialPoll: () =>
+        makePollPayload({
+          workers: [{ ...WORKER_AUTH, context_usage: usage }],
+          active_worker_id: WORKER_AUTH.worker_id,
+          events: AUTH_EVENTS,
+          next_seq: 10,
+        }),
+    });
+
+    const indicator = harness.frame.locator("#contextUsage");
+    const popover = harness.frame.locator("#contextPopover");
+    await indicator.click();
+    await expect(popover).toBeVisible();
+    await expect(popover.locator(".context-popover-pct")).toHaveText("25% used");
+
+    // Mark the segment DOM node and verify live poll updates mutate it in place
+    await popover.locator(".context-bar-segment").evaluate((el) => {
+      el.setAttribute("data-same-node", "yes");
+    });
+    usage = { used: 160000, size: 200000 };
+    await expect(popover.locator(".context-popover-pct")).toHaveText("80% used");
+    await expect(popover.locator(".context-bar-segment")).toHaveAttribute("data-same-node", "yes");
+    await expect(popover).toHaveAttribute("data-level", "warn");
+    await expect(popover.locator('[data-context-value="used"]')).toHaveText("160K");
+    await expect(popover.locator('[data-context-value="free"]')).toHaveText("40K");
+
+    // Verify forced-colors keeps the bar segment and used dot painted in CanvasText across levels
+    await page.emulateMedia({ forcedColors: "active" });
+    const forced = await popover.evaluate((el) => {
+      const read = (lvl: string) => {
+        el.setAttribute("data-level", lvl);
+        const seg = el.querySelector(".context-bar-segment");
+        const dot = el.querySelector(".context-legend-dot.used");
+        return {
+          segBg: seg ? getComputedStyle(seg).backgroundColor : "",
+          dotBg: dot ? getComputedStyle(dot).backgroundColor : "",
+        };
+      };
+      const normal = read("normal");
+      const warn = read("warn");
+      const high = read("high");
+      return { normal, warn, high };
+    });
+    expect(forced.warn.segBg).toBe(forced.normal.segBg);
+    expect(forced.warn.dotBg).toBe(forced.normal.dotBg);
+    expect(forced.high.segBg).toBe(forced.normal.segBg);
+    expect(forced.high.dotBg).toBe(forced.normal.dotBg);
+    harness.assertHealthy();
+  });
+
   test("uses compact model and permission labels on a single row at 400px width", async ({
     page,
   }) => {

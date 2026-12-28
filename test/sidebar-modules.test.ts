@@ -107,6 +107,7 @@ describe("ui/scripts/format.js", () => {
       escapeHtml: (s: unknown) => string;
       formatDuration: (ms: number, compact?: boolean) => string;
       formatShortConvId: (id: string) => string;
+      formatCompactTokens: (count: number) => string;
       formatRelativeTime: (iso: string) => string;
       extractConversationId: (obj: unknown) => string;
     }>("format");
@@ -121,6 +122,16 @@ describe("ui/scripts/format.js", () => {
     assert.equal(fmt.formatDuration(125_000), "2m 5s");
     assert.equal(fmt.formatShortConvId("short-id"), "short-id");
     assert.equal(fmt.formatShortConvId("12345678-aaaa-bbbb-cccc-999988887777"), "12345678…");
+    assert.equal(fmt.formatCompactTokens(0), "0");
+    assert.equal(fmt.formatCompactTokens(-5), "0");
+    assert.equal(fmt.formatCompactTokens(Number.NaN), "0");
+    assert.equal(fmt.formatCompactTokens(950), "950");
+    assert.equal(fmt.formatCompactTokens(999.5), "1K");
+    assert.equal(fmt.formatCompactTokens(143_700), "143.7K");
+    assert.equal(fmt.formatCompactTokens(512_000), "512K");
+    assert.equal(fmt.formatCompactTokens(999_950), "1M");
+    assert.equal(fmt.formatCompactTokens(1_048_576), "1M");
+    assert.equal(fmt.formatCompactTokens(1_500_000), "1.5M");
     assert.equal(fmt.formatRelativeTime(new Date().toISOString()), "just now");
     assert.equal(fmt.extractConversationId({ conversation_id: " conv-1 " }), "conv-1");
     assert.equal(fmt.extractConversationId({ conversationId: "conv-2" }), "conv-2");
