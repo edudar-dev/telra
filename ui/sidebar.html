@@ -298,7 +298,6 @@
 
   /* ---- Antigravity-style Bottom Model/Effort Pill & Popover ---- */
   .config-bar {
-    position: relative;
     display: flex;
     align-items: center;
     gap: 4px;
@@ -405,7 +404,7 @@
     right: 0;
     left: auto;
     width: 356px;
-    max-width: calc(100vw - 32px);
+    max-width: 100%;
     background: var(--bg-secondary);
     border: 1px solid var(--border-primary);
     border-radius: 12px;
@@ -1488,6 +1487,7 @@
   }
 
   .composer-actions {
+    position: relative;
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -2215,6 +2215,12 @@
     let fullPath = raw;
     if (fullPath.startsWith("file://")) {
       fullPath = fullPath.slice("file://".length);
+      fullPath = fullPath.replace(/^\/([a-zA-Z]:\/)/, "$1");
+      try {
+        fullPath = decodeURIComponent(fullPath);
+      } catch {
+        // Keep raw slice if percent-encoding is malformed.
+      }
     }
     let lineSuffix = "";
     const hashLineMatch = fullPath.match(/#L(\d+(?:-L?\d+)?)$/i);
@@ -2613,6 +2619,7 @@
       const checkedEffort =
         flyoutModel.id === activeMeta.id ? activeEffort : flyoutModel.defaultEffort;
       flyout.innerHTML = `<div class="popover-header"><span>Thinking effort</span></div>`;
+      let firstEffRow = null;
       for (const eff of flyoutModel.efforts) {
         const isChecked = eff === checkedEffort;
         const effRow = document.createElement("button");
@@ -2627,11 +2634,22 @@
           closePicker();
           void applyConfig({ model: flyoutModel.id, thought_level: eff });
         };
+        effRow.onkeydown = (e) => {
+          if (e.key === "ArrowLeft") {
+            e.preventDefault();
+            e.stopPropagation();
+            if (anchorRow && typeof anchorRow.focus === "function") {
+              anchorRow.focus();
+            }
+          }
+        };
+        if (!firstEffRow) firstEffRow = effRow;
         flyout.appendChild(effRow);
       }
       const offsetTop = typeof anchorRow?.offsetTop === "number" ? anchorRow.offsetTop : 0;
       flyout.style.top = `${Math.max(0, offsetTop - 4)}px`;
       flyout.classList.add("open");
+      return firstEffRow;
     };
 
     for (const m of GEMINI_MODELS) {
@@ -2656,6 +2674,17 @@
       row.onfocus = () => {
         state.pickerModelId = m.id;
         updateEffortFlyout(m.id, row);
+      };
+      row.onkeydown = (e) => {
+        if (e.key === "ArrowRight") {
+          e.preventDefault();
+          e.stopPropagation();
+          state.pickerModelId = m.id;
+          const firstEffRow = updateEffortFlyout(m.id, row);
+          if (firstEffRow && typeof firstEffRow.focus === "function") {
+            firstEffRow.focus();
+          }
+        }
       };
       row.onclick = (e) => {
         e.stopPropagation();
@@ -2684,14 +2713,6 @@
     state.mentionQuery = "";
     state.mentionIndex = 0;
     els.mentionPopover.classList.remove("open");
-  }
-
-  function formatWorkerLabel(id) {
-    if (!id) return "?";
-    if (String(id).toLowerCase() === "main") return "@main";
-    const found = state.workers.find((w) => w.worker_id === id);
-    if (found && found.name) return `@${found.name}`;
-    return String(id);
   }
 
   function parseLeadingMention(text) {

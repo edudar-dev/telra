@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { startDaemon } from "../src/daemon.ts";
 import {
   daemonHttpRequest,
@@ -226,7 +226,7 @@ const WORKER_BLUEPRINTS: readonly WorkerBlueprint[] = [
         ],
         chunks: [
           "Inspected `parseFileRef()` in `ui/sidebar.html:1372-1416` and `renderMarkdown()` in `ui/sidebar.html:1426-1460`:\n\n",
-          '- Backtick tokens like `src/worker-manager.ts:210` and `file://` links like [sidebar.html](file:///Users/edudar/Code/tether/ui/sidebar.html#L1426) both resolve into `.file-ref` chips with extension-specific icons.\n- Dotted filenames such as `workers.test.ts` or `.github/workflows/ci.yml:18` use `basename.lastIndexOf(".")`, so multi-dot names parse cleanly.\n- Code blocks are placeholder-extracted before inline replacement, preventing false chip matches inside fenced snippets.',
+          `- Backtick tokens like \`src/worker-manager.ts:210\` and \`file://\` links like [sidebar.html](${pathToFileURL(path.join(process.cwd(), "ui", "sidebar.html")).href}#L1426) both resolve into \`.file-ref\` chips with extension-specific icons.\n- Dotted filenames such as \`workers.test.ts\` or \`.github/workflows/ci.yml:18\` use \`basename.lastIndexOf(".")\`, so multi-dot names parse cleanly.\n- Code blocks are placeholder-extracted before inline replacement, preventing false chip matches inside fenced snippets.`,
         ],
       },
     ],

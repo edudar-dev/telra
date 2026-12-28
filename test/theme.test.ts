@@ -1074,12 +1074,62 @@ describe("sidebar unscoped conversation discovery & host lock-in", () => {
       },
     );
 
-    // Re-open and click a model row directly -> commits model with its default effort
+    // Re-open and test keyboard ArrowRight/ArrowLeft navigation between model rows and effort flyout
     for (const fn of modelPickerBtn.listeners.get("click") ?? []) {
       fn({ stopPropagation: () => {} });
     }
-    const reopenedRows = modelPopover.children.filter((c) => c.innerHTML.includes("sparkle-icon"));
-    reopenedRows[0]?.onclick?.({ stopPropagation: () => {} });
+    const kbRows = modelPopover.children.filter((c) =>
+      c.innerHTML.includes("sparkle-icon"),
+    ) as Array<{
+      innerHTML: string;
+      focus?: () => void;
+      onkeydown?: (e: {
+        key: string;
+        preventDefault: () => void;
+        stopPropagation: () => void;
+      }) => void;
+      onclick?: (e: { stopPropagation: () => void }) => void;
+    }>;
+    const kbFlyout = modelPopover.children.find((c) => c.className === "effort-flyout") as {
+      classList: { contains: (n: string) => boolean };
+      children: Array<{
+        focus?: () => void;
+        onkeydown?: (e: {
+          key: string;
+          preventDefault: () => void;
+          stopPropagation: () => void;
+        }) => void;
+      }>;
+    };
+    assert.ok(kbRows[0] && kbFlyout);
+    let focusedTarget = "";
+    kbRows[0].focus = () => {
+      focusedTarget = "model-0";
+    };
+    let rightPrevented = false;
+    kbRows[0].onkeydown?.({
+      key: "ArrowRight",
+      preventDefault: () => {
+        rightPrevented = true;
+      },
+      stopPropagation: () => {},
+    });
+    assert.equal(rightPrevented, true);
+    assert.equal(kbFlyout.classList.contains("open"), true);
+    assert.ok(kbFlyout.children[0]);
+    let leftPrevented = false;
+    kbFlyout.children[0].onkeydown?.({
+      key: "ArrowLeft",
+      preventDefault: () => {
+        leftPrevented = true;
+      },
+      stopPropagation: () => {},
+    });
+    assert.equal(leftPrevented, true);
+    assert.equal(focusedTarget, "model-0");
+
+    // Re-open and click a model row directly -> commits model with its default effort
+    kbRows[0].onclick?.({ stopPropagation: () => {} });
     assert.equal(modelPopover.classList.contains("open"), false);
     const latestConfigCall = harness.postedMessages
       .filter(
@@ -1352,7 +1402,7 @@ describe("sidebar unscoped conversation discovery & host lock-in", () => {
     await new Promise((r) => setImmediate(r));
 
     const md = [
-      "Added 3 regression tests in `test/workers.test.ts` and updated [sidebar.html](file:///Users/edudar/Code/tether/ui/sidebar.html) (`ui/sidebar.html:42`).",
+      "Added 3 regression tests in `test/workers.test.ts` and updated [sidebar.html](file:///workspace/tether/ui/sidebar.html) (`ui/sidebar.html:42`).",
       "",
       "- All **14 tests** pass in `1.38s` and `foo.bar()` stays code",
       "",
@@ -1375,7 +1425,7 @@ describe("sidebar unscoped conversation discovery & host lock-in", () => {
               model: "gemini-neon",
               thought_level: "medium",
               mode: "auto",
-              cwd: "/Users/edudar/Code/tether",
+              cwd: "/workspace/tether",
               last_seq: 1,
             },
           ],
@@ -1398,17 +1448,17 @@ describe("sidebar unscoped conversation discovery & host lock-in", () => {
     // Inline code file path resolves against worker.cwd and renders as an <a> link with TS icon
     assert.match(
       rendered,
-      /<a class="file-ref" href="file:\/\/\/Users\/edudar\/Code\/tether\/test\/workers\.test\.ts" title="\/Users\/edudar\/Code\/tether\/test\/workers\.test\.ts"[^>]*>.*?TS.*?<span class="file-ref-name">workers\.test\.ts<\/span><\/a>/,
+      /<a class="file-ref" href="file:\/\/\/workspace\/tether\/test\/workers\.test\.ts" title="\/workspace\/tether\/test\/workers\.test\.ts"[^>]*>.*?TS.*?<span class="file-ref-name">workers\.test\.ts<\/span><\/a>/,
     );
     // file:// markdown link renders as an <a> link with orange HTML icon
     assert.match(
       rendered,
-      /<a class="file-ref" href="file:\/\/\/Users\/edudar\/Code\/tether\/ui\/sidebar\.html" title="\/Users\/edudar\/Code\/tether\/ui\/sidebar\.html"[^>]*>.*?#e44d26.*?<span class="file-ref-name">sidebar\.html<\/span><\/a>/,
+      /<a class="file-ref" href="file:\/\/\/workspace\/tether\/ui\/sidebar\.html" title="\/workspace\/tether\/ui\/sidebar\.html"[^>]*>.*?#e44d26.*?<span class="file-ref-name">sidebar\.html<\/span><\/a>/,
     );
     // Line suffix is preserved in both href (#L42) and visible chip label
     assert.match(
       rendered,
-      /<a class="file-ref" href="file:\/\/\/Users\/edudar\/Code\/tether\/ui\/sidebar\.html#L42" title="\/Users\/edudar\/Code\/tether\/ui\/sidebar\.html:42"[^>]*>.*?<span class="file-ref-name">sidebar\.html<\/span><span class="file-ref-line">:42<\/span><\/a>/,
+      /<a class="file-ref" href="file:\/\/\/workspace\/tether\/ui\/sidebar\.html#L42" title="\/workspace\/tether\/ui\/sidebar\.html:42"[^>]*>.*?<span class="file-ref-name">sidebar\.html<\/span><span class="file-ref-line">:42<\/span><\/a>/,
     );
     // Non-file inline code remains plain <code>
     assert.match(rendered, /<code>1\.38s<\/code>/);
@@ -1423,7 +1473,7 @@ describe("sidebar unscoped conversation discovery & host lock-in", () => {
     const fakeAnchor = {
       getAttribute(name: string) {
         if (name === "data-file-href" || name === "href") {
-          return "file:///Users/edudar/Code/tether/test/workers.test.ts";
+          return "file:///workspace/tether/test/workers.test.ts";
         }
         return null;
       },
@@ -1445,7 +1495,61 @@ describe("sidebar unscoped conversation discovery & host lock-in", () => {
       (m): m is { method: string; params: { url: string } } =>
         typeof m === "object" && m !== null && (m as { method?: string }).method === "ui/open-link",
     );
-    assert.equal(openLinkReq?.params.url, "file:///Users/edudar/Code/tether/test/workers.test.ts");
+    assert.equal(openLinkReq?.params.url, "file:///workspace/tether/test/workers.test.ts");
+  });
+
+  it("decodes percent-encoded file:// URLs and preserves Windows drive letters without double-encoding", async () => {
+    const harness = createSidebarHarness();
+    const initReq = harness.postedMessages.find(
+      (m): m is { id: number; method: string } =>
+        typeof m === "object" &&
+        m !== null &&
+        (m as { method?: string }).method === "ui/initialize",
+    );
+    assert.ok(initReq);
+    harness.sendFromHost({
+      jsonrpc: "2.0",
+      id: initReq.id,
+      result: { hostCapabilities: { openLink: {} }, hostContext: { theme: "dark" } },
+    });
+    await new Promise((r) => setImmediate(r));
+
+    const md =
+      "See [app.ts](file:///workspace/My%20App/app.ts) and [win.ts](file:///C:/repo/win.ts).";
+    harness.sendFromHost({
+      jsonrpc: "2.0",
+      method: "ui/notifications/tool-result",
+      params: {
+        structuredContent: {
+          conversation_id: "conv-fileref-enc",
+          workers: [
+            {
+              worker_id: "w-1",
+              name: "worker-1",
+              status: "idle",
+              model: "gemini-neon",
+              thought_level: "medium",
+              mode: "auto",
+              cwd: "/workspace/tether",
+              last_seq: 1,
+            },
+          ],
+          active_worker_id: "w-1",
+          events: [{ seq: 1, type: "assistant_chunk", text: md }],
+          pending_permissions: [],
+          next_seq: 1,
+        },
+      },
+    });
+
+    const stream = harness.elementsById.get("stream") as {
+      children: Array<{ children: Array<{ innerHTML: string }> }>;
+    };
+    const rendered = stream.children[0]?.children[0]?.innerHTML ?? "";
+    assert.match(rendered, /href="file:\/\/\/workspace\/My%20App\/app\.ts"/);
+    assert.doesNotMatch(rendered, /%2520/);
+    assert.match(rendered, /href="file:\/\/\/C:\/repo\/win\.ts"/);
+    assert.doesNotMatch(rendered, /C%3A/);
   });
 
   it("renders all 4 CLI permission modes matching the app style without 'From settings'", async () => {
@@ -1453,6 +1557,9 @@ describe("sidebar unscoped conversation discovery & host lock-in", () => {
     assert.doesNotMatch(html, /From settings/);
     assert.match(html, /\.perm-opt\.selected\s*\{[^}]*background:\s*transparent/s);
     assert.match(html, /\.perm-opt\s*\{[^}]*border:\s*none/s);
+    assert.match(html, /\.composer-actions\s*\{[^}]*position:\s*relative/s);
+    assert.doesNotMatch(html, /\.config-bar\s*\{[^}]*position:\s*relative/s);
+    assert.match(html, /\.perm-popover\s*\{[^}]*max-width:\s*100%/s);
 
     const harness = createSidebarHarness();
     const initReq = harness.postedMessages.find(
@@ -1598,7 +1705,7 @@ describe("sidebar unscoped conversation discovery & host lock-in", () => {
               model: "gemini-neon",
               thought_level: "medium",
               mode: "auto",
-              cwd: "/Users/edudar/Code/tether",
+              cwd: "/workspace/tether",
               last_seq: 1,
             },
           ],
