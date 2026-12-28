@@ -84,7 +84,8 @@ export const TETHER_BUS_TOOLS = [
         mode: {
           type: "string",
           enum: [...VALID_MODES],
-          description: "Execution mode (applied third).",
+          description:
+            "Execution mode (applied third). Defaults to the caller's mode and cannot be more permissive than the caller's mode.",
         },
       },
       required: ["prompt"],

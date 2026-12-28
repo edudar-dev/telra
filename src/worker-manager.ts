@@ -19,6 +19,7 @@ import {
   type SpawnWorkerResult,
   type WorkerConfigInput,
   type WorkerEvent,
+  type WorkerMode,
   type WorkerResultPayload,
   type WorkerStatus,
   type WorkerSummary,
@@ -51,6 +52,18 @@ export interface WorkerManagerOptions {
   maxAutoMentionHops?: number;
   maxSpawnDepth?: number;
   cancelSettleTimeoutMs?: number;
+}
+
+const MODE_PERMISSIVENESS: Record<WorkerMode, number> = {
+  plan: 0,
+  default: 1,
+  "accept-edits": 2,
+  auto: 3,
+  "always-proceed": 4,
+};
+
+function getModePermissiveness(mode: string): number | undefined {
+  return MODE_PERMISSIVENESS[mode as WorkerMode];
 }
 
 function resolveMaxSpawnDepth(value: number | undefined): number {
@@ -115,6 +128,14 @@ export class WorkerManager extends EventEmitter {
         },
         followUpWorker: (callerId, workerId, prompt, interrupt) => {
           const caller = this.getBusCallerOrThrow(callerId);
+          if (workerId === caller.workerId) {
+            throw new WorkerError(
+              "INVALID_INPUT",
+              "A worker cannot follow up on itself",
+              undefined,
+              400,
+            );
+          }
           return this.followUpWorker(workerId, prompt, Boolean(interrupt), caller.conversationId);
         },
         getWorkerResult: (callerId, workerId, tailLines) => {
@@ -477,11 +498,15 @@ export class WorkerManager extends EventEmitter {
     let depth = 0;
     let conversationId = normalizeConversationId(input.conversation_id);
     let cwd = input.cwd?.trim() || process.cwd();
+    let effectiveMode = input.mode?.trim() || "auto";
 
     const rawParentId =
       typeof input.parent_worker_id === "string" ? input.parent_worker_id.trim() : "";
     if (rawParentId) {
-      const parent = this.getWorkerOrThrow(rawParentId);
+      const parent = this.getWorkerOrThrow(
+        rawParentId,
+        input.conversation_id !== undefined ? conversationId : undefined,
+      );
       this.assertWorkerOpen(parent);
       const maxSpawnDepth = resolveMaxSpawnDepth(this.options.maxSpawnDepth);
       depth = parent.depth + 1;
@@ -496,6 +521,30 @@ export class WorkerManager extends EventEmitter {
             parent_worker_id: parent.workerId,
           },
           409,
+        );
+      }
+      const parentMode = parent.mode || "auto";
+      effectiveMode = input.mode?.trim() || parentMode;
+      const requestedRank = getModePermissiveness(effectiveMode);
+      if (requestedRank === undefined) {
+        throw new WorkerError(
+          "INVALID_INPUT",
+          `Invalid worker mode: ${effectiveMode}`,
+          undefined,
+          400,
+        );
+      }
+      const parentRank = getModePermissiveness(parentMode);
+      if (parentRank !== undefined && requestedRank > parentRank) {
+        throw new WorkerError(
+          "MODE_ESCALATION_DENIED",
+          `Cannot spawn child worker with mode "${effectiveMode}": exceeds parent mode "${parentMode}"`,
+          {
+            parent_worker_id: parent.workerId,
+            parent_mode: parentMode,
+            requested_mode: effectiveMode,
+          },
+          403,
         );
       }
       parentWorkerId = parent.workerId;
@@ -535,7 +584,7 @@ export class WorkerManager extends EventEmitter {
       sessionId,
       model: "",
       thoughtLevel: "",
-      mode: "auto",
+      mode: effectiveMode,
       status: "starting",
       inFlightPrompts: 0,
       nextSeq: 1,
@@ -563,7 +612,7 @@ export class WorkerManager extends EventEmitter {
     const warnings = await this.applyOrderedConfig(worker, {
       model: input.model,
       thought_level: input.thought_level,
-      mode: input.mode ?? "auto",
+      mode: effectiveMode,
     });
 
     const promptId = `p-${crypto.randomUUID().slice(0, 8)}`;

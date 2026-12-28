@@ -457,4 +457,190 @@ describe("Nested worker spawning and management via tether_bus", () => {
       fs.rmSync(runtimeDir, { recursive: true, force: true });
     }
   });
+
+  it("blocks cross-conversation parent_worker_id spoofing on spawnWorker", async () => {
+    const manager = createManager();
+    try {
+      const workerB = await manager.spawnWorker({
+        conversation_id: "conv-B",
+        name: "beta",
+        cwd: "/tmp",
+        prompt: "ready",
+      });
+      await waitForStatus(manager, workerB.worker_id, "idle");
+
+      await assert.rejects(
+        () =>
+          manager.spawnWorker({
+            conversation_id: "conv-A",
+            parent_worker_id: workerB.worker_id,
+            name: "cross-conv-child",
+            prompt: "should-fail",
+          }),
+        (err: unknown) =>
+          err instanceof WorkerError && err.code === "WORKER_NOT_FOUND" && err.statusCode === 404,
+      );
+
+      // Unscoped caller also cannot attach to a scoped conversation's parent
+      await assert.rejects(
+        () =>
+          manager.spawnWorker({
+            conversation_id: "",
+            parent_worker_id: workerB.worker_id,
+            name: "unscoped-cross-child",
+            prompt: "should-fail",
+          }),
+        (err: unknown) =>
+          err instanceof WorkerError && err.code === "WORKER_NOT_FOUND" && err.statusCode === 404,
+      );
+
+      assert.equal(manager.listWorkers("conv-A").length, 0);
+      assert.equal(manager.listWorkers("conv-B").length, 1);
+    } finally {
+      await manager.shutdown();
+    }
+  });
+
+  it("inherits parent mode by default and rejects mode privilege escalation on child workers", async () => {
+    const manager = createManager();
+    try {
+      const planParent = await manager.spawnWorker({
+        conversation_id: "conv-mode",
+        name: "planner",
+        mode: "plan",
+        prompt: "ready",
+      });
+      const editsParent = await manager.spawnWorker({
+        conversation_id: "conv-mode",
+        name: "editor",
+        mode: "accept-edits",
+        prompt: "ready",
+      });
+      await Promise.all([
+        waitForStatus(manager, planParent.worker_id, "idle"),
+        waitForStatus(manager, editsParent.worker_id, "idle"),
+      ]);
+
+      // Omitted mode inherits parent's restricted mode ("plan"), never escalating to "auto"
+      const inheritedRpc = await runBusCall(
+        manager,
+        planParent.worker_id,
+        "conv-mode",
+        "spawn_worker",
+        {
+          name: "plan-child",
+          prompt: "ready",
+        },
+      );
+      assert.equal(inheritedRpc.result?.isError, undefined);
+      const inheritedId = String(inheritedRpc.result?.structuredContent?.worker_id ?? "");
+      await waitForStatus(manager, inheritedId, "idle");
+      assert.equal(manager.getWorkerResult(inheritedId, undefined, "conv-mode").mode, "plan");
+
+      // More restrictive mode than parent is allowed (accept-edits -> plan)
+      const stricterRpc = await runBusCall(
+        manager,
+        editsParent.worker_id,
+        "conv-mode",
+        "spawn_worker",
+        {
+          name: "stricter-child",
+          mode: "plan",
+          prompt: "ready",
+        },
+      );
+      assert.equal(stricterRpc.result?.isError, undefined);
+      const stricterId = String(stricterRpc.result?.structuredContent?.worker_id ?? "");
+      await waitForStatus(manager, stricterId, "idle");
+      assert.equal(manager.getWorkerResult(stricterId, undefined, "conv-mode").mode, "plan");
+
+      // Escalating from plan -> auto or always-proceed is rejected
+      const escalateAuto = await runBusCall(
+        manager,
+        planParent.worker_id,
+        "conv-mode",
+        "spawn_worker",
+        {
+          name: "escalated-auto",
+          mode: "auto",
+          prompt: "should-fail",
+        },
+      );
+      assert.equal(escalateAuto.result?.isError, true);
+      assert.equal(
+        (escalateAuto.result?.structuredContent?.error as { code?: string })?.code,
+        "MODE_ESCALATION_DENIED",
+      );
+
+      const escalateTurbo = await runBusCall(
+        manager,
+        editsParent.worker_id,
+        "conv-mode",
+        "spawn_worker",
+        {
+          name: "escalated-turbo",
+          mode: "always-proceed",
+          prompt: "should-fail",
+        },
+      );
+      assert.equal(escalateTurbo.result?.isError, true);
+      assert.equal(
+        (escalateTurbo.result?.structuredContent?.error as { code?: string })?.code,
+        "MODE_ESCALATION_DENIED",
+      );
+
+      // Only the 2 parents + 2 allowed children exist
+      assert.equal(manager.listWorkers("conv-mode").length, 4);
+    } finally {
+      await manager.shutdown();
+    }
+  });
+
+  it("rejects self-targeting follow_up_worker calls via tether_bus without deadlocking", async () => {
+    const manager = createManager();
+    try {
+      const worker = await manager.spawnWorker({
+        conversation_id: "conv-self",
+        name: "solo",
+        prompt: "ready",
+      });
+      await waitForStatus(manager, worker.worker_id, "idle");
+
+      const selfFollowUp = await runBusCall(
+        manager,
+        worker.worker_id,
+        "conv-self",
+        "follow_up_worker",
+        {
+          worker_id: worker.worker_id,
+          prompt: "steer myself",
+          interrupt: false,
+        },
+      );
+      assert.equal(selfFollowUp.result?.isError, true);
+      assert.equal(
+        (selfFollowUp.result?.structuredContent?.error as { code?: string })?.code,
+        "INVALID_INPUT",
+      );
+
+      const selfInterrupt = await runBusCall(
+        manager,
+        worker.worker_id,
+        "conv-self",
+        "follow_up_worker",
+        {
+          worker_id: worker.worker_id,
+          prompt: "interrupt myself",
+          interrupt: true,
+        },
+      );
+      assert.equal(selfInterrupt.result?.isError, true);
+      assert.equal(
+        (selfInterrupt.result?.structuredContent?.error as { code?: string })?.code,
+        "INVALID_INPUT",
+      );
+    } finally {
+      await manager.shutdown();
+    }
+  });
 });
