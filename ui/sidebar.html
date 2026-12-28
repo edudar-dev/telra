@@ -2894,6 +2894,10 @@
     }
 
     if (mention && mention.kind === "main") {
+      if (!hostCapabilities.message) {
+        showToast("Main chat messaging is unavailable");
+        return;
+      }
       if (!mention.body) {
         showToast("Add a message after @main");
         return;

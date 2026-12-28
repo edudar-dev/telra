@@ -589,8 +589,8 @@ export class WorkerManager extends EventEmitter {
           worker.messagedRecipientsThisTurn.clear();
           if (completedTurnText.trim().length > 0) {
             worker.assistantChunks.push(completedTurnText);
-            worker.currentTurnText = "";
           }
+          worker.currentTurnText = "";
           this.resolveAllWaiters(worker);
           if (stopReason !== "cancelled" && worker.status !== "closed") {
             this.dispatchAutoMentionsIfAny(worker, completedTurnText, messagedThisTurn);
@@ -610,6 +610,10 @@ export class WorkerManager extends EventEmitter {
         });
         if (worker.inFlightPrompts === 0) {
           worker.messagedRecipientsThisTurn.clear();
+          if (worker.currentTurnText.trim().length > 0) {
+            worker.assistantChunks.push(worker.currentTurnText);
+          }
+          worker.currentTurnText = "";
           worker.error = message;
           this.resolveAllWaiters(worker);
         }

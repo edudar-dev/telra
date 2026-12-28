@@ -289,6 +289,30 @@ rl.on("line", async (line) => {
       return;
     }
 
+    // Emit chunk containing a mention then wait so cancellation can be verified to suppress handoff
+    const slowMentionMatch = text.match(/\[SLOW_MENTION:([^\]]+)\]/);
+    if (slowMentionMatch) {
+      const p: ActivePrompt = { id, text };
+      session.activePrompts.push(p);
+      emitChunk(sessionId, `${slowMentionMatch[1] ?? ""} working...`);
+      p.timer = setTimeout(() => {
+        if (p.cancelled) return;
+        const idx = session.activePrompts.indexOf(p);
+        if (idx >= 0) session.activePrompts.splice(idx, 1);
+        emitChunk(sessionId, "slow-done");
+        send({ jsonrpc: "2.0", id: p.id, result: { stopReason: "end_turn" } });
+      }, 5000);
+      return;
+    }
+
+    // Emit partial text then fail with JSON-RPC error
+    const errorAfterMatch = text.match(/\[ERROR_AFTER_CHUNK:([^\]]+)\]/);
+    if (errorAfterMatch) {
+      emitChunk(sessionId, errorAfterMatch[1] ?? "");
+      send({ jsonrpc: "2.0", id, error: { code: -32000, message: "simulated turn failure" } });
+      return;
+    }
+
     // Slow cancelable task
     if (text.includes("[SLOW_TASK]")) {
       const p: ActivePrompt = { id, text };

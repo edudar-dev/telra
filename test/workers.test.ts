@@ -4,6 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
+import vm from "node:vm";
 import { startDaemon } from "../src/daemon.ts";
 import { buildHookOutput } from "../src/hook.ts";
 import {
@@ -910,73 +911,441 @@ describe("tether_bus name resolution and @mention auto-handoff", () => {
         .events.filter((e) => e.type === "peer_message" && e.status === "delivered").length;
       assert.equal(revAfterReset - revBeforeReset, 1);
 
-      // 4) Cancelled turn does not auto-handoff
+      // 4) Cancelled turn does not auto-handoff (even after emitting @reviewer)
       const revBeforeCancel = revAfterReset;
-      await manager.followUpWorker(impl.worker_id, "[SLOW_TASK]", false, "conv-handoff");
-      await delay(50);
+      await manager.followUpWorker(
+        impl.worker_id,
+        "[SLOW_MENTION:@reviewer]",
+        false,
+        "conv-handoff",
+      );
+      await delay(60);
       await manager.interruptWorker(impl.worker_id, undefined, "conv-handoff");
       await delay(80);
       const revAfterCancel = manager
         .pollEvents(rev.worker_id, 0, "conv-handoff")
         .events.filter((e) => e.type === "peer_message" && e.status === "delivered").length;
       assert.equal(revAfterCancel, revBeforeCancel);
+
+      // 5) Errored turn clears currentTurnText so stale @reviewer does not bleed into the next turn
+      await manager.followUpWorker(
+        impl.worker_id,
+        "[ERROR_AFTER_CHUNK:@reviewer stale-error-mention]",
+        false,
+        "conv-handoff",
+      );
+      await waitForStatus(manager, impl.worker_id, "error");
+      await manager.followUpWorker(
+        impl.worker_id,
+        "[REPLY:clean follow-up]",
+        false,
+        "conv-handoff",
+      );
+      await waitForStatus(manager, impl.worker_id, "idle");
+      await delay(80);
+      const revAfterErrorAndClean = manager
+        .pollEvents(rev.worker_id, 0, "conv-handoff")
+        .events.filter((e) => e.type === "peer_message" && e.status === "delivered").length;
+      assert.equal(revAfterErrorAndClean, revBeforeCancel);
     } finally {
       await manager.shutdown();
+    }
+  });
+
+  it("forwards enableAutoMentionHandoff and maxAutoMentionHops through startDaemon", async () => {
+    const runtimeDir = fs.mkdtempSync("/tmp/tether-daemon-opts-");
+    const daemon = await startDaemon({
+      runtimeDir,
+      transport: "unix",
+      acpCommand: process.execPath,
+      acpArgs: [MOCK_ACP],
+      sandbox: false,
+      enableLoopbackMcp: true,
+      enableAutoMentionHandoff: false,
+    });
+    try {
+      const impl = await daemon.manager.spawnWorker({
+        conversation_id: "conv-no-auto",
+        name: "implementer",
+        prompt: "ready",
+      });
+      const rev = await daemon.manager.spawnWorker({
+        conversation_id: "conv-no-auto",
+        name: "reviewer",
+        prompt: "ready",
+      });
+      await Promise.all([
+        waitForStatus(daemon.manager, impl.worker_id, "idle"),
+        waitForStatus(daemon.manager, rev.worker_id, "idle"),
+      ]);
+      await daemon.manager.followUpWorker(
+        impl.worker_id,
+        "[REPLY:@reviewer should-not-handoff]",
+        false,
+        "conv-no-auto",
+      );
+      await waitForStatus(daemon.manager, impl.worker_id, "idle");
+      await delay(80);
+      const revDelivered = daemon.manager
+        .pollEvents(rev.worker_id, 0, "conv-no-auto")
+        .events.filter((e) => e.type === "peer_message" && e.status === "delivered").length;
+      assert.equal(revDelivered, 0);
+    } finally {
+      await daemon.close();
+      fs.rmSync(runtimeDir, { recursive: true, force: true });
     }
   });
 });
 
 describe("sidebar @mention routing", () => {
-  it("contains parseLeadingMention, formatWorkerLabel, follow_up_worker routing, and sendToMain integration", () => {
+  function createSidebarHarness(opts: { canMessage?: boolean } = {}) {
     const html = fs.readFileSync(path.resolve(__dirname, "..", "ui", "sidebar.html"), "utf8");
-    assert.match(html, /function parseLeadingMention\(/);
-    assert.match(html, /function formatWorkerLabel\(/);
-    assert.match(html, /callServerTool\("follow_up_worker"/);
-    assert.match(html, /await sendToMain\(mention\.body\)/);
-    assert.match(html, /Send → @main/);
-    assert.match(html, /Ambiguous @/);
-    assert.match(html, /w\.status !== "closed"/);
+    const scriptMatch = html.match(/<script>([\s\S]*?)<\/script>/);
+    const scriptSource = scriptMatch?.[1];
+    assert.ok(scriptSource, "expected inline <script> in ui/sidebar.html");
 
-    // Extract parseLeadingMention and evaluate it against representative worker states
-    const fnMatch = html.match(/function parseLeadingMention\(text\) \{[\s\S]*?\n {2}\}/);
-    assert.ok(fnMatch, "expected parseLeadingMention function in ui/sidebar.html");
-    const parse = new Function("state", `${fnMatch[0]}\nreturn parseLeadingMention;`)({
-      workers: [
-        { worker_id: "w-1", name: "implementer", status: "idle" },
-        { worker_id: "w-2", name: "Reviewer", status: "running" },
-        { worker_id: "w-3", name: "dup", status: "idle" },
-        { worker_id: "w-4", name: "dup", status: "idle" },
-        { worker_id: "w-5", name: "closed-one", status: "closed" },
-      ],
-    }) as (text: string) => {
-      kind: string;
-      target?: string;
-      label?: string;
-      body: string;
-      worker?: { worker_id: string };
-    } | null;
+    const messageListeners: Array<(event: { source: unknown; data: unknown }) => void> = [];
+    const postedMessages: Array<{
+      id?: number;
+      method?: string;
+      params?: Record<string, unknown>;
+    }> = [];
+    const elementsById = new Map<string, Record<string, unknown>>();
 
-    assert.deepEqual(parse("@main status update"), {
-      kind: "main",
-      target: "main",
-      label: "main",
-      body: "status update",
+    const makeEl = (tag = "div") => {
+      const classSet = new Set<string>();
+      const listeners = new Map<string, Array<(...args: unknown[]) => void>>();
+      const children: Array<Record<string, unknown>> = [];
+      const el: Record<string, unknown> = {
+        tagName: tag.toUpperCase(),
+        id: "",
+        textContent: "",
+        innerHTML: "",
+        value: "",
+        placeholder: "",
+        disabled: false,
+        className: "",
+        selectionStart: 0,
+        scrollHeight: 0,
+        scrollTop: 0,
+        clientHeight: 0,
+        style: {},
+        dataset: {},
+        children,
+        listeners,
+        classList: {
+          add: (...names: string[]) => {
+            for (const n of names) classSet.add(n);
+          },
+          remove: (...names: string[]) => {
+            for (const n of names) classSet.delete(n);
+          },
+          contains: (name: string) => classSet.has(name),
+        },
+        addEventListener: (type: string, fn: (...args: unknown[]) => void) => {
+          const list = listeners.get(type) ?? [];
+          list.push(fn);
+          listeners.set(type, list);
+        },
+        dispatch: (type: string, event: Record<string, unknown> = {}) => {
+          const list = listeners.get(type) ?? [];
+          for (const fn of list) fn(event);
+        },
+        setAttribute: () => {},
+        removeAttribute: () => {},
+        getAttribute: () => null,
+        setSelectionRange: () => {},
+        appendChild: (child: Record<string, unknown>) => {
+          children.push(child);
+          return child;
+        },
+        querySelector: () => null,
+        querySelectorAll: () => [],
+        closest: () => null,
+        focus: () => {},
+        remove: () => {},
+      };
+      return el;
+    };
+
+    const parentObj = {
+      postMessage: (msg: { id?: number; method?: string; params?: Record<string, unknown> }) => {
+        postedMessages.push(msg);
+      },
+    };
+
+    const docEl = {
+      setAttribute: () => {},
+      removeAttribute: () => {},
+      getAttribute: () => null,
+      style: { colorScheme: "", setProperty: () => {}, removeProperty: () => {} },
+    };
+
+    const documentObj = {
+      documentElement: docEl,
+      head: { appendChild: () => {} },
+      getElementById: (id: string) => {
+        if (!elementsById.has(id)) elementsById.set(id, makeEl());
+        return elementsById.get(id);
+      },
+      createElement: (tag: string) => makeEl(tag),
+      createDocumentFragment: () => makeEl("fragment"),
+      addEventListener: () => {},
+      querySelectorAll: () => [],
+    };
+
+    const windowObj: Record<string, unknown> = {
+      parent: parentObj,
+      addEventListener: (type: string, fn: (event: { source: unknown; data: unknown }) => void) => {
+        if (type === "message") messageListeners.push(fn);
+      },
+      matchMedia: () => ({ matches: true, addEventListener: () => {} }),
+    };
+
+    const context = vm.createContext({
+      window: windowObj,
+      document: documentObj,
+      console,
+      setTimeout: () => 1,
+      clearTimeout: () => {},
+      setInterval: () => 1,
+      clearInterval: () => {},
+      Date,
+      Math,
+      Map,
+      Set,
+      Array,
+      Object,
+      String,
+      Number,
+      Boolean,
+      JSON,
+      RegExp,
+      Promise,
     });
-    const toRev = parse("@reviewer please check");
-    assert.equal(toRev?.kind, "worker");
-    assert.equal(toRev?.worker?.worker_id, "w-2");
-    assert.equal(toRev?.body, "please check");
 
-    const toId = parse("@w-4 target by id");
-    assert.equal(toId?.kind, "worker");
-    assert.equal(toId?.worker?.worker_id, "w-4");
-    assert.equal(toId?.body, "target by id");
+    vm.runInContext(scriptSource, context);
 
-    const ambig = parse("@dup hi");
-    assert.equal(ambig?.kind, "ambiguous");
+    const respond = (id: number, result: unknown) => {
+      for (const fn of messageListeners) {
+        fn({ source: parentObj, data: { jsonrpc: "2.0", id, result } });
+      }
+    };
 
-    assert.equal(parse("@closed-one hi"), null);
-    assert.equal(parse("regular prompt mentioning @reviewer"), null);
+    const flush = () => new Promise<void>((r) => setImmediate(r));
+
+    const initMsg = postedMessages.find((m) => m.method === "ui/initialize");
+    assert.ok(initMsg?.id, "expected ui/initialize request");
+    respond(initMsg.id, {
+      hostCapabilities: { message: opts.canMessage ?? true },
+      hostContext: { conversationId: "conv-ui" },
+    });
+
+    return {
+      postedMessages,
+      elementsById,
+      respond,
+      flush,
+      getEl: (id: string) => documentObj.getElementById(id) as Record<string, unknown>,
+    };
+  }
+
+  it("handles composer previews, !hostCapabilities.message guard, direct @worker/@main routing, PERMISSION_PENDING restore, duplicate/closed mention candidates, and peer_message labels", async () => {
+    const workers = [
+      {
+        worker_id: "w-1",
+        conversation_id: "conv-ui",
+        name: "implementer",
+        status: "idle",
+        last_seq: 2,
+      },
+      {
+        worker_id: "w-2",
+        conversation_id: "conv-ui",
+        name: "reviewer",
+        status: "running",
+        last_seq: 3,
+      },
+      { worker_id: "w-3", conversation_id: "conv-ui", name: "dup", status: "idle", last_seq: 1 },
+      { worker_id: "w-4", conversation_id: "conv-ui", name: "dup", status: "idle", last_seq: 1 },
+      {
+        worker_id: "w-5",
+        conversation_id: "conv-ui",
+        name: "closed-one",
+        status: "closed",
+        last_seq: 1,
+      },
+    ];
+
+    const harness = createSidebarHarness({ canMessage: true });
+    await harness.flush();
+
+    const pollMsg = harness.postedMessages.find(
+      (m) => m.method === "tools/call" && (m.params as { name?: string })?.name === "poll_events",
+    );
+    assert.ok(pollMsg?.id, "expected initial poll_events");
+    harness.respond(pollMsg.id, {
+      structuredContent: {
+        conversation_id: "conv-ui",
+        workers,
+        active_worker_id: "w-1",
+        events: [
+          {
+            seq: 1,
+            ts: new Date().toISOString(),
+            type: "peer_message",
+            sender: "w-1",
+            recipient: "w-2",
+            text: "ready for review",
+            status: "sent",
+          },
+        ],
+        pending_permissions: [],
+        next_seq: 1,
+      },
+    });
+    await harness.flush();
+
+    const promptInput = harness.getEl("promptInput") as {
+      value: string;
+      selectionStart: number;
+      dispatch: (type: string, ev?: Record<string, unknown>) => void;
+    };
+    const steerBtn = harness.getEl("steerBtn") as { textContent: string; disabled: boolean };
+    const toast = harness.getEl("toast") as { textContent: string };
+    const stream = harness.getEl("stream") as {
+      children: Array<{ children: Array<{ innerHTML: string }> }>;
+    };
+    const mentionPopover = harness.getEl("mentionPopover") as {
+      children: Array<{ innerHTML: string }>;
+    };
+
+    // 1) peer_message card uses human-readable @name labels
+    const renderedHtml = JSON.stringify(stream.children);
+    assert.ok(renderedHtml.includes("@implementer → @reviewer (sent)"), renderedHtml);
+
+    // 2) getMentionCandidates filters closed workers and shows duplicate active workers
+    promptInput.value = "@";
+    promptInput.selectionStart = 1;
+    promptInput.dispatch("input");
+    const mentionHtml = mentionPopover.children.map((c) => c.innerHTML).join("\n");
+    assert.ok(mentionHtml.includes("@main"));
+    assert.ok(mentionHtml.includes("@reviewer"));
+    assert.ok(mentionHtml.includes("w-3") && mentionHtml.includes("w-4"));
+    assert.ok(!mentionHtml.includes("closed-one"));
+
+    // 3) Composer previews update dynamically
+    promptInput.value = "@reviewer please check";
+    promptInput.selectionStart = promptInput.value.length;
+    promptInput.dispatch("input");
+    assert.equal(steerBtn.textContent, "Steer → @reviewer");
+
+    promptInput.value = "@main status update";
+    promptInput.selectionStart = promptInput.value.length;
+    promptInput.dispatch("input");
+    assert.equal(steerBtn.textContent, "Send → @main");
+
+    promptInput.value = "@dup ambiguous";
+    promptInput.selectionStart = promptInput.value.length;
+    promptInput.dispatch("input");
+    assert.equal(steerBtn.textContent, "Ambiguous @");
+
+    // 4) @main routes via ui/message
+    promptInput.value = "@main status update";
+    promptInput.dispatch("keydown", { key: "Enter", shiftKey: false, preventDefault: () => {} });
+    await harness.flush();
+    const uiMsg = harness.postedMessages.find((m) => m.method === "ui/message");
+    assert.ok(uiMsg, "expected ui/message RPC for @main");
+    assert.equal(
+      (uiMsg.params as { content?: Array<{ text?: string }> })?.content?.[0]?.text ?? "",
+      "status update",
+    );
+    harness.respond(uiMsg.id ?? 0, {});
+    await harness.flush();
+    assert.equal(toast.textContent, "Sent to @main");
+
+    // 5) @reviewer Enter routes via follow_up_worker while staying on active tab (w-1)
+    promptInput.value = "@reviewer ping";
+    promptInput.dispatch("keydown", { key: "Enter", shiftKey: false, preventDefault: () => {} });
+    await harness.flush();
+    const followUp = harness.postedMessages.find(
+      (m) =>
+        m.method === "tools/call" && (m.params as { name?: string })?.name === "follow_up_worker",
+    );
+    assert.ok(followUp?.id, "expected follow_up_worker RPC");
+    assert.deepEqual(
+      { ...((followUp.params as { arguments?: Record<string, unknown> })?.arguments ?? {}) },
+      {
+        worker_id: "w-2",
+        prompt: "ping",
+        interrupt: false,
+        conversation_id: "conv-ui",
+      },
+    );
+    // Simulate PERMISSION_PENDING rejection -> restores input and shows toast
+    harness.respond(followUp.id, {
+      isError: true,
+      content: [{ type: "text", text: "PERMISSION_PENDING: open permission" }],
+    });
+    await harness.flush();
+    assert.equal(promptInput.value, "@reviewer ping");
+    assert.equal(toast.textContent, "@reviewer has a pending permission");
+
+    // 6) @reviewer Cmd+Shift+Enter routes via interrupt_worker
+    promptInput.value = "@reviewer urgent";
+    promptInput.dispatch("keydown", {
+      key: "Enter",
+      metaKey: true,
+      shiftKey: true,
+      preventDefault: () => {},
+    });
+    await harness.flush();
+    const interruptCall = harness.postedMessages.find(
+      (m) =>
+        m.method === "tools/call" && (m.params as { name?: string })?.name === "interrupt_worker",
+    );
+    assert.ok(interruptCall?.id, "expected interrupt_worker RPC");
+    assert.deepEqual(
+      { ...((interruptCall.params as { arguments?: Record<string, unknown> })?.arguments ?? {}) },
+      {
+        worker_id: "w-2",
+        prompt: "urgent",
+        conversation_id: "conv-ui",
+      },
+    );
+
+    // 7) @main Enter / Cmd+Shift+Enter is blocked when !hostCapabilities.message
+    const noMsgHarness = createSidebarHarness({ canMessage: false });
+    await noMsgHarness.flush();
+    const noMsgPoll = noMsgHarness.postedMessages.find(
+      (m) => m.method === "tools/call" && (m.params as { name?: string })?.name === "poll_events",
+    );
+    assert.ok(noMsgPoll?.id);
+    noMsgHarness.respond(noMsgPoll.id, {
+      structuredContent: {
+        conversation_id: "conv-ui",
+        workers,
+        active_worker_id: "w-1",
+        events: [],
+        pending_permissions: [],
+        next_seq: 0,
+      },
+    });
+    await noMsgHarness.flush();
+    const noMsgInput = noMsgHarness.getEl("promptInput") as {
+      value: string;
+      dispatch: (type: string, ev?: Record<string, unknown>) => void;
+    };
+    const noMsgToast = noMsgHarness.getEl("toast") as { textContent: string };
+    noMsgInput.value = "@main should-stay";
+    noMsgInput.dispatch("keydown", { key: "Enter", shiftKey: false, preventDefault: () => {} });
+    await noMsgHarness.flush();
+    assert.equal(noMsgInput.value, "@main should-stay");
+    assert.equal(noMsgToast.textContent, "Main chat messaging is unavailable");
+    assert.equal(
+      noMsgHarness.postedMessages.some((m) => m.method === "ui/message"),
+      false,
+    );
   });
 });
 
