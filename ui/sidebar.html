@@ -1546,11 +1546,6 @@
     gap: 8px;
     flex-shrink: 0;
   }
-  .footer-actions {
-    display: flex;
-    gap: 2px;
-    flex-shrink: 0;
-  }
 
   /* ---- Toast ---- */
   .toast {
@@ -1635,10 +1630,6 @@
 
   <footer class="footer">
     <span id="footerStatus" class="footer-left">Connecting…</span>
-    <div class="footer-actions">
-      <button id="syncContextBtn" class="btn btn-ghost btn-sm" type="button" title="Attach concise summary to next user message">Sync Context</button>
-      <button id="sendMainBtn" class="btn btn-ghost btn-sm" type="button" title="Post final summary into current chat thread">Send to Main</button>
-    </div>
   </footer>
 </div>
 <div id="toast" class="toast"></div>
@@ -2039,18 +2030,6 @@
     });
   }
 
-  async function updateModelContext(text, label) {
-    return rpcRequest("ui/update-model-context", {
-      content: [
-        {
-          type: "text",
-          text,
-          _meta: { "com.google.antigravity/ui": { label } },
-        },
-      ],
-    });
-  }
-
   // ---- App State ----
   const state = {
     conversationId: null,
@@ -2134,8 +2113,6 @@
     steerBtn: document.getElementById("steerBtn"),
     interruptBtn: document.getElementById("interruptBtn"),
     footerStatus: document.getElementById("footerStatus"),
-    syncContextBtn: document.getElementById("syncContextBtn"),
-    sendMainBtn: document.getElementById("sendMainBtn"),
     toast: document.getElementById("toast"),
   };
 
@@ -3282,12 +3259,6 @@
       }
     }
 
-    const canContext = Boolean(hostCapabilities.updateModelContext);
-    els.sendMainBtn.style.display = canMessage ? "" : "none";
-    els.syncContextBtn.style.display = canContext ? "" : "none";
-    els.sendMainBtn.disabled = !worker;
-    els.syncContextBtn.disabled = !worker;
-
     if (worker) {
       els.footerStatus.innerHTML = `<span class="dot ${escapeHtml(worker.status)}"></span><span>${escapeHtml(worker.status)} · seq ${escapeHtml(worker.last_seq)}</span>`;
     } else {
@@ -3541,48 +3512,6 @@
     }
   }
 
-  function buildConciseSummary(worker) {
-    const events = getActiveEvents();
-    const lastText = events
-      .filter((e) => e.type === "assistant_chunk")
-      .map((e) => e.text || "")
-      .join("")
-      .trim();
-    const files = Array.from(
-      new Set(events.filter((e) => e.type === "diff" && e.path).map((e) => e.path)),
-    );
-    const snippet = lastText.length > 400 ? `${lastText.slice(-400)}` : lastText;
-    return [
-      `Worker ${worker.name} (${worker.worker_id}) — status: ${worker.status}, model: ${worker.model || "default"}, effort: ${worker.thought_level || "auto"}.`,
-      files.length > 0 ? `Modified files: ${files.join(", ")}.` : "No file diffs recorded.",
-      snippet ? `Latest output: ${snippet}` : "",
-    ]
-      .filter(Boolean)
-      .join("\n");
-  }
-
-  async function handleSyncContext() {
-    const worker = getActiveWorker();
-    if (!worker) return;
-    try {
-      await updateModelContext(buildConciseSummary(worker), `Worker: ${worker.name}`);
-      showToast("Context synced");
-    } catch (err) {
-      showToast(`Sync failed: ${err.message}`);
-    }
-  }
-
-  async function handleSendMain() {
-    const worker = getActiveWorker();
-    if (!worker) return;
-    try {
-      await sendToMain(buildConciseSummary(worker));
-      showToast("Sent to main chat");
-    } catch (err) {
-      showToast(`Send failed: ${err.message}`);
-    }
-  }
-
   function scheduleNextPoll() {
     clearTimeout(state.pollTimer);
     const hasActive = state.workers.some(
@@ -3671,8 +3600,6 @@
   });
   els.switchConvBtn.addEventListener("click", () => detachConversation());
   els.closeWorkerBtn.addEventListener("click", () => void closeActiveWorker());
-  els.syncContextBtn.addEventListener("click", () => void handleSyncContext());
-  els.sendMainBtn.addEventListener("click", () => void handleSendMain());
 
   els.promptInput.addEventListener("input", () => {
     updateMentionFromInput();
