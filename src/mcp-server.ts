@@ -9,6 +9,16 @@ function send(msg: unknown): void {
   process.stdout.write(`${JSON.stringify(msg)}\n`);
 }
 
+// Snapshot the sidebar HTML once at startup so an in-memory server never mixes
+// its own script wrapper with newer on-disk ui/ assets after a plugin update.
+const sidebarSnapshot: { html: string } | { error: unknown } = (() => {
+  try {
+    return { html: readSidebarHtml() };
+  } catch (error) {
+    return { error };
+  }
+})();
+
 async function handleRequest(msg: {
   id?: string | number;
   method?: string;
@@ -91,23 +101,8 @@ async function handleRequest(msg: {
       });
       return;
     }
-    try {
-      const html = readSidebarHtml();
-      send({
-        jsonrpc: "2.0",
-        id,
-        result: {
-          contents: [
-            {
-              uri: UI_RESOURCE_URI,
-              mimeType: UI_MIME_TYPE,
-              text: html,
-              _meta: SIDEBAR_RESOURCE_META,
-            },
-          ],
-        },
-      });
-    } catch (err) {
+    if ("error" in sidebarSnapshot) {
+      const err = sidebarSnapshot.error;
       send({
         jsonrpc: "2.0",
         id,
@@ -116,7 +111,22 @@ async function handleRequest(msg: {
           message: err instanceof Error ? err.message : String(err),
         },
       });
+      return;
     }
+    send({
+      jsonrpc: "2.0",
+      id,
+      result: {
+        contents: [
+          {
+            uri: UI_RESOURCE_URI,
+            mimeType: UI_MIME_TYPE,
+            text: sidebarSnapshot.html,
+            _meta: SIDEBAR_RESOURCE_META,
+          },
+        ],
+      },
+    });
     return;
   }
 
