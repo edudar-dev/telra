@@ -220,7 +220,7 @@ test.describe("Tether sidebar behavior", () => {
     harness.assertHealthy();
   });
 
-  test("supports steer, interrupt shortcut, sync context, and send to main", async ({ page }) => {
+  test("supports steer and interrupt shortcut without footer summary buttons", async ({ page }) => {
     const harness = await mountSidebar(page, {
       initialPoll: makePollPayload({
         workers: [WORKER_AUTH],
@@ -229,6 +229,9 @@ test.describe("Tether sidebar behavior", () => {
         next_seq: 10,
       }),
     });
+
+    await expect(harness.frame.locator("#syncContextBtn")).toHaveCount(0);
+    await expect(harness.frame.locator("#sendMainBtn")).toHaveCount(0);
 
     const input = harness.frame.locator("#promptInput");
     await input.fill("Keep the diff minimal");
@@ -243,15 +246,6 @@ test.describe("Tether sidebar behavior", () => {
     const interruptCalls = await harness.getToolCalls("interrupt_worker");
     expect(steerCalls[0]?.args.prompt).toBe("Keep the diff minimal");
     expect(interruptCalls[0]?.args.prompt).toBe("Stop and run tests now");
-
-    await harness.frame.locator("#syncContextBtn").click();
-    await expect(harness.frame.locator("#toast")).toContainText("Context synced");
-    await harness.frame.locator("#sendMainBtn").click();
-    await expect(harness.frame.locator("#toast")).toContainText("Sent to main chat");
-
-    const log = await harness.getLog();
-    expect(log.some((m) => m.method === "ui/update-model-context")).toBe(true);
-    expect(log.some((m) => m.method === "ui/message")).toBe(true);
     harness.assertHealthy();
   });
 
