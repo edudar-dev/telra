@@ -321,6 +321,34 @@ describe("ui/scripts/state.js", () => {
     assert.equal(stored[1]?.status, "applied");
     assert.equal(mod.state.cursorByWorker.get("w-1"), 3);
   });
+
+  it("hides composer whenever there is no active worker and no attached conversation", async () => {
+    const mod = await loadUiModule<{
+      state: {
+        conversationId: string | null;
+        showConversationPicker: boolean;
+        availableConversations: Array<Record<string, unknown>>;
+      };
+      shouldHideComposer: (worker?: Record<string, unknown> | null) => boolean;
+    }>("state");
+
+    mod.state.conversationId = null;
+    mod.state.showConversationPicker = false;
+    mod.state.availableConversations = [];
+    assert.equal(mod.shouldHideComposer(null), true);
+
+    mod.state.availableConversations = [{ conversation_id: "conv-1" }];
+    assert.equal(mod.shouldHideComposer(null), true);
+
+    mod.state.showConversationPicker = true;
+    assert.equal(mod.shouldHideComposer(null), true);
+
+    mod.state.conversationId = "conv-1";
+    assert.equal(mod.shouldHideComposer(null), false);
+
+    mod.state.conversationId = null;
+    assert.equal(mod.shouldHideComposer({ worker_id: "w-1", status: "running" }), false);
+  });
 });
 
 describe("ui/scripts/theme.js", () => {

@@ -63,6 +63,11 @@ test.describe("Tether sidebar behavior", () => {
     );
     await expect(harness.frame.locator("#switcher .pill")).toHaveCount(0);
     await expect(harness.frame.locator("#switchConvBtn")).toBeHidden();
+    await expect(harness.frame.locator("#composerWrap")).toBeHidden();
+    await expect(harness.frame.locator("#promptInput")).toBeHidden();
+    await expect(harness.frame.locator("#promptInput")).toBeDisabled();
+    await expect(harness.frame.locator("#steerBtn")).toBeDisabled();
+    await expect(harness.frame.locator("#interruptBtn")).toBeDisabled();
 
     await harness.sendNotification("ui/notifications/tool-input", {
       arguments: { conversation_id: "conv-sole-99" },
@@ -70,6 +75,69 @@ test.describe("Tether sidebar behavior", () => {
 
     await expect(harness.frame.locator("#switcher .pill")).toContainText("auth-auditor");
     await expect(harness.frame.locator("#switchConvBtn")).toBeHidden();
+    await expect(harness.frame.locator("#composerWrap")).toBeVisible();
+    await expect(harness.frame.locator("#promptInput")).toBeVisible();
+    await expect(harness.frame.locator("#promptInput")).toBeEnabled();
+    harness.assertHealthy();
+  });
+
+  test("hides composer on waiting screen with no available conversations and handles host detach", async ({
+    page,
+  }) => {
+    const harness = await mountSidebar(page, {
+      hostCapabilities: { serverTools: {}, message: {} },
+      initialPoll: makePollPayload({
+        conversation_id: null,
+        available_conversations: [],
+      }),
+    });
+
+    const composerWrap = harness.frame.locator("#composerWrap");
+    const promptInput = harness.frame.locator("#promptInput");
+    const mentionPopover = harness.frame.locator("#mentionPopover");
+    await expect(harness.frame.locator("#stream .empty")).toContainText(
+      "Waiting for sub-agents in this conversation",
+    );
+    await expect(harness.frame.locator("#stream .empty-browse-btn")).toHaveCount(0);
+    await expect(composerWrap).toBeHidden();
+    await expect(promptInput).toBeHidden();
+    await expect(promptInput).toBeDisabled();
+    await expect(harness.frame.locator("#steerBtn")).toBeDisabled();
+    await expect(harness.frame.locator("#interruptBtn")).toBeDisabled();
+
+    // Ensure prompt input is not tabbable/focusable on the waiting screen
+    await page.keyboard.press("Tab");
+    await expect(promptInput).not.toBeFocused();
+
+    // Attaching a conversation restores the composer; host-detaching back to waiting hides it and closes mention popover
+    await harness.sendNotification("ui/notifications/tool-result", {
+      structuredContent: makePollPayload({
+        conversation_id: "conv-attached-1",
+        workers: [WORKER_AUTH],
+        active_worker_id: WORKER_AUTH.worker_id,
+        events: AUTH_EVENTS,
+        next_seq: 10,
+      }),
+    });
+    await expect(composerWrap).toBeVisible();
+    await expect(promptInput).toBeEnabled();
+    await promptInput.fill("@");
+    await expect(mentionPopover).toHaveClass(/open/);
+
+    await harness.sendNotification("ui/notifications/tool-result", {
+      structuredContent: makePollPayload({
+        conversation_id: null,
+        available_conversations: [],
+      }),
+    });
+    await expect(harness.frame.locator("#stream .empty")).toContainText(
+      "Waiting for sub-agents in this conversation",
+    );
+    await expect(composerWrap).toBeHidden();
+    await expect(promptInput).toBeHidden();
+    await expect(promptInput).toBeDisabled();
+    await expect(promptInput).toHaveValue("");
+    await expect(mentionPopover).not.toHaveClass(/open/);
     harness.assertHealthy();
   });
 
@@ -107,13 +175,18 @@ test.describe("Tether sidebar behavior", () => {
       return getComputedStyle(el).color === getComputedStyle(emptyEl).color;
     });
     expect(browseColorMatchesTertiary).toBe(true);
+    const composerWrap = harness.frame.locator("#composerWrap");
+    const promptInput = harness.frame.locator("#promptInput");
+    const mentionPopover = harness.frame.locator("#mentionPopover");
+    await expect(composerWrap).toBeHidden();
+    await expect(promptInput).toBeHidden();
+    await expect(promptInput).toBeDisabled();
+    await expect(harness.frame.locator("#steerBtn")).toBeDisabled();
+    await expect(harness.frame.locator("#interruptBtn")).toBeDisabled();
     await harness.assertNoHorizontalOverflow();
 
     await browseBtn.click();
     const items = harness.frame.locator("#stream .conv-item");
-    const composerWrap = harness.frame.locator("#composerWrap");
-    const promptInput = harness.frame.locator("#promptInput");
-    const mentionPopover = harness.frame.locator("#mentionPopover");
     await expect(items).toHaveCount(2);
     const backBtn = harness.frame.locator("#stream .empty-picker-back");
     await expect(backBtn).toHaveCSS("height", "22px");
@@ -136,6 +209,9 @@ test.describe("Tether sidebar behavior", () => {
     await expect(harness.frame.locator("#stream .empty")).toContainText(
       "Waiting for sub-agents in this conversation",
     );
+    await expect(composerWrap).toBeHidden();
+    await expect(promptInput).toBeHidden();
+    await expect(promptInput).toBeDisabled();
 
     await harness.frame.locator("#stream .empty-browse-btn").click();
     await items.nth(1).click();
