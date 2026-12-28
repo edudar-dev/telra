@@ -107,7 +107,7 @@ export class AcpClient {
     rl.on("line", (line) => {
       const trimmed = line.trim();
       if (!trimmed) return;
-      this.handleLine(trimmed);
+      this.handleLine(trimmed, proc);
     });
 
     const stderrRl = readline.createInterface({ input: proc.stderr });
@@ -138,7 +138,7 @@ export class AcpClient {
     await this.initialize();
   }
 
-  private handleLine(line: string): void {
+  private handleLine(line: string, sourceProc: ChildProcessWithoutNullStreams): void {
     let msg: Partial<JsonRpcRequest & JsonRpcResponse>;
     try {
       msg = JSON.parse(line) as Partial<JsonRpcRequest & JsonRpcResponse>;
@@ -174,35 +174,44 @@ export class AcpClient {
         this.options
           .onPermissionRequest(requestId, params)
           .then((result) => {
-            this.trySendRaw({ jsonrpc: "2.0", id: requestId, result });
+            this.trySendRaw({ jsonrpc: "2.0", id: requestId, result }, sourceProc);
           })
           .catch((err: unknown) => {
-            this.trySendRaw({
-              jsonrpc: "2.0",
-              id: requestId,
-              error: {
-                code: -32603,
-                message: err instanceof Error ? err.message : String(err),
+            this.trySendRaw(
+              {
+                jsonrpc: "2.0",
+                id: requestId,
+                error: {
+                  code: -32603,
+                  message: err instanceof Error ? err.message : String(err),
+                },
               },
-            });
+              sourceProc,
+            );
           });
       } else {
-        this.trySendRaw({
-          jsonrpc: "2.0",
-          id: requestId,
-          result: { outcome: { outcome: "cancelled" } },
-        });
+        this.trySendRaw(
+          {
+            jsonrpc: "2.0",
+            id: requestId,
+            result: { outcome: { outcome: "cancelled" } },
+          },
+          sourceProc,
+        );
       }
       return;
     }
 
     // Unknown incoming request: reply method not found
     if (msg.method && msg.id !== undefined) {
-      this.sendRaw({
-        jsonrpc: "2.0",
-        id: msg.id,
-        error: { code: -32601, message: `Method not found: ${msg.method}` },
-      });
+      this.trySendRaw(
+        {
+          jsonrpc: "2.0",
+          id: msg.id,
+          error: { code: -32601, message: `Method not found: ${msg.method}` },
+        },
+        sourceProc,
+      );
     }
   }
 
@@ -213,7 +222,10 @@ export class AcpClient {
     this.sendRaw({ jsonrpc: "2.0", id: requestId, result });
   }
 
-  private trySendRaw(payload: unknown): boolean {
+  private trySendRaw(payload: unknown, expectedProc?: ChildProcessWithoutNullStreams): boolean {
+    if (expectedProc !== undefined && this.proc !== expectedProc) {
+      return false;
+    }
     if (!this.proc?.stdin.writable) {
       return false;
     }
