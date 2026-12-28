@@ -25,13 +25,30 @@ function createSidebarHarness() {
     const classSet = new Set<string>();
     const listeners = new Map<string, Array<(...args: unknown[]) => void>>();
     const children: Array<Record<string, unknown>> = [];
+    let innerHtmlVal = "";
     const el: Record<string, unknown> = {
       tagName: tag.toUpperCase(),
       id: "",
       textContent: "",
-      innerHTML: "",
+      get innerHTML() {
+        return innerHtmlVal;
+      },
+      set innerHTML(val: string) {
+        innerHtmlVal = String(val);
+        children.length = 0;
+      },
+      get className() {
+        return Array.from(classSet).join(" ");
+      },
+      set className(val: string) {
+        classSet.clear();
+        for (const name of String(val).split(/\s+/).filter(Boolean)) {
+          classSet.add(name);
+        }
+      },
       value: "",
       disabled: false,
+      offsetTop: 0,
       style: {},
       dataset: {},
       children,
@@ -111,6 +128,7 @@ function createSidebarHarness() {
       return elementsById.get(id);
     },
     createElement: (tag: string) => makeEl(tag),
+    createDocumentFragment: () => makeEl("fragment"),
     addEventListener: () => {},
     querySelectorAll: () => [],
   };
@@ -197,12 +215,16 @@ describe("sidebar Antigravity theme & preset matching", () => {
     assert.match(html, /--accent-solid:\s*color\(from var\(--accent\) xyz x y z \/ 1\)/);
     assert.match(html, /color\(from var\(--accent\) xyz[^)]*\/ 1\)/);
     assert.match(html, /contrast-color\(var\(--accent\)\)/);
-    assert.match(html, /\.model-trigger\[aria-expanded="true"\]\s*\{[^}]*var\(--accent-bg\)/s);
-    assert.match(html, /\.perm-trigger\[aria-expanded="true"\]\s*\{[^}]*var\(--accent-bg\)/s);
-    assert.match(html, /\.popover-row\.selected\s*\{[^}]*var\(--accent-bg\)/s);
-    assert.match(html, /\.perm-opt\.selected\s*\{[^}]*var\(--accent-bg\)/s);
-    assert.match(html, /\.popover-check\s*\{[^}]*var\(--accent\)/s);
-    assert.match(html, /\.perm-opt-check\s*\{[^}]*var\(--accent\)/s);
+    assert.match(html, /\.model-trigger\[aria-expanded="true"\]\s*\{[^}]*var\(--bg-tertiary\)/s);
+    assert.match(html, /\.perm-trigger\[aria-expanded="true"\]\s*\{[^}]*var\(--bg-tertiary\)/s);
+    assert.doesNotMatch(html, /\.popover-row\.selected\s*\{/);
+    assert.match(
+      html,
+      /\.popover-row:hover,\s*\.popover-row\.hovered\s*\{[^}]*var\(--bg-tertiary\)/s,
+    );
+    assert.match(html, /\.perm-opt\.selected\s*\{[^}]*background:\s*transparent/s);
+    assert.match(html, /\.popover-check\s*\{[^}]*var\(--text-primary\)/s);
+    assert.match(html, /\.perm-opt-check\s*\{[^}]*var\(--text-primary\)/s);
   });
 
   it("applies host variables on initialize, clears stale variables on switch, and updates host fonts in place", async () => {
@@ -823,5 +845,886 @@ describe("sidebar unscoped conversation discovery & host lock-in", () => {
     // Must remain detached (showing picker) instead of re-auto-attaching
     assert.equal(switchBtn.style.display, "none");
     assert.equal(getLastPoll()?.id, p3?.id);
+  });
+
+  it("uses unique SVG mask/filter IDs across model selector trigger and popover rows", async () => {
+    const harness = createSidebarHarness();
+    const initReq = harness.postedMessages.find(
+      (m): m is { id: number; method: string } =>
+        typeof m === "object" &&
+        m !== null &&
+        (m as { method?: string }).method === "ui/initialize",
+    );
+    assert.ok(initReq);
+
+    harness.sendFromHost({
+      jsonrpc: "2.0",
+      id: initReq.id,
+      result: { hostCapabilities: { serverTools: {} }, hostContext: { theme: "dark" } },
+    });
+    await new Promise((r) => setImmediate(r));
+
+    harness.sendFromHost({
+      jsonrpc: "2.0",
+      method: "ui/notifications/tool-result",
+      params: {
+        structuredContent: {
+          conversation_id: "conv-svg",
+          workers: [
+            {
+              worker_id: "w-1",
+              name: "worker-1",
+              status: "idle",
+              model: "gemini-carbon",
+              thought_level: "high",
+              mode: "auto",
+              last_seq: 1,
+            },
+          ],
+          active_worker_id: "w-1",
+          events: [],
+          pending_permissions: [],
+          next_seq: 1,
+        },
+      },
+    });
+
+    const modelPickerBtn = harness.elementsById.get("modelPickerBtn") as {
+      listeners: Map<string, Array<(e: { stopPropagation: () => void }) => void>>;
+    };
+    for (const fn of modelPickerBtn.listeners.get("click") ?? []) {
+      fn({ stopPropagation: () => {} });
+    }
+
+    const modelPickerLabel = harness.elementsById.get("modelPickerLabel") as {
+      innerHTML: string;
+    };
+    const modelPopover = harness.elementsById.get("modelPopover") as {
+      children: Array<{ innerHTML?: string }>;
+    };
+
+    const triggerHtml = String(modelPickerLabel.innerHTML);
+    const popoverRowHtmls = modelPopover.children
+      .map((c) => String(c.innerHTML || ""))
+      .filter((h) => h.includes("sparkle-icon"));
+    assert.equal(popoverRowHtmls.length, 4, "expected 4 model rows with sparkle icons");
+
+    const allSnippets = [triggerHtml, ...popoverRowHtmls];
+    const seenIds = new Set<string>();
+    for (const snippet of allSnippets) {
+      const defIds = Array.from(snippet.matchAll(/\bid="([^"]+)"/g), (m) => m[1] ?? "").filter(
+        Boolean,
+      );
+      const refIds = Array.from(snippet.matchAll(/url\(#([^)]+)\)/g), (m) => m[1] ?? "").filter(
+        Boolean,
+      );
+      assert.ok(defIds.length > 0, `expected SVG def IDs in ${snippet}`);
+      assert.ok(refIds.length > 0, `expected SVG url(#...) refs in ${snippet}`);
+      const localDefSet = new Set(defIds);
+      for (const refId of refIds) {
+        assert.ok(
+          localDefSet.has(refId),
+          `url(#${refId}) must reference an ID defined in the same SVG`,
+        );
+      }
+      for (const defId of defIds) {
+        assert.equal(
+          seenIds.has(defId),
+          false,
+          `duplicate SVG id "${defId}" would break rendering when popover is display:none`,
+        );
+        seenIds.add(defId);
+      }
+    }
+    assert.equal(seenIds.size, 5 * 8);
+  });
+
+  it("opens effort flyout on model row hover, aligns it to the hovered row, and commits selections cleanly", async () => {
+    const harness = createSidebarHarness();
+    const initReq = harness.postedMessages.find(
+      (m): m is { id: number; method: string } =>
+        typeof m === "object" &&
+        m !== null &&
+        (m as { method?: string }).method === "ui/initialize",
+    );
+    assert.ok(initReq);
+
+    harness.sendFromHost({
+      jsonrpc: "2.0",
+      id: initReq.id,
+      result: { hostCapabilities: { serverTools: {} }, hostContext: { theme: "dark" } },
+    });
+    await new Promise((r) => setImmediate(r));
+
+    harness.sendFromHost({
+      jsonrpc: "2.0",
+      method: "ui/notifications/tool-result",
+      params: {
+        structuredContent: {
+          conversation_id: "conv-picker",
+          workers: [
+            {
+              worker_id: "w-1",
+              name: "worker-1",
+              status: "idle",
+              model: "gemini-carbon",
+              thought_level: "high",
+              mode: "auto",
+              last_seq: 1,
+            },
+          ],
+          active_worker_id: "w-1",
+          events: [],
+          pending_permissions: [],
+          next_seq: 1,
+        },
+      },
+    });
+
+    type MockRow = {
+      innerHTML: string;
+      className: string;
+      offsetTop: number;
+      style: Record<string, string>;
+      children: MockRow[];
+      classList: { contains: (name: string) => boolean };
+      onmouseenter?: () => void;
+      onmouseleave?: () => void;
+      onclick?: (e: { stopPropagation: () => void }) => void;
+    };
+
+    const modelPickerBtn = harness.elementsById.get("modelPickerBtn") as {
+      listeners: Map<string, Array<(e: { stopPropagation: () => void }) => void>>;
+    };
+    const modelPopover = harness.elementsById.get("modelPopover") as MockRow;
+
+    // Open popover
+    for (const fn of modelPickerBtn.listeners.get("click") ?? []) {
+      fn({ stopPropagation: () => {} });
+    }
+    assert.equal(modelPopover.classList.contains("open"), true);
+
+    const modelRows = modelPopover.children.filter((c) => c.innerHTML.includes("sparkle-icon"));
+    const flyout = modelPopover.children.find((c) => c.classList.contains("effort-flyout"));
+    assert.equal(modelRows.length, 4);
+    assert.ok(flyout, "expected effort-flyout container");
+
+    // Flyout is closed until a model row is hovered
+    assert.equal(flyout.classList.contains("open"), false);
+
+    // Active model (Gemini Carbon, index 1) shows checkmark; inactive rows show chevron
+    const neonRow = modelRows[0];
+    const carbonRow = modelRows[1];
+    const hydrogenRow = modelRows[3];
+    assert.ok(neonRow && carbonRow && hydrogenRow);
+    assert.equal(carbonRow.classList.contains("active"), true);
+    assert.match(carbonRow.innerHTML, /popover-check/);
+    assert.doesNotMatch(carbonRow.innerHTML, /class="chevron"/);
+    assert.equal(neonRow.classList.contains("active"), false);
+    assert.match(neonRow.innerHTML, /class="chevron"/);
+
+    // Hovering active model opens flyout aligned to row with High checked
+    carbonRow.offsetTop = 64;
+    carbonRow.onmouseenter?.();
+    assert.equal(carbonRow.classList.contains("hovered"), true);
+    assert.equal(flyout.classList.contains("open"), true);
+    assert.equal(flyout.style.top, "60px");
+    assert.equal(flyout.children.length, 3, "Gemini Carbon has 3 effort levels");
+    assert.equal(flyout.children[2]?.classList.contains("active"), true);
+    assert.match(flyout.children[2]?.innerHTML ?? "", /popover-check/);
+
+    // Hovering Gemini Hydrogen switches flyout in place to 4 efforts with Medium checked
+    hydrogenRow.offsetTop = 124;
+    hydrogenRow.onmouseenter?.();
+    assert.equal(carbonRow.classList.contains("hovered"), false);
+    assert.equal(hydrogenRow.classList.contains("hovered"), true);
+    assert.equal(flyout.style.top, "120px");
+    assert.equal(flyout.children.length, 4, "Gemini Hydrogen has 4 effort levels");
+    assert.equal(flyout.children[1]?.classList.contains("active"), true);
+    assert.match(flyout.children[1]?.innerHTML ?? "", /Medium/);
+
+    // Leaving popover closes flyout and clears hovered highlight
+    modelPopover.onmouseleave?.();
+    assert.equal(flyout.classList.contains("open"), false);
+    assert.equal(hydrogenRow.classList.contains("hovered"), false);
+
+    // Clicking an effort row commits model + effort and closes popover
+    hydrogenRow.onmouseenter?.();
+    flyout.children[3]?.onclick?.({ stopPropagation: () => {} });
+    assert.equal(modelPopover.classList.contains("open"), false);
+    const configCalls = harness.postedMessages.filter(
+      (
+        m,
+      ): m is {
+        method: string;
+        params: { name: string; arguments: Record<string, unknown> };
+      } =>
+        typeof m === "object" &&
+        m !== null &&
+        (m as { method?: string }).method === "tools/call" &&
+        (m as { params?: { name?: string } }).params?.name === "set_worker_config",
+    );
+    assert.deepEqual(
+      { ...configCalls.at(-1)?.params.arguments },
+      {
+        conversation_id: "conv-picker",
+        worker_id: "w-1",
+        model: "gemini-hydrogen",
+        thought_level: "xhigh",
+      },
+    );
+
+    // Re-open and test keyboard ArrowRight/ArrowLeft navigation between model rows and effort flyout
+    for (const fn of modelPickerBtn.listeners.get("click") ?? []) {
+      fn({ stopPropagation: () => {} });
+    }
+    const kbRows = modelPopover.children.filter((c) =>
+      c.innerHTML.includes("sparkle-icon"),
+    ) as Array<{
+      innerHTML: string;
+      focus?: () => void;
+      onkeydown?: (e: {
+        key: string;
+        preventDefault: () => void;
+        stopPropagation: () => void;
+      }) => void;
+      onclick?: (e: { stopPropagation: () => void }) => void;
+    }>;
+    const kbFlyout = modelPopover.children.find((c) => c.className === "effort-flyout") as {
+      classList: { contains: (n: string) => boolean };
+      children: Array<{
+        focus?: () => void;
+        onkeydown?: (e: {
+          key: string;
+          preventDefault: () => void;
+          stopPropagation: () => void;
+        }) => void;
+      }>;
+    };
+    assert.ok(kbRows[0] && kbFlyout);
+    let focusedTarget = "";
+    kbRows[0].focus = () => {
+      focusedTarget = "model-0";
+    };
+    let rightPrevented = false;
+    kbRows[0].onkeydown?.({
+      key: "ArrowRight",
+      preventDefault: () => {
+        rightPrevented = true;
+      },
+      stopPropagation: () => {},
+    });
+    assert.equal(rightPrevented, true);
+    assert.equal(kbFlyout.classList.contains("open"), true);
+    assert.ok(kbFlyout.children[0]);
+    let leftPrevented = false;
+    kbFlyout.children[0].onkeydown?.({
+      key: "ArrowLeft",
+      preventDefault: () => {
+        leftPrevented = true;
+      },
+      stopPropagation: () => {},
+    });
+    assert.equal(leftPrevented, true);
+    assert.equal(focusedTarget, "model-0");
+
+    // Re-open and click a model row directly -> commits model with its default effort
+    kbRows[0].onclick?.({ stopPropagation: () => {} });
+    assert.equal(modelPopover.classList.contains("open"), false);
+    const latestConfigCall = harness.postedMessages
+      .filter(
+        (
+          m,
+        ): m is {
+          method: string;
+          params: { name: string; arguments: Record<string, unknown> };
+        } =>
+          typeof m === "object" &&
+          m !== null &&
+          (m as { method?: string }).method === "tools/call" &&
+          (m as { params?: { name?: string } }).params?.name === "set_worker_config",
+      )
+      .at(-1);
+    assert.deepEqual(
+      { ...latestConfigCall?.params.arguments },
+      {
+        conversation_id: "conv-picker",
+        worker_id: "w-1",
+        model: "gemini-neon",
+        thought_level: "medium",
+      },
+    );
+  });
+
+  it("disables Steer and Interrupt & Send buttons when the input box is empty and re-enables them on input", async () => {
+    const harness = createSidebarHarness();
+    const initReq = harness.postedMessages.find(
+      (m): m is { id: number; method: string } =>
+        typeof m === "object" &&
+        m !== null &&
+        (m as { method?: string }).method === "ui/initialize",
+    );
+    assert.ok(initReq);
+
+    harness.sendFromHost({
+      jsonrpc: "2.0",
+      id: initReq.id,
+      result: { hostCapabilities: { serverTools: {} }, hostContext: { theme: "dark" } },
+    });
+    await new Promise((r) => setImmediate(r));
+
+    harness.sendFromHost({
+      jsonrpc: "2.0",
+      method: "ui/notifications/tool-result",
+      params: {
+        structuredContent: {
+          conversation_id: "conv-composer",
+          workers: [
+            {
+              worker_id: "w-1",
+              name: "worker-1",
+              status: "running",
+              model: "gemini-neon",
+              thought_level: "medium",
+              mode: "auto",
+              last_seq: 1,
+            },
+          ],
+          active_worker_id: "w-1",
+          events: [],
+          pending_permissions: [],
+          next_seq: 1,
+        },
+      },
+    });
+
+    const promptInput = harness.elementsById.get("promptInput") as {
+      value: string;
+      listeners: Map<string, Array<() => void>>;
+    };
+    const steerBtn = harness.elementsById.get("steerBtn") as { disabled: boolean };
+    const interruptBtn = harness.elementsById.get("interruptBtn") as {
+      disabled: boolean;
+      listeners: Map<string, Array<() => void>>;
+    };
+
+    // Empty input disables both buttons even with an active running worker
+    assert.equal(steerBtn.disabled, true);
+    assert.equal(interruptBtn.disabled, true);
+
+    // Whitespace-only input keeps both buttons disabled
+    promptInput.value = "   \n\t  ";
+    for (const fn of promptInput.listeners.get("input") ?? []) fn();
+    assert.equal(steerBtn.disabled, true);
+    assert.equal(interruptBtn.disabled, true);
+
+    // Non-empty input enables both buttons
+    promptInput.value = "Switch to plan B";
+    for (const fn of promptInput.listeners.get("input") ?? []) fn();
+    assert.equal(steerBtn.disabled, false);
+    assert.equal(interruptBtn.disabled, false);
+
+    // Clicking Interrupt & Send clears input and immediately disables both buttons again
+    for (const fn of interruptBtn.listeners.get("click") ?? []) fn();
+    assert.equal(promptInput.value, "");
+    assert.equal(steerBtn.disabled, true);
+    assert.equal(interruptBtn.disabled, true);
+  });
+
+  it("styles peer messages by lifecycle status and shows agent names with IDs only on duplicates", async () => {
+    const html = fs.readFileSync(SIDEBAR_HTML_PATH, "utf8");
+    assert.doesNotMatch(html, /\.msg-card\.peer\s*\{[^}]*var\(--accent-bg\)/s);
+    assert.match(html, /\.msg-card\.peer\.peer-queued\s*\{[^}]*var\(--warning-bg\)/s);
+    assert.match(html, /\.msg-card\.peer\.peer-delivered\s*\{[^}]*var\(--success-bg\)/s);
+
+    const harness = createSidebarHarness();
+    const initReq = harness.postedMessages.find(
+      (m): m is { id: number; method: string } =>
+        typeof m === "object" &&
+        m !== null &&
+        (m as { method?: string }).method === "ui/initialize",
+    );
+    assert.ok(initReq);
+
+    harness.sendFromHost({
+      jsonrpc: "2.0",
+      id: initReq.id,
+      result: { hostCapabilities: { serverTools: {} }, hostContext: { theme: "dark" } },
+    });
+    await new Promise((r) => setImmediate(r));
+
+    const sendWorkersAndEvents = (
+      workers: Array<Record<string, unknown>>,
+      events: Array<Record<string, unknown>>,
+      nextSeq: number,
+    ) => {
+      harness.sendFromHost({
+        jsonrpc: "2.0",
+        method: "ui/notifications/tool-result",
+        params: {
+          structuredContent: {
+            conversation_id: "conv-peer",
+            workers,
+            active_worker_id: "w-1",
+            events,
+            pending_permissions: [],
+            next_seq: nextSeq,
+          },
+        },
+      });
+    };
+
+    // Unique names: show agent names without IDs
+    sendWorkersAndEvents(
+      [
+        {
+          worker_id: "w-1",
+          name: "test-writer",
+          status: "idle",
+          model: "gemini-neon",
+          thought_level: "medium",
+          mode: "auto",
+          last_seq: 3,
+        },
+        {
+          worker_id: "w-2",
+          name: "perf-profiler",
+          status: "running",
+          model: "gemini-carbon",
+          thought_level: "medium",
+          mode: "auto",
+          last_seq: 1,
+        },
+      ],
+      [
+        {
+          seq: 1,
+          type: "peer_message",
+          sender: "w-1",
+          recipient: "w-2",
+          status: "sent",
+          text: "first",
+        },
+        {
+          seq: 2,
+          type: "peer_message",
+          sender: "w-2",
+          recipient: "w-1",
+          status: "queued",
+          text: "second",
+        },
+        {
+          seq: 3,
+          type: "peer_message",
+          sender: "w-2",
+          recipient: "w-1",
+          status: "delivered",
+          text: "third",
+        },
+      ],
+      3,
+    );
+
+    const stream = harness.elementsById.get("stream") as {
+      children: Array<{ children: Array<{ className: string; innerHTML: string }> }>;
+    };
+    const cards1 = stream.children[0]?.children ?? [];
+    assert.equal(cards1.length, 3);
+    assert.equal(cards1[0]?.className, "msg-card peer peer-sent");
+    assert.match(cards1[0]?.innerHTML ?? "", /test-writer → perf-profiler/);
+    assert.doesNotMatch(cards1[0]?.innerHTML ?? "", /w-1|w-2/);
+    assert.equal(cards1[1]?.className, "msg-card peer peer-queued");
+    assert.match(cards1[1]?.innerHTML ?? "", /perf-profiler → test-writer/);
+    assert.equal(cards1[2]?.className, "msg-card peer peer-delivered");
+
+    // Duplicate name added for "test-writer": append IDs only for duplicated names
+    sendWorkersAndEvents(
+      [
+        {
+          worker_id: "w-1",
+          name: "test-writer",
+          status: "idle",
+          model: "gemini-neon",
+          thought_level: "medium",
+          mode: "auto",
+          last_seq: 3,
+        },
+        {
+          worker_id: "w-2",
+          name: "perf-profiler",
+          status: "running",
+          model: "gemini-carbon",
+          thought_level: "medium",
+          mode: "auto",
+          last_seq: 1,
+        },
+        {
+          worker_id: "w-3",
+          name: "test-writer",
+          status: "idle",
+          model: "gemini-neon",
+          thought_level: "medium",
+          mode: "auto",
+          last_seq: 1,
+        },
+      ],
+      [],
+      3,
+    );
+
+    const cards2 = stream.children[0]?.children ?? [];
+    assert.match(cards2[0]?.innerHTML ?? "", /test-writer \(w-1\) → perf-profiler/);
+    assert.doesNotMatch(cards2[0]?.innerHTML ?? "", /perf-profiler \(w-2\)/);
+  });
+
+  it("renders inline file references and file:// links as native-style chips while leaving plain code untouched", async () => {
+    const html = fs.readFileSync(SIDEBAR_HTML_PATH, "utf8");
+    assert.match(html, /\.file-ref\s*\{[^}]*color:\s*var\(--file-ref-fg\)/s);
+    assert.match(html, /\.file-ref\s*\{[^}]*font-family:\s*var\(--font\)/s);
+    assert.match(html, /\.file-ref\s*\{[^}]*background:\s*transparent/s);
+    assert.match(html, /\.file-ref\s*\{[^}]*border:\s*none/s);
+    assert.match(html, /\.file-ref:hover,[\s\S]*?background:\s*var\(--bg-tertiary\)/);
+
+    const harness = createSidebarHarness();
+    const initReq = harness.postedMessages.find(
+      (m): m is { id: number; method: string } =>
+        typeof m === "object" &&
+        m !== null &&
+        (m as { method?: string }).method === "ui/initialize",
+    );
+    assert.ok(initReq);
+
+    harness.sendFromHost({
+      jsonrpc: "2.0",
+      id: initReq.id,
+      result: { hostCapabilities: { serverTools: {} }, hostContext: { theme: "dark" } },
+    });
+    await new Promise((r) => setImmediate(r));
+
+    const md = [
+      "Added 3 regression tests in `test/workers.test.ts` and updated [sidebar.html](file:///workspace/tether/ui/sidebar.html) (`ui/sidebar.html:42`).",
+      "",
+      "- All **14 tests** pass in `1.38s` and `foo.bar()` stays code",
+      "",
+      "```ts",
+      "const p = `test/workers.test.ts`;",
+      "```",
+    ].join("\n");
+
+    harness.sendFromHost({
+      jsonrpc: "2.0",
+      method: "ui/notifications/tool-result",
+      params: {
+        structuredContent: {
+          conversation_id: "conv-fileref",
+          workers: [
+            {
+              worker_id: "w-1",
+              name: "test-writer",
+              status: "idle",
+              model: "gemini-neon",
+              thought_level: "medium",
+              mode: "auto",
+              cwd: "/workspace/tether",
+              last_seq: 1,
+            },
+          ],
+          active_worker_id: "w-1",
+          events: [{ seq: 1, type: "assistant_chunk", text: md }],
+          pending_permissions: [],
+          next_seq: 1,
+        },
+      },
+    });
+
+    const stream = harness.elementsById.get("stream") as {
+      children: Array<{ children: Array<{ className: string; innerHTML: string }> }>;
+      listeners: Map<string, Array<(...args: unknown[]) => void>>;
+    };
+    const msg = stream.children[0]?.children[0];
+    assert.equal(msg?.className, "msg-assistant md");
+    const rendered = msg?.innerHTML ?? "";
+
+    // Inline code file path resolves against worker.cwd and renders as an <a> link with TS icon
+    assert.match(
+      rendered,
+      /<a class="file-ref" href="file:\/\/\/workspace\/tether\/test\/workers\.test\.ts" title="\/workspace\/tether\/test\/workers\.test\.ts"[^>]*>.*?TS.*?<span class="file-ref-name">workers\.test\.ts<\/span><\/a>/,
+    );
+    // file:// markdown link renders as an <a> link with orange HTML icon
+    assert.match(
+      rendered,
+      /<a class="file-ref" href="file:\/\/\/workspace\/tether\/ui\/sidebar\.html" title="\/workspace\/tether\/ui\/sidebar\.html"[^>]*>.*?#e44d26.*?<span class="file-ref-name">sidebar\.html<\/span><\/a>/,
+    );
+    // Line suffix is preserved in both href (#L42) and visible chip label
+    assert.match(
+      rendered,
+      /<a class="file-ref" href="file:\/\/\/workspace\/tether\/ui\/sidebar\.html#L42" title="\/workspace\/tether\/ui\/sidebar\.html:42"[^>]*>.*?<span class="file-ref-name">sidebar\.html<\/span><span class="file-ref-line">:42<\/span><\/a>/,
+    );
+    // Non-file inline code remains plain <code>
+    assert.match(rendered, /<code>1\.38s<\/code>/);
+    assert.match(rendered, /<code>foo\.bar\(\)<\/code>/);
+    // Fenced code block contents are not turned into file-ref chips
+    assert.match(rendered, /<pre><code>const p = `test\/workers\.test\.ts`;\n<\/code><\/pre>/);
+
+    // Clicking a file-ref link sends ui/open-link to the host
+    const clickHandlers = stream.listeners.get("click") ?? [];
+    assert.ok(clickHandlers.length > 0);
+    let prevented = false;
+    const fakeAnchor = {
+      getAttribute(name: string) {
+        if (name === "data-file-href" || name === "href") {
+          return "file:///workspace/tether/test/workers.test.ts";
+        }
+        return null;
+      },
+    };
+    for (const fn of clickHandlers) {
+      fn({
+        target: {
+          closest(selector: string) {
+            return selector === "a.file-ref" ? fakeAnchor : null;
+          },
+        },
+        preventDefault() {
+          prevented = true;
+        },
+      });
+    }
+    assert.equal(prevented, true);
+    const openLinkReq = harness.postedMessages.find(
+      (m): m is { method: string; params: { url: string } } =>
+        typeof m === "object" && m !== null && (m as { method?: string }).method === "ui/open-link",
+    );
+    assert.equal(openLinkReq?.params.url, "file:///workspace/tether/test/workers.test.ts");
+  });
+
+  it("decodes percent-encoded file:// URLs and preserves Windows drive letters without double-encoding", async () => {
+    const harness = createSidebarHarness();
+    const initReq = harness.postedMessages.find(
+      (m): m is { id: number; method: string } =>
+        typeof m === "object" &&
+        m !== null &&
+        (m as { method?: string }).method === "ui/initialize",
+    );
+    assert.ok(initReq);
+    harness.sendFromHost({
+      jsonrpc: "2.0",
+      id: initReq.id,
+      result: { hostCapabilities: { openLink: {} }, hostContext: { theme: "dark" } },
+    });
+    await new Promise((r) => setImmediate(r));
+
+    const md =
+      "See [app.ts](file:///workspace/My%20App/app.ts) and [win.ts](file:///C:/repo/win.ts).";
+    harness.sendFromHost({
+      jsonrpc: "2.0",
+      method: "ui/notifications/tool-result",
+      params: {
+        structuredContent: {
+          conversation_id: "conv-fileref-enc",
+          workers: [
+            {
+              worker_id: "w-1",
+              name: "worker-1",
+              status: "idle",
+              model: "gemini-neon",
+              thought_level: "medium",
+              mode: "auto",
+              cwd: "/workspace/tether",
+              last_seq: 1,
+            },
+          ],
+          active_worker_id: "w-1",
+          events: [{ seq: 1, type: "assistant_chunk", text: md }],
+          pending_permissions: [],
+          next_seq: 1,
+        },
+      },
+    });
+
+    const stream = harness.elementsById.get("stream") as {
+      children: Array<{ children: Array<{ innerHTML: string }> }>;
+    };
+    const rendered = stream.children[0]?.children[0]?.innerHTML ?? "";
+    assert.match(rendered, /href="file:\/\/\/workspace\/My%20App\/app\.ts"/);
+    assert.doesNotMatch(rendered, /%2520/);
+    assert.match(rendered, /href="file:\/\/\/C:\/repo\/win\.ts"/);
+    assert.doesNotMatch(rendered, /C%3A/);
+  });
+
+  it("renders all 4 CLI permission modes matching the app style without 'From settings'", async () => {
+    const html = fs.readFileSync(SIDEBAR_HTML_PATH, "utf8");
+    assert.doesNotMatch(html, /From settings/);
+    assert.match(html, /\.perm-opt\.selected\s*\{[^}]*background:\s*transparent/s);
+    assert.match(html, /\.perm-opt\s*\{[^}]*border:\s*none/s);
+    assert.match(html, /\.composer-actions\s*\{[^}]*position:\s*relative/s);
+    assert.doesNotMatch(html, /\.config-bar\s*\{[^}]*position:\s*relative/s);
+    assert.match(html, /\.perm-popover\s*\{[^}]*max-width:\s*100%/s);
+
+    const harness = createSidebarHarness();
+    const initReq = harness.postedMessages.find(
+      (m): m is { id: number; method: string } =>
+        typeof m === "object" &&
+        m !== null &&
+        (m as { method?: string }).method === "ui/initialize",
+    );
+    assert.ok(initReq);
+
+    harness.sendFromHost({
+      jsonrpc: "2.0",
+      id: initReq.id,
+      result: {
+        protocolVersion: "2026-01-26",
+        hostCapabilities: {},
+        hostContext: { theme: "dark" },
+      },
+    });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    harness.sendFromHost({
+      jsonrpc: "2.0",
+      method: "ui/notifications/tool-result",
+      params: {
+        structuredContent: {
+          conversation_id: "conv-perms",
+          workers: [
+            {
+              worker_id: "w-1",
+              name: "worker-1",
+              status: "idle",
+              model: "gemini-neon",
+              thought_level: "medium",
+              mode: "auto",
+              last_seq: 1,
+            },
+          ],
+          active_worker_id: "w-1",
+          events: [],
+          pending_permissions: [],
+          next_seq: 1,
+        },
+      },
+    });
+
+    const permPickerBtn = harness.elementsById.get("permPickerBtn") as {
+      listeners: Map<string, Array<(...args: unknown[]) => void>>;
+    };
+    const permPopover = harness.elementsById.get("permPopover") as {
+      classList: { contains: (c: string) => boolean };
+      children: Array<{
+        className: string;
+        innerHTML: string;
+        onclick?: (e: { stopPropagation: () => void }) => void;
+      }>;
+    };
+
+    for (const fn of permPickerBtn.listeners.get("click") ?? []) {
+      fn({ stopPropagation() {} });
+    }
+    assert.equal(permPopover.classList.contains("open"), true);
+    assert.equal(permPopover.children.length, 4);
+
+    const labels = permPopover.children.map((c) => {
+      const m = c.innerHTML.match(/<span class="perm-opt-title">([^<]+)<\/span>/);
+      return m?.[1];
+    });
+    assert.deepEqual(labels, ["Request Review", "Accept Edits", "Auto", "Turbo"]);
+
+    // Auto (index 2) is selected with checkmark; no "From settings" badge anywhere
+    assert.equal(permPopover.children[2]?.className, "perm-opt selected");
+    assert.match(permPopover.children[2]?.innerHTML ?? "", /popover-check/);
+    for (const row of permPopover.children) {
+      assert.doesNotMatch(row.innerHTML, /From settings/);
+    }
+
+    // Selecting Turbo sends mode: "always-proceed" (not "accept-edits")
+    permPopover.children[3]?.onclick?.({ stopPropagation() {} });
+    assert.equal(permPopover.classList.contains("open"), false);
+    const setCfgReq = harness.postedMessages.find(
+      (m): m is { method: string; params: { name: string; arguments: { mode?: string } } } =>
+        typeof m === "object" &&
+        m !== null &&
+        (m as { method?: string }).method === "tools/call" &&
+        (m as { params?: { name?: string } }).params?.name === "set_worker_config",
+    );
+    assert.equal(setCfgReq?.params.arguments.mode, "always-proceed");
+  });
+
+  it("derives inline code accent and file-ref color from host SEP-1865 tokens and binds typography variables", () => {
+    const html = fs.readFileSync(SIDEBAR_HTML_PATH, "utf8");
+    assert.match(
+      html,
+      /--code-fg:\s*var\(--color-text-code,\s*color-mix\(in oklab,\s*var\(--accent\)/,
+    );
+    assert.match(html, /--file-ref-fg:\s*var\(--color-text-link,\s*var\(--color-text-info,/);
+    assert.match(html, /--text-md:\s*var\(--font-text-md-size,/);
+    assert.match(html, /--text-md-lh:\s*var\(--font-text-md-line-height,/);
+    assert.match(html, /--fw-semibold:\s*var\(--font-weight-semibold,/);
+  });
+
+  it("renders multi-row GFM markdown tables with file-ref chips and inline code in tbody", async () => {
+    const harness = createSidebarHarness();
+    const initReq = harness.postedMessages.find(
+      (m): m is { id: number; method: string } =>
+        typeof m === "object" &&
+        m !== null &&
+        (m as { method?: string }).method === "ui/initialize",
+    );
+    assert.ok(initReq);
+
+    harness.sendFromHost({
+      jsonrpc: "2.0",
+      id: initReq.id,
+      result: {
+        protocolVersion: "2026-01-26",
+        hostCapabilities: {},
+        hostContext: { theme: "dark" },
+      },
+    });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    const md = [
+      "| Suite | File | Tests | Duration |",
+      "| --- | --- | --- | --- |",
+      "| Theme & preset matching | `test/theme.test.ts` | 7 | `12ms` |",
+      "| State machine | `test/workers.test.ts` | 5 | `480ms` |",
+      "No test exceeds `600ms`.",
+    ].join("\n");
+
+    harness.sendFromHost({
+      jsonrpc: "2.0",
+      method: "ui/notifications/tool-result",
+      params: {
+        structuredContent: {
+          conversation_id: "conv-table",
+          workers: [
+            {
+              worker_id: "w-1",
+              name: "worker-1",
+              status: "idle",
+              model: "gemini-neon",
+              thought_level: "medium",
+              mode: "auto",
+              cwd: "/workspace/tether",
+              last_seq: 1,
+            },
+          ],
+          active_worker_id: "w-1",
+          events: [{ seq: 1, type: "assistant_chunk", text: md }],
+          pending_permissions: [],
+          next_seq: 1,
+        },
+      },
+    });
+
+    const stream = harness.elementsById.get("stream") as {
+      children: Array<{ children: Array<{ className: string; innerHTML: string }> }>;
+    };
+    const rendered = stream.children[0]?.children[0]?.innerHTML ?? "";
+    assert.match(
+      rendered,
+      /<table><thead><tr><th>Suite<\/th><th>File<\/th><th>Tests<\/th><th>Duration<\/th><\/tr><\/thead><tbody><tr><td>Theme &amp; preset matching<\/td><td><a class="file-ref"[^>]*>.*?theme\.test\.ts.*?<\/a><\/td><td>7<\/td><td><code>12ms<\/code><\/td><\/tr><tr><td>State machine<\/td><td><a class="file-ref"[^>]*>.*?workers\.test\.ts.*?<\/a><\/td><td>5<\/td><td><code>480ms<\/code><\/td><\/tr><\/tbody><\/table>/,
+    );
+    assert.match(rendered, /<p>No test exceeds <code>600ms<\/code>\.<\/p>/);
   });
 });
