@@ -1525,6 +1525,13 @@
     color: var(--text-primary);
   }
 
+  .footer-left-group {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    overflow: hidden;
+  }
   .footer-left {
     display: inline-flex;
     align-items: center;
@@ -1535,6 +1542,47 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+    min-width: 0;
+  }
+  .context-usage {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 10.5px;
+    line-height: 1;
+    color: var(--text-tertiary);
+    font-family: var(--mono);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+  .context-usage[data-level="warn"] {
+    color: var(--warning);
+  }
+  .context-usage[data-level="high"] {
+    color: var(--danger);
+  }
+  .context-usage-track {
+    width: 28px;
+    height: 4px;
+    border-radius: 999px;
+    background: var(--bg-tertiary);
+    border: 1px solid var(--border-secondary);
+    overflow: hidden;
+    flex-shrink: 0;
+  }
+  .context-usage-fill {
+    display: block;
+    height: 100%;
+    border-radius: 999px;
+    background: var(--accent);
+    transition: width 160ms ease;
+  }
+  .context-usage[data-level="warn"] .context-usage-fill {
+    background: var(--warning);
+  }
+  .context-usage[data-level="high"] .context-usage-fill {
+    background: var(--danger);
   }
   /* ---- Footer ---- */
   .footer {
@@ -1634,7 +1682,10 @@
   </div>
 
   <footer class="footer">
-    <span id="footerStatus" class="footer-left">Connecting…</span>
+    <div class="footer-left-group">
+      <span id="footerStatus" class="footer-left">Connecting…</span>
+      <span id="contextUsage" class="context-usage" style="display:none"></span>
+    </div>
     <div class="footer-actions">
       <button id="syncContextBtn" class="btn btn-ghost btn-sm" type="button" title="Attach concise summary to next user message">Sync Context</button>
       <button id="sendMainBtn" class="btn btn-ghost btn-sm" type="button" title="Post final summary into current chat thread">Send to Main</button>
@@ -2134,6 +2185,7 @@
     steerBtn: document.getElementById("steerBtn"),
     interruptBtn: document.getElementById("interruptBtn"),
     footerStatus: document.getElementById("footerStatus"),
+    contextUsage: document.getElementById("contextUsage"),
     syncContextBtn: document.getElementById("syncContextBtn"),
     sendMainBtn: document.getElementById("sendMainBtn"),
     toast: document.getElementById("toast"),
@@ -3290,8 +3342,40 @@
 
     if (worker) {
       els.footerStatus.innerHTML = `<span class="dot ${escapeHtml(worker.status)}"></span><span>${escapeHtml(worker.status)} · seq ${escapeHtml(worker.last_seq)}</span>`;
+      const usage = worker.context_usage;
+      if (
+        usage &&
+        typeof usage.used === "number" &&
+        Number.isFinite(usage.used) &&
+        usage.used >= 0 &&
+        typeof usage.size === "number" &&
+        Number.isFinite(usage.size) &&
+        usage.size > 0
+      ) {
+        const rawPct = (usage.used / usage.size) * 100;
+        const pct = Math.round(rawPct);
+        const fillPct = Math.min(100, Math.max(0, rawPct));
+        const level = rawPct >= 90 ? "high" : rawPct >= 75 ? "warn" : "normal";
+        const label = `Context usage: ${usage.used.toLocaleString()} / ${usage.size.toLocaleString()} tokens (${pct}%)`;
+        els.contextUsage.style.display = "";
+        els.contextUsage.dataset.level = level;
+        els.contextUsage.title = label;
+        els.contextUsage.setAttribute("aria-label", label);
+        els.contextUsage.innerHTML = `<span class="context-usage-track" aria-hidden="true"><span class="context-usage-fill" style="width:${fillPct.toFixed(1)}%"></span></span><span>${pct}%</span>`;
+      } else {
+        els.contextUsage.style.display = "none";
+        delete els.contextUsage.dataset.level;
+        els.contextUsage.removeAttribute("title");
+        els.contextUsage.removeAttribute("aria-label");
+        els.contextUsage.innerHTML = "";
+      }
     } else {
       els.footerStatus.textContent = connected ? "Ready" : "Connecting…";
+      els.contextUsage.style.display = "none";
+      delete els.contextUsage.dataset.level;
+      els.contextUsage.removeAttribute("title");
+      els.contextUsage.removeAttribute("aria-label");
+      els.contextUsage.innerHTML = "";
     }
   }
 

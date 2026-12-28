@@ -7,6 +7,7 @@ import {
   normalizeConversationId,
   WorkerError,
   type ConversationSummary,
+  type ContextUsage,
   type MainInboxMessage,
   type PendingPermissionSummary,
   type PermissionOption,
@@ -86,6 +87,7 @@ interface WorkerRecord {
   messagedRecipientsThisTurn: Set<string>;
   autoMentionHopCount: number;
   peerQueue: QueuedPeerMessage[];
+  contextUsage?: ContextUsage;
   warnings: string[];
   error?: string;
   createdAt: string;
@@ -264,6 +266,7 @@ export class WorkerManager extends EventEmitter {
       pending_permissions: worker.pendingPermissions.size,
       last_seq: worker.nextSeq - 1,
       unread_main_messages: unreadMain,
+      ...(worker.contextUsage ? { context_usage: { ...worker.contextUsage } } : {}),
       warnings: [...worker.warnings],
       ...(worker.error ? { error: worker.error } : {}),
       created_at: worker.createdAt,
@@ -296,6 +299,26 @@ export class WorkerManager extends EventEmitter {
 
     const update = (params.update ?? params) as Record<string, unknown>;
     const updateType = String(update.sessionUpdate ?? update.type ?? "");
+
+    if (updateType === "usage_update") {
+      const used = update.used;
+      const size = update.size;
+      if (
+        typeof used === "number" &&
+        Number.isFinite(used) &&
+        used >= 0 &&
+        typeof size === "number" &&
+        Number.isFinite(size) &&
+        size > 0
+      ) {
+        worker.contextUsage = {
+          used: Math.floor(used),
+          size: Math.floor(size),
+        };
+        worker.updatedAt = new Date().toISOString();
+      }
+      return;
+    }
 
     if (updateType === "agent_message_chunk") {
       this.markPendingSteersApplied(worker);

@@ -1841,3 +1841,54 @@ function runMcpSession(
     }
   });
 }
+
+describe("context usage indicator", () => {
+  it("tracks valid usage_update notifications, updates across turns, and ignores invalid payloads", async () => {
+    const manager = createManager();
+    try {
+      const worker = await manager.spawnWorker({
+        conversation_id: "conv-usage",
+        name: "usage-worker",
+        prompt: "initial without usage",
+      });
+      await waitForStatus(manager, worker.worker_id, "idle");
+
+      const initialPoll = manager.pollEvents(worker.worker_id, 0, "conv-usage");
+      const initialSummary = initialPoll.workers.find((w) => w.worker_id === worker.worker_id);
+      assert.equal(initialSummary?.context_usage, undefined);
+
+      await manager.followUpWorker(
+        worker.worker_id,
+        "[EMIT_USAGE:53000:200000]",
+        false,
+        "conv-usage",
+      );
+      await waitForStatus(manager, worker.worker_id, "idle");
+
+      const afterFirst = manager.pollEvents(worker.worker_id, 0, "conv-usage");
+      const firstSummary = afterFirst.workers.find((w) => w.worker_id === worker.worker_id);
+      assert.deepEqual(firstSummary?.context_usage, { used: 53000, size: 200000 });
+
+      await manager.followUpWorker(worker.worker_id, "[EMIT_INVALID_USAGE]", false, "conv-usage");
+      await waitForStatus(manager, worker.worker_id, "idle");
+
+      const afterInvalid = manager.pollEvents(worker.worker_id, 0, "conv-usage");
+      const invalidSummary = afterInvalid.workers.find((w) => w.worker_id === worker.worker_id);
+      assert.deepEqual(invalidSummary?.context_usage, { used: 53000, size: 200000 });
+
+      await manager.followUpWorker(
+        worker.worker_id,
+        "[EMIT_USAGE:184000:200000]",
+        false,
+        "conv-usage",
+      );
+      await waitForStatus(manager, worker.worker_id, "idle");
+
+      const afterSecond = manager.pollEvents(worker.worker_id, 0, "conv-usage");
+      const secondSummary = afterSecond.workers.find((w) => w.worker_id === worker.worker_id);
+      assert.deepEqual(secondSummary?.context_usage, { used: 184000, size: 200000 });
+    } finally {
+      await manager.shutdown();
+    }
+  });
+});

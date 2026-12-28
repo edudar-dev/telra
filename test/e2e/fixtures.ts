@@ -13,6 +13,7 @@ export interface MockWorker {
   thought_level: string;
   mode: "default" | "auto" | "accept-edits" | "always-proceed" | "plan";
   last_seq: number;
+  context_usage?: { used: number; size: number };
   warnings?: string[];
 }
 
