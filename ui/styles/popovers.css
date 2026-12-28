@@ -101,7 +101,7 @@
   opacity: 0.9;
 }
 
-@container composer (max-width: 390px) {
+@container composer (max-width: 450px) {
   .model-trigger .model-vendor,
   .perm-trigger .perm-label-text {
     display: none;

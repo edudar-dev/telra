@@ -602,13 +602,36 @@ test.describe("Tether sidebar behavior", () => {
       expect(popBox.y + popBox.height).toBeLessThanOrEqual(actionsBox.y + 1);
     }
 
-    // At wider width, full "Gemini " prefix and permission text reappear
-    await page.setViewportSize({ width: 520, height: 760 });
+    // Right below the 450px composer content-box breakpoint (496px viewport = 450px content box),
+    // compact mode remains active on a single row
+    await page.setViewportSize({ width: 496, height: 760 });
+    await assertCompactSingleRow("Gemini Hydrogen", "Extra High", "Accept Edits");
+
+    // Right above the breakpoint (500px viewport = 454px content box), full labels reappear
+    // and remain on a single unclipped row even for the widest Request Review mode
+    await page.setViewportSize({ width: 500, height: 760 });
     await expect(harness.frame.locator("#modelPickerBtn .model-vendor")).toBeVisible();
     await expect(harness.frame.locator("#permPickerBtn .perm-label-text")).toBeVisible();
     await expect(harness.frame.locator("#permPickerBtn .perm-label-text")).toHaveText(
       "Accept Edits",
     );
+    const wideMetrics = await harness.frame.locator(".composer-actions").evaluate((actionsEl) => {
+      const mb = actionsEl.querySelector("#modelPickerBtn");
+      const pb = actionsEl.querySelector("#permPickerBtn");
+      if (!mb || !pb) throw new Error("Missing composer trigger elements");
+      const mbRect = mb.getBoundingClientRect();
+      const pbRect = pb.getBoundingClientRect();
+      return {
+        sameRow: Math.abs(mbRect.top - pbRect.top) < 2,
+        modelClipped: mb.scrollWidth > mb.clientWidth,
+        permClipped: pb.scrollWidth > pb.clientWidth,
+      };
+    });
+    expect(wideMetrics).toEqual({
+      sameRow: true,
+      modelClipped: false,
+      permClipped: false,
+    });
 
     harness.assertHealthy();
   });
