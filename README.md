@@ -93,8 +93,8 @@ mkdir -p ~/.local/bin && ln -sf ~/.gemini/config/plugins/telra/bin/telra-ctl ~/.
 ### Upgrade
 
 Run the `agy plugin install` command you installed with again; it replaces the installed
-copy. Then stop the old background daemon so the next
-call starts the new one (this ends running workers):
+copy. Then stop the old background daemon so the next call starts the new one (this ends
+running workers):
 
 ```bash
 ~/.gemini/config/plugins/telra/bin/telra-ctl stop-daemon
@@ -110,7 +110,8 @@ rm -f ~/.local/bin/telra-ctl
 
 ## Working on the plugin
 
-Link your checkout in place of an installed release:
+Link your checkout as the installed plugin. Uninstall a release first (see above), or the
+link is created inside its directory:
 
 ```bash
 ln -s "$(pwd)" ~/.gemini/config/plugins/telra
