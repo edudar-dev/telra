@@ -110,6 +110,9 @@ test.describe("Tether sidebar behavior", () => {
 
     await browseBtn.click();
     const items = harness.frame.locator("#stream .conv-item");
+    const composerWrap = harness.frame.locator("#composerWrap");
+    const promptInput = harness.frame.locator("#promptInput");
+    const mentionPopover = harness.frame.locator("#mentionPopover");
     await expect(items).toHaveCount(2);
     const backBtn = harness.frame.locator("#stream .empty-picker-back");
     await expect(backBtn).toHaveCSS("height", "22px");
@@ -123,6 +126,9 @@ test.describe("Tether sidebar behavior", () => {
     expect(backColorMatchesTertiary).toBe(true);
     await expect(items.nth(1)).toContainText("db-migrator");
     await expect(items.nth(1)).toContainText("1 permission");
+    await expect(composerWrap).toBeHidden();
+    await expect(promptInput).toBeHidden();
+    await expect(promptInput).toBeDisabled();
     await harness.assertNoHorizontalOverflow();
 
     await backBtn.click();
@@ -134,10 +140,21 @@ test.describe("Tether sidebar behavior", () => {
     await items.nth(1).click();
     await expect(harness.frame.locator("#switcher .pill")).toContainText("db-migrator");
     await expect(harness.frame.locator("#switchConvBtn")).toBeVisible();
+    await expect(composerWrap).toBeVisible();
+    await expect(promptInput).toBeVisible();
+    await expect(promptInput).toBeEnabled();
+
+    await promptInput.fill("@");
+    await expect(mentionPopover).toHaveClass(/open/);
 
     await harness.frame.locator("#switchConvBtn").click();
     await expect(harness.frame.locator("#stream .conv-item")).toHaveCount(2);
     await expect(harness.frame.locator("#switchConvBtn")).toBeHidden();
+    await expect(composerWrap).toBeHidden();
+    await expect(promptInput).toBeHidden();
+    await expect(promptInput).toBeDisabled();
+    await expect(promptInput).toHaveValue("");
+    await expect(mentionPopover).not.toHaveClass(/open/);
     harness.assertHealthy();
   });
 

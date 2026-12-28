@@ -17,11 +17,7 @@ function updateLiveTimers() {
 
 function renderStream(worker) {
   if (!worker) {
-    if (
-      !state.conversationId &&
-      state.showConversationPicker &&
-      state.availableConversations.length > 0
-    ) {
+    if (isConversationPickerVisible(worker)) {
       const pickerKey =
         "__picker__:" +
         state.availableConversations
