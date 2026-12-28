@@ -27,7 +27,24 @@ test.describe("Tether sidebar visuals", () => {
       "Waiting for sub-agents in this conversation",
     );
     await harness.frame.locator("#stream .empty-browse-btn").click();
-    await expect(harness.frame.locator("#stream .conv-item")).toHaveCount(2);
+    const items = harness.frame.locator("#stream .conv-item");
+    await expect(items).toHaveCount(2);
+    await page.mouse.move(0, 0);
+    await expect
+      .poll(() =>
+        items.evaluateAll((els) => {
+          const [first, second] = els;
+          if (!first || !second) return false;
+          const a = getComputedStyle(first);
+          const b = getComputedStyle(second);
+          return (
+            !first.matches(":hover") &&
+            a.backgroundColor === b.backgroundColor &&
+            a.borderColor === b.borderColor
+          );
+        }),
+      )
+      .toBe(true);
     await expect(page).toHaveScreenshot("empty-picker.png");
     harness.assertHealthy();
   });
