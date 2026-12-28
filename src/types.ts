@@ -69,6 +69,11 @@ export interface PendingPermissionSummary {
   ts: string;
 }
 
+export interface ContextUsage {
+  used: number;
+  size: number;
+}
+
 export interface WorkerSummary {
   worker_id: string;
   conversation_id: string;
@@ -83,6 +88,7 @@ export interface WorkerSummary {
   pending_permissions: number;
   last_seq: number;
   unread_main_messages: number;
+  context_usage?: ContextUsage;
   warnings: string[];
   error?: string;
   created_at: string;

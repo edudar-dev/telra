@@ -245,13 +245,12 @@
   .pill {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
-    padding: 4px 10px;
+    gap: 2px;
+    padding: 3px 4px 3px 10px;
     border-radius: var(--radius-sm);
     border: 1px solid transparent;
     background: transparent;
     color: var(--text-secondary);
-    cursor: pointer;
     white-space: nowrap;
     font-size: 12px;
     font-weight: 500;
@@ -267,6 +266,52 @@
   .pill.active {
     background: var(--accent-bg);
     border-color: var(--accent-border);
+    color: var(--text-primary);
+  }
+
+  .pill-select {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 1px 4px 1px 0;
+    border: 0;
+    border-radius: calc(var(--radius-sm) - 2px);
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    line-height: inherit;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+
+  .pill-select:focus-visible {
+    outline-offset: 2px;
+  }
+
+  .pill-close {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 16px;
+    height: 16px;
+    padding: 0;
+    border: 0;
+    border-radius: 4px;
+    background: transparent;
+    color: var(--text-tertiary);
+    font-size: 13px;
+    line-height: 1;
+    cursor: pointer;
+    flex-shrink: 0;
+    transition: background 120ms ease, color 120ms ease;
+  }
+
+  .pill-close:hover {
+    background: var(--danger-bg);
+    color: var(--danger);
+  }
+
+  .pill-close:focus-visible {
     color: var(--text-primary);
   }
 
@@ -1540,6 +1585,47 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+    min-width: 0;
+  }
+  .context-usage {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 10.5px;
+    line-height: 1;
+    color: var(--text-tertiary);
+    font-family: var(--mono);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+  .context-usage[data-level="warn"] {
+    color: var(--warning);
+  }
+  .context-usage[data-level="high"] {
+    color: var(--danger);
+  }
+  .context-usage-track {
+    width: 28px;
+    height: 4px;
+    border-radius: 999px;
+    background: var(--bg-tertiary);
+    border: 1px solid var(--border-secondary);
+    overflow: hidden;
+    flex-shrink: 0;
+  }
+  .context-usage-fill {
+    display: block;
+    height: 100%;
+    border-radius: 999px;
+    background: var(--accent);
+    transition: width 160ms ease;
+  }
+  .context-usage[data-level="warn"] .context-usage-fill {
+    background: var(--warning);
+  }
+  .context-usage[data-level="high"] .context-usage-fill {
+    background: var(--danger);
   }
   /* ---- Footer ---- */
   .footer {
@@ -1549,11 +1635,6 @@
     align-items: center;
     justify-content: space-between;
     gap: 8px;
-    flex-shrink: 0;
-  }
-  .footer-actions {
-    display: flex;
-    gap: 2px;
     flex-shrink: 0;
   }
 
@@ -1602,7 +1683,6 @@
     <div class="topbar-row">
       <div id="switcher" class="switcher"></div>
       <button id="switchConvBtn" class="icon-btn neutral" type="button" title="Switch conversation" aria-label="Switch conversation" style="display:none"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 5.5h8m0 0L10 3m2.5 2.5L10 8"/><path d="M11.5 10.5h-8m0 0L6 8m-2.5 2.5L6 13"/></svg></button>
-      <button id="closeWorkerBtn" class="icon-btn" type="button" title="Close worker" aria-label="Close worker" style="display:none">×</button>
     </div>
     <div id="warningsBar" class="warnings" style="display:none"></div>
   </header>
@@ -1640,10 +1720,7 @@
 
   <footer class="footer">
     <span id="footerStatus" class="footer-left">Connecting…</span>
-    <div class="footer-actions">
-      <button id="syncContextBtn" class="btn btn-ghost btn-sm" type="button" title="Attach concise summary to next user message">Sync Context</button>
-      <button id="sendMainBtn" class="btn btn-ghost btn-sm" type="button" title="Post final summary into current chat thread">Send to Main</button>
-    </div>
+    <span id="contextUsage" class="context-usage" style="display:none"><span class="context-usage-track" aria-hidden="true"><span id="contextUsageFill" class="context-usage-fill"></span></span><span id="contextUsageLabel"></span></span>
   </footer>
 </div>
 <div id="toast" class="toast"></div>
@@ -2085,18 +2162,6 @@
     });
   }
 
-  async function updateModelContext(text, label) {
-    return rpcRequest("ui/update-model-context", {
-      content: [
-        {
-          type: "text",
-          text,
-          _meta: { "com.google.antigravity/ui": { label } },
-        },
-      ],
-    });
-  }
-
   // ---- App State ----
   const state = {
     conversationId: null,
@@ -2172,7 +2237,6 @@
     permPopover: document.getElementById("permPopover"),
     permPickerBtn: document.getElementById("permPickerBtn"),
     permPickerLabel: document.getElementById("permPickerLabel"),
-    closeWorkerBtn: document.getElementById("closeWorkerBtn"),
     warningsBar: document.getElementById("warningsBar"),
     stream: document.getElementById("stream"),
     mentionPopover: document.getElementById("mentionPopover"),
@@ -2180,8 +2244,9 @@
     steerBtn: document.getElementById("steerBtn"),
     interruptBtn: document.getElementById("interruptBtn"),
     footerStatus: document.getElementById("footerStatus"),
-    syncContextBtn: document.getElementById("syncContextBtn"),
-    sendMainBtn: document.getElementById("sendMainBtn"),
+    contextUsage: document.getElementById("contextUsage"),
+    contextUsageFill: document.getElementById("contextUsageFill"),
+    contextUsageLabel: document.getElementById("contextUsageLabel"),
     toast: document.getElementById("toast"),
   };
 
@@ -2381,8 +2446,13 @@
       .replace(/\u0000CODEBLOCK(\d+)\u0000/g, (_, idx) => codeBlocks[Number(idx)] || "");
   }
 
+  function getOpenWorkers() {
+    return state.workers.filter((w) => w.status !== "closed");
+  }
+
   function getActiveWorker() {
-    return state.workers.find((w) => w.worker_id === state.activeWorkerId) || null;
+    const open = getOpenWorkers();
+    return open.find((w) => w.worker_id === state.activeWorkerId) || null;
   }
 
   function getActiveEvents() {
@@ -2514,10 +2584,21 @@
         return;
       }
     }
-    if (!state.activeWorkerId || !state.workers.some((w) => w.worker_id === state.activeWorkerId)) {
-      state.activeWorkerId = data.active_worker_id || state.workers[0]?.worker_id || null;
+    const openWorkers = getOpenWorkers();
+    const prevActiveId = state.activeWorkerId;
+    const payloadWorkerOpen = Boolean(
+      data.active_worker_id && openWorkers.some((w) => w.worker_id === data.active_worker_id),
+    );
+    if (
+      !state.activeWorkerId ||
+      !openWorkers.some((w) => w.worker_id === state.activeWorkerId)
+    ) {
+      state.activeWorkerId = payloadWorkerOpen
+        ? data.active_worker_id
+        : openWorkers[0]?.worker_id || null;
+      state.lastConfigWorkerId = null;
     }
-    const targetId = data.active_worker_id || state.activeWorkerId;
+    const targetId = payloadWorkerOpen ? data.active_worker_id : null;
     if (targetId && Array.isArray(data.events) && data.events.length > 0) {
       const existing = state.eventsByWorker.get(targetId) || [];
       const seenSeq = new Set(existing.map((e) => e.seq));
@@ -2539,12 +2620,15 @@
         state.cursorByWorker.set(targetId, data.next_seq);
       }
     }
-    if (Array.isArray(data.pending_permissions)) {
+    if (targetId && targetId === state.activeWorkerId && Array.isArray(data.pending_permissions)) {
       state.pendingPermissions = data.pending_permissions;
-    } else if (!state.activeWorkerId) {
+    } else if (!state.activeWorkerId || state.activeWorkerId !== prevActiveId) {
       state.pendingPermissions = [];
     }
     render();
+    if (state.activeWorkerId && targetId !== state.activeWorkerId && connected) {
+      void pollOnce(true);
+    }
   }
 
   function renderSwitcher() {
@@ -2553,7 +2637,8 @@
       state.conversationId && (state.scopeSource === "auto" || state.scopeSource === "manual"),
     );
     els.switchConvBtn.style.display = showSwitch ? "inline-flex" : "none";
-    if (state.workers.length === 0) {
+    const openWorkers = getOpenWorkers();
+    if (openWorkers.length === 0) {
       const span = document.createElement("span");
       span.style.color = "var(--text-tertiary)";
       span.style.fontSize = "12px";
@@ -2561,23 +2646,45 @@
       els.switcher.appendChild(span);
       return;
     }
-    for (const w of state.workers) {
-      const btn = document.createElement("button");
-      btn.type = "button";
-      btn.className = "pill" + (w.worker_id === state.activeWorkerId ? " active" : "");
+    for (const w of openWorkers) {
+      const workerName = w.name || w.worker_id;
+      const tab = document.createElement("div");
+      tab.className = "pill" + (w.worker_id === state.activeWorkerId ? " active" : "");
+      tab.dataset.workerId = w.worker_id;
+
+      const selectBtn = document.createElement("button");
+      selectBtn.type = "button";
+      selectBtn.className = "pill-select";
+      if (w.worker_id === state.activeWorkerId) {
+        selectBtn.setAttribute("aria-current", "true");
+      }
       const badge = [w.model ? w.model.split("/").pop() : "", w.thought_level || ""].filter(Boolean).join("·");
-      btn.innerHTML = `
+      selectBtn.innerHTML = `
         <span class="dot ${escapeHtml(w.status)}"></span>
-        <span>${escapeHtml(w.name || w.worker_id)}</span>
+        <span>${escapeHtml(workerName)}</span>
         ${badge ? `<span class="pill-badge">${escapeHtml(badge)}</span>` : ""}
       `;
-      btn.onclick = () => {
+      selectBtn.onclick = () => {
         state.activeWorkerId = w.worker_id;
         state.lastConfigWorkerId = null;
         render();
         void pollOnce(true);
       };
-      els.switcher.appendChild(btn);
+
+      const closeBtn = document.createElement("button");
+      closeBtn.type = "button";
+      closeBtn.className = "pill-close";
+      closeBtn.title = `Close ${workerName}`;
+      closeBtn.setAttribute("aria-label", `Close ${workerName}`);
+      closeBtn.textContent = "×";
+      closeBtn.onclick = (e) => {
+        e.stopPropagation();
+        void closeWorkerById(w.worker_id);
+      };
+
+      tab.appendChild(selectBtn);
+      tab.appendChild(closeBtn);
+      els.switcher.appendChild(tab);
     }
   }
 
@@ -2909,14 +3016,12 @@
   function renderConfigBar(worker) {
     if (!worker) {
       els.configBar.style.display = "none";
-      els.closeWorkerBtn.style.display = "none";
       els.warningsBar.style.display = "none";
       closePicker();
       closePermPicker();
       return;
     }
     els.configBar.style.display = "flex";
-    els.closeWorkerBtn.style.display = "inline-flex";
     const meta = findModelMeta(worker.model);
     const effortLabel = formatEffort(worker.thought_level || meta.defaultEffort);
     els.modelPickerLabel.innerHTML = `${sparkleSvg("trigger")}<span class="model-name">${escapeHtml(meta.name)}</span> <span class="model-effort">${escapeHtml(effortLabel)}</span>`;
@@ -3328,17 +3433,51 @@
       }
     }
 
-    const canContext = Boolean(hostCapabilities.updateModelContext);
-    els.sendMainBtn.style.display = canMessage ? "" : "none";
-    els.syncContextBtn.style.display = canContext ? "" : "none";
-    els.sendMainBtn.disabled = !worker;
-    els.syncContextBtn.disabled = !worker;
-
     if (worker) {
       els.footerStatus.innerHTML = `<span class="dot ${escapeHtml(worker.status)}"></span><span>${escapeHtml(worker.status)} · seq ${escapeHtml(worker.last_seq)}</span>`;
     } else {
       els.footerStatus.textContent = connected ? "Ready" : "Connecting…";
     }
+  }
+
+  const CONTEXT_USAGE_WARN_PCT = 75;
+  const CONTEXT_USAGE_HIGH_PCT = 90;
+
+  function renderContextUsage(worker) {
+    const usage = worker?.context_usage;
+    if (
+      usage &&
+      typeof usage.used === "number" &&
+      Number.isFinite(usage.used) &&
+      usage.used >= 0 &&
+      typeof usage.size === "number" &&
+      Number.isFinite(usage.size) &&
+      usage.size >= 1
+    ) {
+      const rawPct = (usage.used / usage.size) * 100;
+      const pct = Math.round(rawPct);
+      const fillPct = Math.min(100, Math.max(0, rawPct));
+      const level =
+        rawPct >= CONTEXT_USAGE_HIGH_PCT
+          ? "high"
+          : rawPct >= CONTEXT_USAGE_WARN_PCT
+            ? "warn"
+            : "normal";
+      const label = `Context usage: ${usage.used.toLocaleString()} / ${usage.size.toLocaleString()} tokens (${pct}%)`;
+      els.contextUsage.style.display = "";
+      els.contextUsage.dataset.level = level;
+      els.contextUsage.title = label;
+      els.contextUsage.setAttribute("aria-label", label);
+      els.contextUsageFill.style.width = `${fillPct.toFixed(1)}%`;
+      els.contextUsageLabel.textContent = `${pct}%`;
+      return;
+    }
+    els.contextUsage.style.display = "none";
+    delete els.contextUsage.dataset.level;
+    els.contextUsage.removeAttribute("title");
+    els.contextUsage.removeAttribute("aria-label");
+    els.contextUsageFill.style.width = "0%";
+    els.contextUsageLabel.textContent = "";
   }
 
   function render() {
@@ -3347,16 +3486,21 @@
     renderConfigBar(worker);
     renderStream(worker);
     renderComposer(worker);
+    renderContextUsage(worker);
   }
 
   async function resolvePermission(workerId, requestId, decision) {
     try {
-      await callServerTool("resolve_permission", {
+      const res = await callServerTool("resolve_permission", {
         worker_id: workerId,
         request_id: requestId,
         decision,
       });
-      showToast(`Permission ${decision}`);
+      if (res && res.isError) {
+        showToast(res.content?.[0]?.text || `Permission ${decision} failed`);
+      } else {
+        showToast(`Permission ${decision}`);
+      }
       void pollOnce(true);
     } catch (err) {
       showToast(`Failed: ${err.message}`);
@@ -3526,11 +3670,17 @@
     els.promptInput.value = "";
     renderComposer(worker);
     try {
-      await callServerTool("interrupt_worker", {
+      const res = await callServerTool("interrupt_worker", {
         worker_id: worker.worker_id,
         prompt,
       });
-      showToast("Interrupted & sent");
+      if (res && res.isError) {
+        els.promptInput.value = rawPrompt;
+        renderComposer(getActiveWorker());
+        showToast(res.content?.[0]?.text || "Interrupt failed");
+      } else {
+        showToast("Interrupted & sent");
+      }
       void pollOnce(true);
     } catch (err) {
       els.promptInput.value = rawPrompt;
@@ -3545,11 +3695,15 @@
     const payload = { worker_id: worker.worker_id, ...(override || {}) };
     try {
       const res = await callServerTool("set_worker_config", payload);
-      const warnings = res?.structuredContent?.warnings || [];
-      if (warnings.length > 0) {
-        showToast(warnings[0]);
+      if (res && res.isError) {
+        showToast(res.content?.[0]?.text || "Config update failed");
       } else {
-        showToast("Config updated");
+        const warnings = res?.structuredContent?.warnings || [];
+        if (warnings.length > 0) {
+          showToast(warnings[0]);
+        } else {
+          showToast("Config updated");
+        }
       }
       void pollOnce(true);
     } catch (err) {
@@ -3557,57 +3711,30 @@
     }
   }
 
-  async function closeActiveWorker() {
-    const worker = getActiveWorker();
-    if (!worker) return;
+  async function closeWorkerById(workerId) {
+    const worker = state.workers.find((w) => w.worker_id === workerId);
+    if (!worker || worker.status === "closed") return;
     try {
-      await callServerTool("close_worker", { worker_id: worker.worker_id });
-      showToast("Worker closed");
+      const res = await callServerTool("close_worker", { worker_id: workerId });
+      if (res && res.isError) {
+        showToast(res.content?.[0]?.text || "Close failed");
+      } else {
+        const current = state.workers.find((w) => w.worker_id === workerId);
+        if (current) current.status = "closed";
+        const openWorkers = getOpenWorkers();
+        if (state.activeWorkerId === workerId) {
+          state.activeWorkerId = openWorkers[0]?.worker_id || null;
+          state.lastConfigWorkerId = null;
+          state.pendingPermissions = [];
+          closePicker();
+          closePermPicker();
+        }
+        render();
+        showToast("Worker closed");
+      }
       void pollOnce(true);
     } catch (err) {
       showToast(`Close failed: ${err.message}`);
-    }
-  }
-
-  function buildConciseSummary(worker) {
-    const events = getActiveEvents();
-    const lastText = events
-      .filter((e) => e.type === "assistant_chunk")
-      .map((e) => e.text || "")
-      .join("")
-      .trim();
-    const files = Array.from(
-      new Set(events.filter((e) => e.type === "diff" && e.path).map((e) => e.path)),
-    );
-    const snippet = lastText.length > 400 ? `${lastText.slice(-400)}` : lastText;
-    return [
-      `Worker ${worker.name} (${worker.worker_id}) — status: ${worker.status}, model: ${worker.model || "default"}, effort: ${worker.thought_level || "auto"}.`,
-      files.length > 0 ? `Modified files: ${files.join(", ")}.` : "No file diffs recorded.",
-      snippet ? `Latest output: ${snippet}` : "",
-    ]
-      .filter(Boolean)
-      .join("\n");
-  }
-
-  async function handleSyncContext() {
-    const worker = getActiveWorker();
-    if (!worker) return;
-    try {
-      await updateModelContext(buildConciseSummary(worker), `Worker: ${worker.name}`);
-      showToast("Context synced");
-    } catch (err) {
-      showToast(`Sync failed: ${err.message}`);
-    }
-  }
-
-  async function handleSendMain() {
-    const worker = getActiveWorker();
-    if (!worker) return;
-    try {
-      await sendToMain(buildConciseSummary(worker));
-      showToast("Sent to main chat");
-    } catch (err) {
-      showToast(`Send failed: ${err.message}`);
     }
   }
 
@@ -3698,9 +3825,6 @@
     }
   });
   els.switchConvBtn.addEventListener("click", () => detachConversation());
-  els.closeWorkerBtn.addEventListener("click", () => void closeActiveWorker());
-  els.syncContextBtn.addEventListener("click", () => void handleSyncContext());
-  els.sendMainBtn.addEventListener("click", () => void handleSendMain());
 
   els.promptInput.addEventListener("input", () => {
     updateMentionFromInput();

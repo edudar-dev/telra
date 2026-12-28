@@ -1,0 +1,494 @@
+import { expect, test } from "@playwright/test";
+import {
+  AUTH_EVENTS,
+  ERROR_EVENTS,
+  MULTI_CONVERSATIONS,
+  makePollPayload,
+  PENDING_PERMISSIONS,
+  PERMISSION_EVENTS,
+  SOLE_CONVERSATION,
+  THEME_PRESETS,
+  WORKER_AUTH,
+  WORKER_DB,
+  WORKER_ERR,
+  WORKER_UI,
+} from "./fixtures.ts";
+import { mountSidebar } from "./host.ts";
+
+test.describe("Tether sidebar behavior", () => {
+  test("shows empty state when scoped conversation has no workers", async ({ page }) => {
+    const harness = await mountSidebar(page, {
+      initialPoll: makePollPayload({ conversation_id: "conv-empty", workers: [] }),
+    });
+
+    await expect(harness.frame.locator("#stream .empty")).toContainText(
+      "No workers in this conversation yet",
+    );
+    await expect(harness.frame.locator("#configBar")).toBeHidden();
+    await expect(harness.frame.locator("#closeWorkerBtn")).toHaveCount(0);
+    await expect(harness.frame.locator("#switchConvBtn")).toBeHidden();
+    await expect(harness.frame.locator("#footerStatus")).toHaveText("Ready");
+    await harness.assertNoHorizontalOverflow();
+    harness.assertHealthy();
+  });
+
+  test("auto-attaches sole conversation and hides switchConvBtn on host lock-in", async ({
+    page,
+  }) => {
+    const harness = await mountSidebar(page, {
+      initialPoll: (args) => {
+        if (args.conversation_id === "conv-sole-99") {
+          return makePollPayload({
+            conversation_id: "conv-sole-99",
+            workers: [WORKER_AUTH],
+            active_worker_id: WORKER_AUTH.worker_id,
+            events: AUTH_EVENTS,
+            next_seq: 10,
+          });
+        }
+        return makePollPayload({
+          conversation_id: null,
+          available_conversations: SOLE_CONVERSATION,
+        });
+      },
+    });
+
+    await expect(harness.frame.locator("#switcher .pill")).toContainText("auth-auditor");
+    await expect(harness.frame.locator("#switchConvBtn")).toBeVisible();
+
+    await harness.sendNotification("ui/notifications/tool-input", {
+      arguments: { conversation_id: "conv-sole-99" },
+    });
+
+    await expect(harness.frame.locator("#switchConvBtn")).toBeHidden();
+    harness.assertHealthy();
+  });
+
+  test("picks from multiple conversations and respects manual detach", async ({ page }) => {
+    const harness = await mountSidebar(page, {
+      initialPoll: (args) => {
+        if (args.conversation_id === "conv-db-migration-02") {
+          return makePollPayload({
+            conversation_id: "conv-db-migration-02",
+            workers: [WORKER_DB],
+            active_worker_id: WORKER_DB.worker_id,
+            events: PERMISSION_EVENTS,
+            pending_permissions: PENDING_PERMISSIONS,
+            next_seq: 7,
+          });
+        }
+        return makePollPayload({
+          conversation_id: null,
+          available_conversations: MULTI_CONVERSATIONS,
+        });
+      },
+    });
+
+    const items = harness.frame.locator("#stream .conv-item");
+    await expect(items).toHaveCount(2);
+    await expect(items.nth(1)).toContainText("db-migrator");
+    await expect(items.nth(1)).toContainText("1 permission");
+    await harness.assertNoHorizontalOverflow();
+
+    await items.nth(1).click();
+    await expect(harness.frame.locator("#switcher .pill")).toContainText("db-migrator");
+    await expect(harness.frame.locator("#switchConvBtn")).toBeVisible();
+
+    await harness.frame.locator("#switchConvBtn").click();
+    await expect(harness.frame.locator("#stream .conv-item")).toHaveCount(2);
+    await expect(harness.frame.locator("#switchConvBtn")).toBeHidden();
+    harness.assertHealthy();
+  });
+
+  test("switches workers, renders stream artifacts, warnings, and closes active worker", async ({
+    page,
+  }) => {
+    const closedIds = new Set<string>();
+    const currentWorkers = () =>
+      [WORKER_AUTH, WORKER_UI, WORKER_ERR].map((w) =>
+        closedIds.has(w.worker_id) ? { ...w, status: "closed" as const } : w,
+      );
+    const harness = await mountSidebar(page, {
+      initialPoll: (args) => {
+        const workers = currentWorkers();
+        if (args.worker_id === WORKER_ERR.worker_id && !closedIds.has(WORKER_ERR.worker_id)) {
+          return makePollPayload({
+            workers,
+            active_worker_id: WORKER_ERR.worker_id,
+            events: ERROR_EVENTS,
+            next_seq: 4,
+          });
+        }
+        return makePollPayload({
+          workers,
+          active_worker_id: WORKER_AUTH.worker_id,
+          events: AUTH_EVENTS,
+          next_seq: 10,
+        });
+      },
+      onToolCall: (name, args) => {
+        if (name === "close_worker" && typeof args.worker_id === "string") {
+          closedIds.add(args.worker_id);
+          return { structuredContent: { worker_id: args.worker_id, status: "closed" } };
+        }
+        return undefined;
+      },
+    });
+
+    const stream = harness.frame.locator("#stream");
+    const userCard = stream.locator(".msg-card.user");
+    await expect(userCard).toContainText("session refresh middleware");
+    await expect(userCard).toHaveCSS("border-radius", "18px");
+    await expect
+      .poll(async () => {
+        const cardBox = await userCard.boundingBox();
+        const streamBox = await stream.boundingBox();
+        if (!cardBox || !streamBox) return null;
+        return {
+          rightAligned: Math.abs(cardBox.x + cardBox.width - (streamBox.x + streamBox.width)) <= 24,
+          narrowerThanStream: cardBox.width <= streamBox.width * 0.86,
+        };
+      })
+      .toEqual({ rightAligned: true, narrowerThanStream: true });
+    await expect(stream.locator(".msg-assistant h3")).toHaveText("Findings");
+    await expect(stream.locator(".msg-assistant pre code")).toContainText("singleFlight");
+    await expect(stream.locator(".steer-divider.applied .steer-tag")).toHaveText("applied");
+    await expect(stream.locator(".steer-divider:not(.applied) .steer-tag")).toHaveText("pending");
+    await expect(stream.locator(".msg-card.peer")).toContainText("ui-polisher → auth-auditor");
+
+    // Expand work group to verify thought, tool call, and inline diff rendering
+    await stream.locator(".work-group > summary").click();
+    await expect(stream.locator("details.thought summary")).toContainText("Thought");
+    await expect(stream.locator("details.tool .tool-title").first()).toHaveText(
+      "grep_search src/auth",
+    );
+    await expect(stream.locator(".diff-del")).toContainText("refreshToken(session.id)");
+    await expect(stream.locator(".diff-add")).toContainText("singleFlight");
+
+    // Switch to error worker
+    await harness.frame.locator("#switcher .pill .pill-select").nth(2).click();
+    await expect(harness.frame.locator("#warningsBar")).toBeVisible();
+    await expect(harness.frame.locator("#warningsBar")).toContainText("downgraded to 'high'");
+    await expect(stream.locator(".msg-card.error")).toContainText("biome lint reported 2 unused");
+
+    // Close active worker via its tab close button
+    await harness.frame.locator("#switcher .pill .pill-close").nth(2).click();
+    await expect(harness.frame.locator("#toast")).toContainText("Worker closed");
+    const closeCalls = await harness.getToolCalls("close_worker");
+    expect(closeCalls).toHaveLength(1);
+    expect(closeCalls[0]?.args.worker_id).toBe(WORKER_ERR.worker_id);
+    await expect(harness.frame.locator("#switcher .pill")).toHaveCount(2);
+    await harness.assertNoHorizontalOverflow();
+    harness.assertHealthy();
+  });
+
+  test("handles permission Allow/Deny and Deny & Steer flow", async ({ page }) => {
+    const harness = await mountSidebar(page, {
+      initialPoll: makePollPayload({
+        workers: [WORKER_DB],
+        active_worker_id: WORKER_DB.worker_id,
+        events: PERMISSION_EVENTS,
+        pending_permissions: PENDING_PERMISSIONS,
+        next_seq: 7,
+      }),
+    });
+
+    await expect(harness.frame.locator(".perm-card")).toBeVisible();
+    await expect(harness.frame.locator("#steerBtn")).toHaveAttribute("aria-label", "Deny & Steer");
+    await expect(harness.frame.locator("#steerBtn")).toHaveClass(/btn-warn/);
+
+    await harness.frame.locator(".perm-card .btn-allow").click();
+    await expect(harness.frame.locator("#toast")).toContainText("Permission allow");
+    await expect
+      .poll(async () => (await harness.getToolCalls("resolve_permission")).length)
+      .toBe(1);
+
+    await harness.frame.locator(".perm-card .btn-danger").click();
+    await expect(harness.frame.locator("#toast")).toContainText("Permission deny");
+    await expect
+      .poll(async () => (await harness.getToolCalls("resolve_permission")).length)
+      .toBe(2);
+    const permCalls = await harness.getToolCalls("resolve_permission");
+    expect(permCalls[0]?.args).toMatchObject({
+      worker_id: WORKER_DB.worker_id,
+      request_id: "perm-req-1",
+      decision: "allow",
+    });
+    expect(permCalls[1]?.args).toMatchObject({
+      worker_id: WORKER_DB.worker_id,
+      request_id: "perm-req-1",
+      decision: "deny",
+    });
+
+    // Submitting a prompt while permission is open passes deny_pending_and_steer: true
+    await harness.frame.locator("#promptInput").fill("Skip dry-run and print SQL instead");
+    await harness.frame.locator("#promptInput").press("Enter");
+    await expect(harness.frame.locator("#toast")).toContainText("Denied & steered");
+    const steerCalls = await harness.getToolCalls("steer_worker");
+    expect(steerCalls[0]?.args).toMatchObject({
+      worker_id: WORKER_DB.worker_id,
+      prompt: "Skip dry-run and print SQL instead",
+      deny_pending_and_steer: true,
+    });
+    harness.assertHealthy();
+  });
+
+  test("supports steer and interrupt shortcut without footer summary buttons", async ({ page }) => {
+    const harness = await mountSidebar(page, {
+      initialPoll: makePollPayload({
+        workers: [WORKER_AUTH],
+        active_worker_id: WORKER_AUTH.worker_id,
+        events: AUTH_EVENTS,
+        next_seq: 10,
+      }),
+    });
+
+    await expect(harness.frame.locator("#syncContextBtn")).toHaveCount(0);
+    await expect(harness.frame.locator("#sendMainBtn")).toHaveCount(0);
+
+    const input = harness.frame.locator("#promptInput");
+    await input.fill("Keep the diff minimal");
+    await harness.frame.locator("#steerBtn").click();
+    await expect(harness.frame.locator("#toast")).toContainText("Steer queued");
+
+    await input.fill("Stop and run tests now");
+    await input.press("Meta+Shift+Enter");
+    await expect(harness.frame.locator("#toast")).toContainText("Interrupted & sent");
+
+    const steerCalls = await harness.getToolCalls("steer_worker");
+    const interruptCalls = await harness.getToolCalls("interrupt_worker");
+    expect(steerCalls[0]?.args.prompt).toBe("Keep the diff minimal");
+    expect(interruptCalls[0]?.args.prompt).toBe("Stop and run tests now");
+    harness.assertHealthy();
+  });
+
+  test("opens model/effort and local permission popovers within viewport and saves config", async ({
+    page,
+  }) => {
+    const harness = await mountSidebar(page, {
+      initialPoll: makePollPayload({
+        workers: [WORKER_AUTH],
+        active_worker_id: WORKER_AUTH.worker_id,
+        events: AUTH_EVENTS,
+        next_seq: 10,
+      }),
+    });
+
+    const modelBtn = harness.frame.locator("#modelPickerBtn");
+    await modelBtn.click();
+    const modelPopover = harness.frame.locator("#modelPopover.open");
+    await expect(modelPopover).toBeVisible();
+    await expect(modelBtn).toHaveAttribute("aria-expanded", "true");
+
+    // Hover Gemini Neon to open the effort flyout and pick Extra High effort
+    await modelPopover.getByRole("button", { name: /Gemini Neon/ }).hover();
+    const flyout = modelPopover.locator(".effort-flyout.open");
+    await expect(flyout).toBeVisible();
+    const flyoutBox = await flyout.boundingBox();
+    expect(flyoutBox).not.toBeNull();
+    if (flyoutBox) {
+      expect(flyoutBox.x).toBeGreaterThanOrEqual(0);
+      expect(flyoutBox.x + flyoutBox.width).toBeLessThanOrEqual(400);
+    }
+
+    await flyout.getByRole("button", { name: /Extra High/ }).click();
+    await expect(modelPopover).toBeHidden();
+    await expect(harness.frame.locator("#toast")).toContainText("Config updated");
+
+    // Open local permissions popover and switch to Request Review (default)
+    const permBtn = harness.frame.locator("#permPickerBtn");
+    await permBtn.click();
+    const permPopover = harness.frame.locator("#permPopover.open");
+    await expect(permPopover).toBeVisible();
+    const permBox = await permPopover.boundingBox();
+    expect(permBox).not.toBeNull();
+    if (permBox) {
+      expect(permBox.x).toBeGreaterThanOrEqual(0);
+      expect(permBox.x + permBox.width).toBeLessThanOrEqual(400);
+    }
+    await permPopover.getByRole("button", { name: /Request Review/ }).click();
+    await expect(permPopover).toBeHidden();
+
+    await expect.poll(async () => (await harness.getToolCalls("set_worker_config")).length).toBe(2);
+    const cfgCalls = await harness.getToolCalls("set_worker_config");
+    expect(cfgCalls[0]?.args).toMatchObject({
+      worker_id: WORKER_AUTH.worker_id,
+      model: "gemini-neon",
+      thought_level: "xhigh",
+    });
+    expect(cfgCalls[1]?.args).toMatchObject({
+      worker_id: WORKER_AUTH.worker_id,
+      mode: "default",
+    });
+    harness.assertHealthy();
+  });
+
+  test("filters and routes @mentions via keyboard navigation", async ({ page }) => {
+    const harness = await mountSidebar(page, {
+      initialPoll: makePollPayload({
+        workers: [WORKER_AUTH, WORKER_UI],
+        active_worker_id: WORKER_AUTH.worker_id,
+        events: AUTH_EVENTS,
+        next_seq: 10,
+      }),
+    });
+
+    const input = harness.frame.locator("#promptInput");
+    await input.fill("@");
+    const mentionPopover = harness.frame.locator("#mentionPopover.open");
+    await expect(mentionPopover).toBeVisible();
+    await expect(mentionPopover.locator(".mention-item")).toHaveCount(2);
+
+    // ArrowDown to @ui-polisher, Enter to insert
+    await input.press("ArrowDown");
+    await expect(mentionPopover.locator(".mention-item.active")).toContainText("@ui-polisher");
+    await input.press("Enter");
+    await expect(input).toHaveValue("@ui-polisher ");
+    await expect(mentionPopover).toBeHidden();
+
+    await input.fill("@ui-polisher Please check mobile padding");
+    await expect(harness.frame.locator("#steerBtn")).toHaveAttribute(
+      "aria-label",
+      "Steer → @ui-polisher",
+    );
+    await harness.frame.locator("#steerBtn").click();
+    await expect(harness.frame.locator("#toast")).toContainText("Steered @ui-polisher");
+
+    const followUps = await harness.getToolCalls("follow_up_worker");
+    expect(followUps[0]?.args).toMatchObject({
+      worker_id: WORKER_UI.worker_id,
+      prompt: "Please check mobile padding",
+      interrupt: false,
+    });
+
+    // Leading @main routes to ui/message
+    await input.fill("@main Ready for review");
+    await expect(harness.frame.locator("#steerBtn")).toHaveAttribute("aria-label", "Send to @main");
+    await harness.frame.locator("#steerBtn").click();
+    await expect(harness.frame.locator("#toast")).toContainText("Sent to @main");
+    const log = await harness.getLog();
+    expect(log.some((m) => m.method === "ui/message")).toBe(true);
+
+    // Escape closes mention popover
+    await input.fill("@ma");
+    await expect(mentionPopover).toBeVisible();
+    await input.press("Escape");
+    await expect(mentionPopover).toBeHidden();
+    harness.assertHealthy();
+  });
+
+  test("applies host theme updates, clears stale variables, and handles null styles", async ({
+    page,
+  }) => {
+    const harness = await mountSidebar(page, {
+      hostContext: {
+        ...THEME_PRESETS.tokyoNight,
+        styles: {
+          variables: { "--color-background-primary": "#16161e" },
+          css: { fonts: "@font-face { font-family: 'TestFont'; src: local('Arial'); }" },
+        },
+      },
+      initialPoll: makePollPayload({
+        workers: [WORKER_AUTH],
+        active_worker_id: WORKER_AUTH.worker_id,
+        events: AUTH_EVENTS,
+        next_seq: 10,
+      }),
+    });
+
+    const docEl = harness.frame.locator("html");
+    await expect(docEl).toHaveAttribute("data-theme", "dark");
+    await expect(docEl).toHaveCSS("--color-background-primary", "#16161e");
+    await expect(harness.frame.locator("#host-fonts")).toHaveCount(1);
+    await expect(harness.frame.locator("#tether-web-fonts")).toHaveCount(0);
+
+    await harness.sendNotification("ui/notifications/host-context-changed", {
+      ...THEME_PRESETS.solarizedLight,
+      styles: { variables: {} },
+    });
+    await expect(docEl).toHaveAttribute("data-theme", "light");
+    await expect(docEl).toHaveCSS("--color-background-primary", "#fdf6e3");
+
+    await harness.sendNotification("ui/notifications/host-context-changed", {
+      styles: null,
+    });
+    await expect(harness.frame.locator("#host-fonts")).toHaveCount(0);
+    await expect(harness.frame.locator("#tether-web-fonts")).toHaveCount(1);
+    await expect(harness.frame.locator("#tether-web-fonts")).toHaveAttribute(
+      "href",
+      /Google\+Sans.*Google\+Sans\+Code/,
+    );
+
+    await harness.sendNotification("ui/notifications/host-context-changed", {
+      ...THEME_PRESETS.strongDark,
+      styles: { css: null },
+    });
+    await expect(docEl).toHaveAttribute("data-theme", "dark");
+    await expect(docEl).toHaveAttribute("data-contrast", "strong");
+    harness.assertHealthy();
+  });
+
+  test("renders context usage indicator with levels, tooltip, no clipping at 400px, and hides when absent", async ({
+    page,
+  }) => {
+    const workerNormal = {
+      ...WORKER_AUTH,
+      context_usage: { used: 53000, size: 200000 },
+    };
+    const workerWarn = {
+      ...WORKER_UI,
+      context_usage: { used: 160000, size: 200000 },
+    };
+    const workerHigh = {
+      ...WORKER_ERR,
+      context_usage: { used: 186000, size: 200000 },
+    };
+    const workerNone = { ...WORKER_DB };
+
+    const harness = await mountSidebar(page, {
+      hostContext: THEME_PRESETS.defaultDark,
+      initialPoll: makePollPayload({
+        workers: [workerNormal, workerWarn, workerHigh, workerNone],
+        active_worker_id: workerNormal.worker_id,
+        events: AUTH_EVENTS,
+        next_seq: 10,
+      }),
+    });
+
+    const indicator = harness.frame.locator("#contextUsage");
+    await expect(indicator).toBeVisible();
+    await expect(indicator).toHaveText("27%");
+    await expect(indicator).toHaveAttribute("data-level", "normal");
+    await expect(indicator).toHaveAttribute("title", /53,000 \/ 200,000 tokens \(27%\)/);
+
+    const footerBox = await harness.frame.locator(".footer").boundingBox();
+    const statusBox = await harness.frame.locator("#footerStatus").boundingBox();
+    const indicatorBox = await indicator.boundingBox();
+    expect(footerBox).not.toBeNull();
+    expect(statusBox).not.toBeNull();
+    expect(indicatorBox).not.toBeNull();
+    if (!footerBox || !statusBox || !indicatorBox) {
+      throw new Error("Expected footer, status, and indicator bounding boxes");
+    }
+    expect(statusBox.x + statusBox.width).toBeLessThanOrEqual(indicatorBox.x + 1);
+    expect(indicatorBox.x + indicatorBox.width).toBeLessThanOrEqual(
+      footerBox.x + footerBox.width + 1,
+    );
+
+    // Warn level
+    await harness.frame.locator("#switcher button", { hasText: workerWarn.name }).click();
+    await expect(indicator).toHaveText("80%");
+    await expect(indicator).toHaveAttribute("data-level", "warn");
+
+    // High level
+    await harness.frame.locator("#switcher button", { hasText: workerHigh.name }).click();
+    await expect(indicator).toHaveText("93%");
+    await expect(indicator).toHaveAttribute("data-level", "high");
+
+    // Absent usage hides cleanly
+    await harness.frame.locator("#switcher button", { hasText: workerNone.name }).click();
+    await expect(indicator).toBeHidden();
+
+    harness.assertHealthy();
+  });
+});
