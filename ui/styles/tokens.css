@@ -131,6 +131,18 @@
   --text-tertiary: var(--color-text-tertiary, color-mix(in oklab, var(--text-primary) 70%, var(--bg-primary)));
 }
 
+:root[data-conversation-width="narrow"] {
+  --conversation-max-width: 560px;
+}
+
+:root[data-conversation-width="default"] {
+  --conversation-max-width: 720px;
+}
+
+:root[data-conversation-width="wide"] {
+  --conversation-max-width: 960px;
+}
+
 @media (prefers-contrast: more) {
   :root {
     --border-primary: var(--color-border-primary, color-mix(in oklab, var(--text-primary) 34%, transparent));

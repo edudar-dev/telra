@@ -23,10 +23,11 @@ token burn.
   `tether_bus` MCP server exposing `post_message(recipient, body)` by `worker_id`,
   case-insensitive worker `name` (with or without `@`), or `"main"`. Mentioning `@<name>`
   in a completed turn automatically hands off to that peer (or queues the message if the
-  target is busy or waiting on permissions), bounded by a hop limit (default `6`).
-- **Quiet CLI waiter (`bin/worker-ctl`):** Blocks on `worker-ctl wait --any` until a
-  watched worker reaches `idle`, errors, or sends a message to `"main"`, returning
-  compact JSON (exit `124` on timeout).
+  target is busy or waiting on permissions), bounded by a hop limit (default `10`).
+- **Quiet CLI waiter (`bin/worker-ctl`):** Blocks on `worker-ctl wait` (`--any`,
+  `--until-message`, or `--all-idle`) until the target condition is met, a watched
+  worker errors, or a worker sends a message to `"main"`, returning compact JSON
+  (exit `124` on timeout).
 
 ## Architecture
 
@@ -69,6 +70,9 @@ dependencies).
 ```bash
 # Link or copy into Antigravity's global plugins directory
 ln -s "$(pwd)" ~/.gemini/config/plugins/tether
+
+# Optional: put worker-ctl on PATH so callers can allow a single `worker-ctl` prefix
+mkdir -p ~/.local/bin && ln -sf "$(pwd)/bin/worker-ctl" ~/.local/bin/worker-ctl
 
 # Validate strictly
 agy plugin validate --strict .
@@ -143,5 +147,7 @@ npm run validate
   for `spawn_worker({ agent })` (defaults to `~/.gemini/config/agents`).
 - `TETHER_MAX_SPAWN_DEPTH`: Maximum nested child-worker spawn depth allowed via
   `tether_bus` (defaults to `2`).
+- `TETHER_MAX_AUTO_MENTION_HOPS`: Maximum `@name` auto-handoff hops before stopping
+  (defaults to `10`).
 - `AGY_ACP_BIN`: Override the `agy` binary path.
 - `TETHER_DEBUG=1`: Forward `agy acp` stderr lines to daemon stderr.

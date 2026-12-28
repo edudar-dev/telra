@@ -309,6 +309,68 @@ describe("sidebar Antigravity theme & preset matching", () => {
     assert.ok(harness.styleProps.get("--color-border-primary"), "normal preset border restored");
   });
 
+  it("maps main conversation width stepped down by one and updates/clears data-conversation-width", async () => {
+    const html = assembleSidebarHtml();
+    assert.match(html, /:root\[data-conversation-width="narrow"\]/);
+    assert.match(html, /:root\[data-conversation-width="default"\]/);
+    assert.match(html, /:root\[data-conversation-width="wide"\]/);
+    assert.match(html, /:root\[data-conversation-width\] \.stream\s*\{/);
+    assert.match(html, /:root\[data-conversation-width\] \.composer-wrap/);
+
+    const harness = createSidebarHarness();
+    const initReq = harness.postedMessages.find(
+      (m): m is { id: number; method: string } =>
+        typeof m === "object" &&
+        m !== null &&
+        (m as { method?: string }).method === "ui/initialize",
+    );
+    assert.ok(initReq, "expected ui/initialize request on boot");
+
+    // No width setting -> fallback (attribute absent)
+    harness.sendFromHost({
+      jsonrpc: "2.0",
+      id: initReq.id,
+      result: {
+        hostCapabilities: { serverTools: {} },
+        hostContext: { theme: "dark" },
+      },
+    });
+    await harness.flush();
+    assert.equal(harness.attrs.has("data-conversation-width"), false);
+
+    // Full step-down table: fill -> wide -> default -> narrow -> narrow
+    const cases: Array<[string, string]> = [
+      ["fill", "wide"],
+      ["wide", "default"],
+      ["default", "narrow"],
+      ["narrow", "narrow"],
+    ];
+    for (const [mainWidth, expected] of cases) {
+      harness.sendFromHost({
+        jsonrpc: "2.0",
+        method: "ui/notifications/host-context-changed",
+        params: { "com.google.antigravity/conversationWidth": mainWidth },
+      });
+      assert.equal(harness.attrs.get("data-conversation-width"), expected);
+    }
+
+    // Unrelated theme update preserves the derived conversation width
+    harness.sendFromHost({
+      jsonrpc: "2.0",
+      method: "ui/notifications/host-context-changed",
+      params: { theme: "light" },
+    });
+    assert.equal(harness.attrs.get("data-conversation-width"), "narrow");
+
+    // Clearing the setting removes data-conversation-width cleanly
+    harness.sendFromHost({
+      jsonrpc: "2.0",
+      method: "ui/notifications/host-context-changed",
+      params: { "com.google.antigravity/conversationWidth": null },
+    });
+    assert.equal(harness.attrs.has("data-conversation-width"), false);
+  });
+
   it("ensures every built-in preset palette meets WCAG AA (>= 4.5:1) contrast", () => {
     const html = assembleSidebarHtml();
     const match = html.match(/const ANTIGRAVITY_PRESET_SEEDS = (\{[\s\S]*?\n\s*\});/);

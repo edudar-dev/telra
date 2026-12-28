@@ -12,6 +12,10 @@
   gap: 6px;
 }
 
+:root[data-conversation-width] .stream {
+  padding-inline: max(14px, calc((100% - var(--conversation-max-width)) / 2));
+}
+
 /* Prevent flex items from shrinking/compressing when siblings expand */
 .stream > * {
   flex-shrink: 0;
