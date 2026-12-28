@@ -45,10 +45,10 @@
   display: flex;
   justify-content: center;
 }
-.empty-browse-btn {
+.btn.empty-browse-btn {
   color: var(--text-tertiary);
 }
-.empty-browse-btn:hover:not(:disabled) {
+.btn.empty-browse-btn:hover:not(:disabled) {
   color: var(--text-secondary);
 }
 
@@ -72,12 +72,12 @@
   justify-content: space-between;
   gap: 8px;
 }
-.empty-picker-back {
+.btn.empty-picker-back {
   color: var(--text-tertiary);
   padding: 0 6px;
   height: 22px;
 }
-.empty-picker-back:hover:not(:disabled) {
+.btn.empty-picker-back:hover:not(:disabled) {
   color: var(--text-secondary);
 }
 .empty-picker-title {

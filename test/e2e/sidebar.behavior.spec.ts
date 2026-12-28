@@ -98,19 +98,34 @@ test.describe("Tether sidebar behavior", () => {
       "Waiting for sub-agents in this conversation",
     );
     await expect(harness.frame.locator("#stream .conv-item")).toHaveCount(0);
-    await expect(harness.frame.locator("#stream .empty-browse-btn")).toHaveText(
-      "Select another conversation (2)",
-    );
+    const browseBtn = harness.frame.locator("#stream .empty-browse-btn");
+    await expect(browseBtn).toHaveText("Select another conversation (2)");
+    const browseColorMatchesTertiary = await browseBtn.evaluate((el) => {
+      const emptyEl = el.closest(".empty");
+      if (!emptyEl) return false;
+      return getComputedStyle(el).color === getComputedStyle(emptyEl).color;
+    });
+    expect(browseColorMatchesTertiary).toBe(true);
     await harness.assertNoHorizontalOverflow();
 
-    await harness.frame.locator("#stream .empty-browse-btn").click();
+    await browseBtn.click();
     const items = harness.frame.locator("#stream .conv-item");
     await expect(items).toHaveCount(2);
+    const backBtn = harness.frame.locator("#stream .empty-picker-back");
+    await expect(backBtn).toHaveCSS("height", "22px");
+    await expect(backBtn).toHaveCSS("padding-left", "6px");
+    await expect(backBtn).toHaveCSS("padding-right", "6px");
+    const backColorMatchesTertiary = await backBtn.evaluate((el) => {
+      const desc = el.closest(".empty-picker")?.querySelector(".empty-picker-desc");
+      if (!desc) return false;
+      return getComputedStyle(el).color === getComputedStyle(desc).color;
+    });
+    expect(backColorMatchesTertiary).toBe(true);
     await expect(items.nth(1)).toContainText("db-migrator");
     await expect(items.nth(1)).toContainText("1 permission");
     await harness.assertNoHorizontalOverflow();
 
-    await harness.frame.locator("#stream .empty-picker-back").click();
+    await backBtn.click();
     await expect(harness.frame.locator("#stream .empty")).toContainText(
       "Waiting for sub-agents in this conversation",
     );
