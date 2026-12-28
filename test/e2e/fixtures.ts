@@ -242,6 +242,17 @@ export const ERROR_EVENTS: MockEvent[] = [
   },
 ];
 
+export const LARGE_PROMPT_EVENTS: MockEvent[] = [
+  {
+    seq: 1,
+    ts: isoOffset(30),
+    type: "user_prompt",
+    text: "Investigate the release build failure on the arm64 runner. The asset embedding plugin is built for the target triple rather than the host, so it cannot execute without emulation. Reproduce it locally, identify which build setting selects the triple, propose a fix that keeps the universal binary, and report which checks you ran, which you skipped and why. Do not change unrelated targets or bump dependency versions while doing so.",
+  },
+  { seq: 2, ts: isoOffset(20), type: "assistant_chunk", text: "Reproducing the failure now." },
+  { seq: 3, ts: isoOffset(10), type: "user_prompt", text: "Ship it." },
+];
+
 export const MULTI_CONVERSATIONS: MockConversation[] = [
   {
     conversation_id: "conv-auth-hardening-01",

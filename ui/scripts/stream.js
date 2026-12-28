@@ -324,10 +324,7 @@ function renderStream(worker) {
 
     if (ev.type === "user_prompt") {
       flushWorkGroup(false);
-      const div = document.createElement("div");
-      div.className = "msg-card user";
-      div.textContent = ev.text || "";
-      frag.appendChild(div);
+      frag.appendChild(createPromptCard(`${worker.worker_id}:p:${ev.seq}`, ev.text || ""));
     } else if (ev.type === "user_steer") {
       flushWorkGroup(false);
       const div = document.createElement("div");
@@ -444,8 +441,11 @@ function renderStream(worker) {
     frag.appendChild(card);
   }
 
+  const focusedPromptKey = getFocusedPromptKey();
   els.stream.innerHTML = "";
   els.stream.appendChild(frag);
+  watchPromptCards(els.stream);
+  if (focusedPromptKey) focusPrompt(els.stream, focusedPromptKey);
   if (stickToBottom) {
     els.stream.scrollTop = els.stream.scrollHeight;
   }

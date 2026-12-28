@@ -22,6 +22,7 @@ export const state = {
   contextPopoverOpen: false,
   openGroups: new Set(),
   openTools: new Set(),
+  expandedPrompts: new Set(),
   mentionOpen: false,
   mentionQuery: "",
   mentionStart: -1,

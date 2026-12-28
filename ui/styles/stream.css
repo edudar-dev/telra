@@ -201,6 +201,36 @@
   margin: 4px 0;
 }
 
+.msg-card.user.collapsible {
+  position: relative;
+  cursor: pointer;
+}
+/* Every prompt is clipped so that overflow can be measured; short ones never reach the limit. */
+.prompt-text {
+  max-height: 6lh;
+  overflow: clip;
+}
+.msg-card.user.expanded .prompt-text {
+  max-height: none;
+}
+.msg-card.user.collapsible:not(.expanded) .prompt-text {
+  mask-image: linear-gradient(to bottom, black 40%, transparent);
+}
+/* Invisible overlay: it exists for keyboard and assistive technology, and shows only focus. */
+.prompt-toggle {
+  position: absolute;
+  inset: 0;
+  padding: 0;
+  border: 0;
+  border-radius: inherit;
+  background: transparent;
+  pointer-events: none;
+}
+.prompt-toggle:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
 .msg-card.error {
   background: var(--danger-bg);
   border-color: var(--danger-border);
