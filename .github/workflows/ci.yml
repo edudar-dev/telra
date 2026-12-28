@@ -44,6 +44,9 @@ jobs:
       - name: Typecheck
         run: npm run typecheck
 
+      - name: Test the website Worker
+        run: node --test site/worker.test.mjs
+
       - name: Validate manifests, zero-dep runtime & sidebar script
         run: |
           node --input-type=module -e '
