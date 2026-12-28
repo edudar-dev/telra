@@ -4,7 +4,6 @@
       "command": "bash",
       "args": ["${PLUGIN_ROOT}/bin/telra-mcp"],
       "env": {
-        "TELRA_RUNTIME_DIR": "${PLUGIN_DATA}",
         "TELRA_SIDEBAR_HTML": "${PLUGIN_ROOT}/ui"
       }
     }
