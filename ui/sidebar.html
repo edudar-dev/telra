@@ -3480,11 +3480,17 @@
     els.promptInput.value = "";
     renderComposer(worker);
     try {
-      await callServerTool("interrupt_worker", {
+      const res = await callServerTool("interrupt_worker", {
         worker_id: worker.worker_id,
         prompt,
       });
-      showToast("Interrupted & sent");
+      if (res && res.isError) {
+        els.promptInput.value = rawPrompt;
+        renderComposer(getActiveWorker());
+        showToast(res.content?.[0]?.text || "Interrupt failed");
+      } else {
+        showToast("Interrupted & sent");
+      }
       void pollOnce(true);
     } catch (err) {
       els.promptInput.value = rawPrompt;
