@@ -221,8 +221,29 @@ function renderModelPopover(worker, force = false) {
       flyout.appendChild(effRow);
     }
     const offsetTop = typeof anchorRow?.offsetTop === "number" ? anchorRow.offsetTop : 0;
-    flyout.style.top = `${Math.max(0, offsetTop - 4)}px`;
+    const desiredTop = Math.max(0, offsetTop - 4);
+    flyout.style.top = `${desiredTop}px`;
     flyout.classList.add("open");
+    if (
+      typeof flyout.getBoundingClientRect === "function" &&
+      typeof els.modelPopover.getBoundingClientRect === "function" &&
+      typeof window !== "undefined" &&
+      Number.isFinite(window.innerHeight) &&
+      window.innerHeight > 0
+    ) {
+      const popoverRect = els.modelPopover.getBoundingClientRect();
+      const flyoutRect = flyout.getBoundingClientRect();
+      const clientTop = els.modelPopover.clientTop || 0;
+      const originTop = popoverRect.top + clientTop;
+      const margin = 8;
+      const minViewportTop = Math.ceil(margin - originTop);
+      const maxViewportTop = Math.floor(
+        Math.min(popoverRect.bottom, window.innerHeight - margin) - flyoutRect.height - originTop,
+      );
+      const alignedTop = Math.max(-clientTop, desiredTop);
+      const clampedTop = Math.max(minViewportTop, Math.min(alignedTop, maxViewportTop));
+      flyout.style.top = `${clampedTop}px`;
+    }
     return firstEffRow;
   };
 

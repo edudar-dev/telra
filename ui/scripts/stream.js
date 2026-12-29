@@ -451,31 +451,130 @@ function renderStream(worker) {
   flushAssistant();
   flushWorkGroup(true);
 
+  // Prune stale selections for resolved permissions and closed/removed workers
+  const openWorkerIds = new Set(getOpenWorkers().map((w) => w.worker_id));
+  const permSelectionKey = (requestId) => `${worker.worker_id}:${requestId}`;
+  const livePermIds = new Set(state.pendingPermissions.map((p) => permSelectionKey(p.request_id)));
+  const workerPrefix = `${worker.worker_id}:`;
+  for (const key of Array.from(state.permissionSelections.keys())) {
+    const colonIdx = key.indexOf(":");
+    const ownerId = colonIdx >= 0 ? key.slice(0, colonIdx) : key;
+    if (!openWorkerIds.has(ownerId) || (key.startsWith(workerPrefix) && !livePermIds.has(key))) {
+      state.permissionSelections.delete(key);
+    }
+  }
+
   // Render live interactive permission cards at bottom of stream
-  for (const perm of state.pendingPermissions) {
-    const card = document.createElement("div");
+  state.pendingPermissions.forEach((perm, permIdx) => {
+    const display = parsePermissionDisplay(perm);
+    const choices = buildPermissionChoices(perm, display);
+    const reqKey = permSelectionKey(perm.request_id);
+    const savedKey = state.permissionSelections.get(reqKey);
+    let selectedIdx = Math.max(
+      0,
+      choices.findIndex((c) => c.key === savedKey),
+    );
+    state.permissionSelections.set(reqKey, choices[selectedIdx].key);
+
+    const titleId = `perm-title-${permIdx}`;
+    const card = document.createElement("article");
     card.className = "perm-card";
-    const actions = document.createElement("div");
+    card.setAttribute("aria-labelledby", titleId);
+
+    const optionsGroup = document.createElement("div");
+    optionsGroup.className = "perm-options";
+    optionsGroup.setAttribute("role", "radiogroup");
+    optionsGroup.setAttribute("aria-labelledby", titleId);
+
+    const choiceBtns = [];
+    const submitSelected = () => {
+      const active = choices[selectedIdx] || choices[0];
+      resolvePermission(worker.worker_id, perm.request_id, active.decision);
+    };
+    const setSelected = (nextIdx, moveFocus = false) => {
+      selectedIdx = (nextIdx + choices.length) % choices.length;
+      state.permissionSelections.set(reqKey, choices[selectedIdx].key);
+      choiceBtns.forEach((btn, i) => {
+        const isSelected = i === selectedIdx;
+        btn.setAttribute("aria-checked", isSelected ? "true" : "false");
+        btn.setAttribute("tabindex", isSelected ? "0" : "-1");
+      });
+      if (moveFocus && choiceBtns[selectedIdx] && typeof choiceBtns[selectedIdx].focus === "function") {
+        choiceBtns[selectedIdx].focus();
+      }
+    };
+
+    choices.forEach((choice, idx) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "perm-choice";
+      btn.setAttribute("role", "radio");
+      btn.setAttribute("aria-checked", idx === selectedIdx ? "true" : "false");
+      btn.setAttribute("tabindex", idx === selectedIdx ? "0" : "-1");
+      btn.setAttribute("data-perm-decision", choice.decision);
+      const emphasisHtml = choice.emphasis
+        ? `<strong>${escapeHtml(choice.emphasis)}</strong>`
+        : "";
+      const hintHtml = choice.hint
+        ? ` <span class="perm-choice-hint">${escapeHtml(choice.hint)}</span>`
+        : "";
+      btn.innerHTML = `<span class="perm-choice-num" aria-hidden="true">${idx + 1}</span><span class="perm-choice-text">${escapeHtml(choice.label)}${emphasisHtml}${hintHtml}</span>`;
+      btn.onclick = () => setSelected(idx, false);
+      btn.addEventListener("keydown", (ev) => {
+        if (ev.metaKey || ev.ctrlKey || ev.altKey) return;
+        if (ev.key === "ArrowDown" || ev.key === "ArrowRight") {
+          ev.preventDefault();
+          setSelected(selectedIdx + 1, true);
+        } else if (ev.key === "ArrowUp" || ev.key === "ArrowLeft") {
+          ev.preventDefault();
+          setSelected(selectedIdx - 1, true);
+        } else if (ev.key === "Home") {
+          ev.preventDefault();
+          setSelected(0, true);
+        } else if (ev.key === "End") {
+          ev.preventDefault();
+          setSelected(choices.length - 1, true);
+        } else if (ev.key === "Enter") {
+          ev.preventDefault();
+          submitSelected();
+        } else if (ev.key === " ") {
+          ev.preventDefault();
+          setSelected(idx, false);
+        } else if (/^[1-9]$/.test(ev.key)) {
+          const targetIdx = Number(ev.key) - 1;
+          if (targetIdx < choices.length) {
+            ev.preventDefault();
+            setSelected(targetIdx, true);
+          }
+        }
+      });
+      choiceBtns.push(btn);
+      optionsGroup.appendChild(btn);
+    });
+
+    const actions = document.createElement("footer");
     actions.className = "perm-actions";
 
-    const allowBtn = document.createElement("button");
-    allowBtn.type = "button";
-    allowBtn.className = "btn btn-allow btn-sm";
-    allowBtn.textContent = "Allow";
-    allowBtn.onclick = () => resolvePermission(worker.worker_id, perm.request_id, "allow");
-    actions.appendChild(allowBtn);
+    const skipBtn = document.createElement("button");
+    skipBtn.type = "button";
+    skipBtn.className = "btn btn-ghost perm-skip-btn";
+    skipBtn.textContent = "Skip";
+    skipBtn.onclick = () => resolvePermission(worker.worker_id, perm.request_id, "cancel");
+    actions.appendChild(skipBtn);
 
-    const denyBtn = document.createElement("button");
-    denyBtn.type = "button";
-    denyBtn.className = "btn btn-danger btn-sm";
-    denyBtn.textContent = "Deny";
-    denyBtn.onclick = () => resolvePermission(worker.worker_id, perm.request_id, "deny");
-    actions.appendChild(denyBtn);
+    const submitBtn = document.createElement("button");
+    submitBtn.type = "button";
+    submitBtn.className = "btn btn-allow perm-submit-btn";
+    submitBtn.innerHTML = `<span>Submit</span>${RETURN_SVG}`;
+    submitBtn.onclick = () => submitSelected();
+    actions.appendChild(submitBtn);
 
-    card.innerHTML = `<div class="perm-title">Permission Required</div><div class="perm-detail">${escapeHtml(perm.title || perm.tool_call_id || "Tool approval")}</div>`;
+    const iconSvg = display.kind === "command" ? TERMINAL_SVG : PERM_CARD_LOCK_SVG;
+    card.innerHTML = `<header class="perm-header">${iconSvg}<h3 class="perm-title" id="${titleId}">${escapeHtml(display.heading)}</h3></header><pre class="perm-detail"><code>${escapeHtml(display.detail)}</code></pre>`;
+    card.appendChild(optionsGroup);
     card.appendChild(actions);
     frag.appendChild(card);
-  }
+  });
 
   const focusedPromptKey = getFocusedPromptKey();
   els.stream.innerHTML = "";

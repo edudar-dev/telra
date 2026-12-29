@@ -498,20 +498,59 @@ test.describe("Telra sidebar behavior", () => {
     });
 
     await expect(harness.frame.locator(".perm-card")).toBeVisible();
+    await expect(harness.frame.locator(".perm-card")).toHaveAttribute(
+      "aria-labelledby",
+      "perm-title-0",
+    );
+    await expect(harness.frame.locator(".perm-card .perm-title")).toHaveText("Allow command?");
+    await expect(harness.frame.locator(".perm-card .perm-detail")).toHaveText(
+      "npm run db:migrate -- --dry-run --env=staging",
+    );
+    const choices = harness.frame.locator(".perm-card .perm-choice");
+    await expect(choices).toHaveCount(2);
+    await expect(choices.nth(0)).toHaveAttribute("aria-checked", "true");
+    await expect(choices.nth(1)).toHaveAttribute("aria-checked", "false");
+    const footerBtns = harness.frame.locator(".perm-card .perm-actions button");
+    await expect(footerBtns).toHaveText(["Skip", "Submit"]);
+
+    await choices.nth(0).focus();
+    await page.keyboard.press("ArrowDown");
+    await expect(choices.nth(1)).toBeFocused();
+    await expect(choices.nth(1)).toHaveAttribute("aria-checked", "true");
+    await page.keyboard.press("ArrowUp");
+    await expect(choices.nth(0)).toBeFocused();
+    await expect(choices.nth(0)).toHaveAttribute("aria-checked", "true");
+    await page.keyboard.press("Tab");
+    await expect(footerBtns.nth(0)).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(footerBtns.nth(1)).toBeFocused();
+
     await expect(harness.frame.locator("#steerBtn")).toHaveAttribute("aria-label", "Deny & Steer");
     await expect(harness.frame.locator("#steerBtn")).toHaveClass(/btn-warn/);
 
-    await harness.frame.locator(".perm-card .btn-allow").click();
+    // Default choice (1: Yes, allow this time) -> Submit sends allow
+    await harness.frame.locator(".perm-card .perm-submit-btn").click();
     await expect(harness.frame.locator("#toast")).toContainText("Permission allow");
     await expect
       .poll(async () => (await harness.getToolCalls("resolve_permission")).length)
       .toBe(1);
 
-    await harness.frame.locator(".perm-card .btn-danger").click();
+    // Select row 2 (No) -> Submit sends deny
+    await choices.nth(1).click();
+    await expect(choices.nth(1)).toHaveAttribute("aria-checked", "true");
+    await harness.frame.locator(".perm-card .perm-submit-btn").click();
     await expect(harness.frame.locator("#toast")).toContainText("Permission deny");
     await expect
       .poll(async () => (await harness.getToolCalls("resolve_permission")).length)
       .toBe(2);
+
+    // Skip sends cancel
+    await harness.frame.locator(".perm-card .perm-skip-btn").click();
+    await expect(harness.frame.locator("#toast")).toContainText("Permission cancel");
+    await expect
+      .poll(async () => (await harness.getToolCalls("resolve_permission")).length)
+      .toBe(3);
+
     const permCalls = await harness.getToolCalls("resolve_permission");
     expect(permCalls[0]?.args).toMatchObject({
       worker_id: WORKER_DB.worker_id,
@@ -522,6 +561,11 @@ test.describe("Telra sidebar behavior", () => {
       worker_id: WORKER_DB.worker_id,
       request_id: "perm-req-1",
       decision: "deny",
+    });
+    expect(permCalls[2]?.args).toMatchObject({
+      worker_id: WORKER_DB.worker_id,
+      request_id: "perm-req-1",
+      decision: "cancel",
     });
 
     // Submitting a prompt while permission is open passes deny_pending_and_steer: true
@@ -534,6 +578,148 @@ test.describe("Telra sidebar behavior", () => {
       prompt: "Skip dry-run and print SQL instead",
       deny_pending_and_steer: true,
     });
+    harness.assertHealthy();
+  });
+
+  test("renders always-allow choice only when backend offers allow_always", async ({ page }) => {
+    const harness = await mountSidebar(page, {
+      initialPoll: makePollPayload({
+        workers: [WORKER_DB],
+        active_worker_id: WORKER_DB.worker_id,
+        events: PERMISSION_EVENTS,
+        pending_permissions: [
+          {
+            request_id: "perm-always-1",
+            tool_call_id: "tc-always-1",
+            title: "Run shell command: npm test",
+            options: [
+              { optionId: "allow_once", kind: "allow_once", name: "Allow" },
+              { optionId: "allow_always", kind: "allow_always", name: "Always allow" },
+              { optionId: "reject_once", kind: "reject_once", name: "Deny" },
+            ],
+          },
+        ],
+        next_seq: 7,
+      }),
+    });
+
+    const choices = harness.frame.locator(".perm-card .perm-choice");
+    await expect(choices).toHaveCount(3);
+    await expect(choices.nth(1)).toContainText("Yes, and always allow 'npm'");
+    await choices.nth(0).focus();
+    await page.keyboard.press("Control+2");
+    await page.keyboard.press("Meta+Enter");
+    await expect(choices.nth(0)).toHaveAttribute("aria-checked", "true");
+    expect(await harness.getToolCalls("resolve_permission")).toHaveLength(0);
+
+    await page.keyboard.press("2");
+    await expect(choices.nth(1)).toHaveAttribute("aria-checked", "true");
+    await page.keyboard.press("Enter");
+    await expect
+      .poll(async () => (await harness.getToolCalls("resolve_permission")).length)
+      .toBe(1);
+    const permCalls = await harness.getToolCalls("resolve_permission");
+    expect(permCalls[0]?.args).toMatchObject({
+      worker_id: WORKER_DB.worker_id,
+      request_id: "perm-always-1",
+      decision: "allow_always",
+    });
+    harness.assertHealthy();
+  });
+
+  test("scopes permission choice selection per worker when request IDs collide", async ({
+    page,
+  }) => {
+    const sharedPerm = {
+      request_id: "1",
+      tool_call_id: "tc-shared-1",
+      title: "Run shell command: npm test",
+    };
+    const harness = await mountSidebar(page, {
+      initialPoll: makePollPayload({
+        workers: [WORKER_DB, WORKER_AUTH],
+        active_worker_id: WORKER_DB.worker_id,
+        events: PERMISSION_EVENTS,
+        pending_permissions: [sharedPerm],
+        next_seq: 7,
+      }),
+    });
+
+    const choices = harness.frame.locator(".perm-card .perm-choice");
+    await choices.nth(1).click();
+    await expect(choices.nth(1)).toHaveAttribute("aria-checked", "true");
+
+    await harness.setPollHandler(() =>
+      makePollPayload({
+        workers: [WORKER_DB, WORKER_AUTH],
+        active_worker_id: WORKER_AUTH.worker_id,
+        events: AUTH_EVENTS,
+        pending_permissions: [sharedPerm],
+        next_seq: 10,
+      }),
+    );
+    await harness.frame.locator("#switcher .pill").nth(1).click();
+    await expect(harness.frame.locator("#switcher .pill").nth(1)).toHaveClass(/active/);
+    await expect(harness.frame.locator(".perm-card .perm-choice").nth(0)).toHaveAttribute(
+      "aria-checked",
+      "true",
+    );
+    await expect(harness.frame.locator(".perm-card .perm-choice").nth(1)).toHaveAttribute(
+      "aria-checked",
+      "false",
+    );
+    harness.assertHealthy();
+  });
+
+  test("wraps long permission commands without horizontal overflow at narrow width", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 320, height: 640 });
+    const longCommand =
+      "curl -fsSL https://example.com/api/v2/deployments/staging-eu-west-1/artifacts/build-20261228-abcdef1234567890.tar.gz --output /tmp/release.tar.gz";
+    const harness = await mountSidebar(page, {
+      initialPoll: makePollPayload({
+        workers: [WORKER_DB],
+        active_worker_id: WORKER_DB.worker_id,
+        events: PERMISSION_EVENTS,
+        pending_permissions: [
+          {
+            request_id: "perm-long-1",
+            tool_call_id: "tc-long-1",
+            title: `Run shell command: ${longCommand}`,
+          },
+        ],
+        next_seq: 7,
+      }),
+    });
+
+    const card = harness.frame.locator(".perm-card");
+    await expect(card).toBeVisible();
+    await expect(harness.frame.locator(".perm-card .perm-detail")).toHaveText(longCommand);
+    const geometry = await card.evaluate((el) => {
+      const detail = el.querySelector(".perm-detail");
+      const cardRect = el.getBoundingClientRect();
+      const detailRect = detail ? detail.getBoundingClientRect() : cardRect;
+      const buttons = Array.from(el.querySelectorAll(".perm-actions button")).map((b) => {
+        const r = b.getBoundingClientRect();
+        return { text: b.textContent, left: r.left, right: r.right, top: r.top, bottom: r.bottom };
+      });
+      return {
+        cardWidth: cardRect.width,
+        detailOverflow: detail ? detail.scrollWidth > detail.clientWidth + 1 : false,
+        detailInsideCard: detailRect.right <= cardRect.right + 1,
+        buttons,
+        cardRight: cardRect.right,
+        cardBottom: cardRect.bottom,
+      };
+    });
+    expect(geometry.detailOverflow).toBe(false);
+    expect(geometry.detailInsideCard).toBe(true);
+    expect(geometry.buttons).toHaveLength(2);
+    expect(geometry.buttons[0]?.right ?? 0).toBeLessThanOrEqual(geometry.buttons[1]?.left ?? 0);
+    expect(geometry.buttons[1]?.right ?? 0).toBeLessThanOrEqual(geometry.cardRight + 1);
+    expect(geometry.buttons[1]?.bottom ?? 0).toBeLessThanOrEqual(geometry.cardBottom + 1);
+    await harness.assertNoHorizontalOverflow();
     harness.assertHealthy();
   });
 
@@ -624,6 +810,69 @@ test.describe("Telra sidebar behavior", () => {
       worker_id: WORKER_AUTH.worker_id,
       mode: "default",
     });
+    harness.assertHealthy();
+  });
+
+  test("clamps effort flyout vertically inside viewport above 440px width", async ({ page }) => {
+    await page.setViewportSize({ width: 480, height: 660 });
+    const harness = await mountSidebar(page, {
+      initialPoll: makePollPayload({
+        workers: [WORKER_AUTH],
+        active_worker_id: WORKER_AUTH.worker_id,
+        events: AUTH_EVENTS,
+        next_seq: 10,
+      }),
+    });
+
+    await harness.frame.locator("#modelPickerBtn").click();
+    const modelPopover = harness.frame.locator("#modelPopover.open");
+    await expect(modelPopover).toBeVisible();
+    const popBox = await modelPopover.boundingBox();
+    expect(popBox).not.toBeNull();
+
+    const flyout = modelPopover.locator(".effort-flyout.open");
+    for (const modelName of ["Gemini Neon", "Gemini Carbon", "Gemini Helium", "Gemini Hydrogen"]) {
+      await modelPopover.getByRole("button", { name: new RegExp(modelName) }).hover();
+      await expect(flyout).toBeVisible();
+      const flyoutBox = await flyout.boundingBox();
+      expect(flyoutBox, `${modelName} flyout bounding box`).not.toBeNull();
+      if (flyoutBox && popBox) {
+        expect(flyoutBox.x, `${modelName} flyout left`).toBeGreaterThanOrEqual(0);
+        expect(flyoutBox.x + flyoutBox.width, `${modelName} flyout right`).toBeLessThanOrEqual(480);
+        expect(flyoutBox.y, `${modelName} flyout top`).toBeGreaterThanOrEqual(0);
+        expect(flyoutBox.y + flyoutBox.height, `${modelName} flyout bottom`).toBeLessThanOrEqual(
+          660,
+        );
+        expect(
+          flyoutBox.y + flyoutBox.height,
+          `${modelName} flyout stays above composer controls`,
+        ).toBeLessThanOrEqual(popBox.y + popBox.height + 1);
+      }
+    }
+
+    // Bottom-most row flyout remains clickable to select an effort level
+    await flyout.getByRole("button", { name: /Extra High/ }).click();
+    await expect(modelPopover).toBeHidden();
+    await expect.poll(async () => (await harness.getToolCalls("set_worker_config")).length).toBe(1);
+    const cfgCalls = await harness.getToolCalls("set_worker_config");
+    expect(cfgCalls[0]?.args).toMatchObject({
+      worker_id: WORKER_AUTH.worker_id,
+      model: "gemini-hydrogen",
+      thought_level: "xhigh",
+    });
+
+    // Short viewport still keeps the bottom-most row flyout inside viewport bounds
+    await page.setViewportSize({ width: 480, height: 260 });
+    await harness.frame.locator("#modelPickerBtn").click();
+    await expect(modelPopover).toBeVisible();
+    await modelPopover.getByRole("button", { name: /Gemini Hydrogen/ }).hover();
+    await expect(flyout).toBeVisible();
+    const shortBox = await flyout.boundingBox();
+    expect(shortBox).not.toBeNull();
+    if (shortBox) {
+      expect(shortBox.y).toBeGreaterThanOrEqual(0);
+      expect(shortBox.y + shortBox.height).toBeLessThanOrEqual(260);
+    }
     harness.assertHealthy();
   });
 
