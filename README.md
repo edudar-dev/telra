@@ -118,7 +118,9 @@ hook injects.
 Called by the sidebar and hidden from the main agent.
 
 - **`poll_events`**: fetches worker summaries, new events for the selected worker,
-  pending permissions and messages to `main`.
+  pending permissions and messages to `main`. Events and messages come in pages that keep
+  the result under 256 KiB. A message over 32 KiB is cut with a `... [truncated N bytes]`
+  marker, and the cut part is gone once the message is acknowledged.
 - **`steer_worker`**: sends a prompt into the running turn, optionally denying open
   permission requests first.
 - **`interrupt_worker`**: cancels the current turn and optionally sends a replacement
