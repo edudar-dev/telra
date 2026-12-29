@@ -179,7 +179,6 @@ describe("spawn_worker agent role injection and unique active naming", () => {
     );
     const daemon = await startDaemon({
       runtimeDir,
-      transport: "unix",
       acpCommand: process.execPath,
       acpArgs: [MOCK_ACP],
       sandbox: false,

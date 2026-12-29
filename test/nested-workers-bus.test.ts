@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { describe, it } from "node:test";
 import { startDaemon } from "../src/daemon.ts";
 import { LoopbackMcpServer, TELRA_BUS_TOOLS } from "../src/loopback-mcp.ts";
@@ -416,10 +418,9 @@ describe("Nested worker spawning and management via telra_bus", () => {
     }
 
     // 2) Configurable maxSpawnDepth = 1 forwarded through startDaemon
-    const runtimeDir = fs.mkdtempSync("/tmp/telra-depth-daemon-");
+    const runtimeDir = fs.mkdtempSync(path.join(os.tmpdir(), "telra-depth-daemon-"));
     const daemon = await startDaemon({
       runtimeDir,
-      transport: "unix",
       acpCommand: process.execPath,
       acpArgs: [MOCK_ACP],
       sandbox: false,

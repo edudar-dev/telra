@@ -289,10 +289,9 @@ describe("ui/scripts/about.js helpers", () => {
 
 describe("daemon and MCP diagnostics metadata", () => {
   it("reports daemon version and start time on /health and /events, and mcp_version in poll_events", async () => {
-    const runtimeDir = fs.mkdtempSync("/tmp/telra-diag-");
+    const runtimeDir = fs.mkdtempSync(path.join(os.tmpdir(), "telra-diag-"));
     const daemon = await startDaemon({
       runtimeDir,
-      transport: "unix",
       acpCommand: process.execPath,
       acpArgs: [MOCK_ACP],
       sandbox: false,

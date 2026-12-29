@@ -83,7 +83,6 @@ const REQUIREMENTS = `<section>
 <ul>
 <li>Antigravity Desktop and its <code>agy</code> CLI</li>
 <li>Node.js <code>^22.18.0 || &gt;=23.6.0</code></li>
-<li><code>bash</code></li>
 </ul>
 </section>
 <section>
@@ -93,7 +92,7 @@ const REQUIREMENTS = `<section>
 more permissive mode than its own.</p>
 <p><b>Local</b> Workers run through a background process on your machine that only your user
 account can use.</p>
-<p><b>Windows</b> Untested. It needs <code>bash</code> from Git for Windows or WSL.</p>
+<p><b>Windows</b> Not yet tested end-to-end in Antigravity Desktop. No Git for Windows or WSL needed.</p>
 </section>`;
 
 const STYLES = `
