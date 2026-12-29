@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import net from "node:net";
+import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, it, mock } from "node:test";
+import { pathToFileURL } from "node:url";
 import { type RunningDaemon, startDaemon } from "../src/daemon.ts";
 import {
   daemonHttpRequest,
@@ -56,7 +58,9 @@ describe("daemon idle exit", () => {
   let daemon: RunningDaemon | undefined;
 
   beforeEach(() => {
-    runtimeDir = fs.mkdtempSync(path.join("/tmp", "telra-idle-"));
+    // Short on POSIX, where a Unix socket path has to stay under 100 bytes.
+    const base = process.platform === "win32" ? os.tmpdir() : "/tmp";
+    runtimeDir = fs.mkdtempSync(path.join(base, "telra-idle-"));
   });
 
   afterEach(async () => {
@@ -65,7 +69,8 @@ describe("daemon idle exit", () => {
     daemon = undefined;
     await stopSpawnedDaemon();
     delete process.env.TELRA_IDLE_TIMEOUT_MS;
-    fs.rmSync(runtimeDir, { recursive: true, force: true });
+    // Windows can hold daemon.log for a moment after its process has gone.
+    fs.rmSync(runtimeDir, { recursive: true, force: true, maxRetries: 10 });
   });
 
   async function stopSpawnedDaemon(): Promise<void> {
@@ -88,7 +93,7 @@ ${linger ? "setInterval(() => {}, 1_000);" : ""}`,
     );
     return {
       acpCommand: process.execPath,
-      acpArgs: ["--import", preload, MOCK_ACP],
+      acpArgs: ["--import", pathToFileURL(preload).href, MOCK_ACP],
       sandbox: false,
       acpPid: () => Number(fs.readFileSync(pidFile, "utf8")),
     };
@@ -147,17 +152,17 @@ ${linger ? "setInterval(() => {}, 1_000);" : ""}`,
   });
 
   it("starts a new daemon when the old one stops while being probed", async () => {
-    const socketPath = getSocketPath(runtimeDir);
     const leaving = net.createServer((socket) => {
       fs.rmSync(getRuntimeFilePath(runtimeDir));
       leaving.close();
       socket.destroy();
     });
-    await new Promise<void>((resolve) => leaving.listen(socketPath, resolve));
+    await new Promise<void>((resolve) => leaving.listen(0, "127.0.0.1", resolve));
+    const { port } = leaving.address() as net.AddressInfo;
     writeRuntimeInfo(
       {
-        transport: "unix",
-        socketPath,
+        transport: "tcp",
+        port,
         token: "old",
         pid: process.pid,
         startedAt: "",
