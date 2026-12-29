@@ -213,8 +213,13 @@ jobs:
             $replies = @($mcpOut | Where-Object { $_ } | ForEach-Object { $_ | ConvertFrom-Json })
             $initReply = $replies | Where-Object { $_.id -eq 1 }
             $resReply = $replies | Where-Object { $_.id -eq 2 }
-            if ($initReply.result.serverInfo.version -ne "$($pkg.version)-dev") {
-              throw "Unexpected MCP version: $($initReply.result.serverInfo.version)"
+            $expectedVersion = if ($env:GITHUB_REF_TYPE -eq "tag" -and $env:GITHUB_REF_NAME -eq "v$($pkg.version)") {
+              $pkg.version
+            } else {
+              "$($pkg.version)-dev"
+            }
+            if ($initReply.result.serverInfo.version -ne $expectedVersion) {
+              throw "Unexpected MCP version: $($initReply.result.serverInfo.version) (expected $expectedVersion)"
             }
             if ($resReply.result.contents[0].text -notlike "*<script>*") {
               throw "MCP server did not return assembled sidebar HTML"
