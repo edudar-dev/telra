@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import http from "node:http";
 import { AcpTimeoutError } from "./acp-client.ts";
+import { negotiateProtocolVersion, STREAMABLE_HTTP_PROTOCOL_VERSIONS } from "./mcp-protocol.ts";
 import { indexToolsByName, type ToolDefinition, validateToolArguments } from "./mcp-schema.ts";
 import {
   VALID_MODES,
@@ -466,9 +467,26 @@ export class LoopbackMcpServer {
     if (this.server) return this.url;
 
     const server = http.createServer(async (req, res) => {
-      if (req.method !== "POST" || req.url !== "/mcp") {
+      if (!isAllowedOrigin(req, `http://127.0.0.1:${this.port}`)) {
+        res.writeHead(403, { "Content-Type": "application/json" });
+        res.end(
+          JSON.stringify({
+            jsonrpc: "2.0",
+            error: { code: -32000, message: "Forbidden: invalid Origin" },
+          }),
+        );
+        return;
+      }
+
+      if (req.url !== "/mcp") {
         res.writeHead(404, { "Content-Type": "application/json" });
         res.end(JSON.stringify({ error: "Not found" }));
+        return;
+      }
+
+      if (req.method !== "POST") {
+        res.writeHead(405, { "Content-Type": "application/json", Allow: "POST" });
+        res.end(JSON.stringify({ error: "Method not allowed" }));
         return;
       }
 
@@ -490,9 +508,9 @@ export class LoopbackMcpServer {
         return;
       }
 
-      let msg: { id?: string | number; method?: string; params?: Record<string, unknown> };
+      let parsed: unknown;
       try {
-        msg = JSON.parse(rawBody);
+        parsed = JSON.parse(rawBody);
       } catch {
         res.writeHead(400, { "Content-Type": "application/json" });
         res.end(
@@ -505,20 +523,47 @@ export class LoopbackMcpServer {
         return;
       }
 
-      const id = msg.id ?? null;
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+        res.writeHead(400, { "Content-Type": "application/json" });
+        res.end(
+          JSON.stringify({
+            jsonrpc: "2.0",
+            id: null,
+            error: { code: -32600, message: "Invalid Request" },
+          }),
+        );
+        return;
+      }
+
+      const msg = parsed as { id?: string | number | null; method?: unknown; params?: unknown };
+
+      if (!Object.hasOwn(msg, "id") || msg.id === undefined) {
+        res.writeHead(202);
+        res.end();
+        return;
+      }
+
+      const id = msg.id;
+      const params =
+        msg.params && typeof msg.params === "object" && !Array.isArray(msg.params)
+          ? (msg.params as Record<string, unknown>)
+          : {};
 
       if (msg.method === "initialize") {
+        const protocolVersion = negotiateProtocolVersion(
+          params.protocolVersion,
+          STREAMABLE_HTTP_PROTOCOL_VERSIONS,
+        );
         sendJsonRpcResult(res, id, {
-          protocolVersion: "2024-11-05",
+          protocolVersion,
           capabilities: { tools: {} },
           serverInfo: { name: "telra_bus", version: VERSION },
         });
         return;
       }
 
-      if (msg.method === "notifications/initialized") {
-        res.writeHead(202);
-        res.end();
+      if (msg.method === "ping") {
+        sendJsonRpcResult(res, id, {});
         return;
       }
 
@@ -528,7 +573,6 @@ export class LoopbackMcpServer {
       }
 
       if (msg.method === "tools/call") {
-        const params = msg.params ?? {};
         const rawName = params.name;
         const tool = typeof rawName === "string" ? TELRA_BUS_TOOLS_BY_NAME.get(rawName) : undefined;
         if (!tool) {
@@ -540,7 +584,7 @@ export class LoopbackMcpServer {
         return;
       }
 
-      sendJsonRpcError(res, id, -32601, `Method not found: ${msg.method}`);
+      sendJsonRpcError(res, id, -32601, `Method not found: ${String(msg.method)}`);
     });
 
     await new Promise<void>((resolve, reject) => {
@@ -564,6 +608,19 @@ export class LoopbackMcpServer {
     this.server = null;
     await new Promise<void>((resolve) => srv.close(() => resolve()));
   }
+}
+
+function isAllowedOrigin(req: http.IncomingMessage, expectedOrigin: string): boolean {
+  const origins: string[] = [];
+  for (let i = 0; i < req.rawHeaders.length - 1; i += 2) {
+    if (req.rawHeaders[i]?.toLowerCase() === "origin") {
+      origins.push(req.rawHeaders[i + 1] ?? "");
+    }
+  }
+  if (origins.length === 0) return true;
+  if (origins.length > 1) return false;
+  const origin = origins[0] ?? "";
+  return origin.length > 0 && origin.toLowerCase() === expectedOrigin;
 }
 
 function readBody(req: http.IncomingMessage): Promise<string> {
