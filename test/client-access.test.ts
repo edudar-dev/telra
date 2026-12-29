@@ -112,6 +112,7 @@ describe("other conversations", () => {
   it("are kept out of model-visible results", async () => {
     await withDaemon(async (daemon, runtimeDir) => {
       await daemon.manager.spawnWorker({ conversation_id: "conv-other", prompt: "quick" });
+      daemon.manager.recordPaneFocus("conv-other");
       const open = async (params: Record<string, unknown>) => {
         const replies = (await runMcpSession([initialize(params), call(2, "open_workers_pane")], {
           TELRA_RUNTIME_DIR: runtimeDir,

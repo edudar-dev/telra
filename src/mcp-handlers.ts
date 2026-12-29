@@ -66,7 +66,17 @@ export function toolError(data: unknown) {
  * that for the sidebar.
  */
 function paneResult(summary: PaneSummaryResult, access: ClientAccess) {
-  const { available_conversations: conversations, ...own } = summary;
+  const {
+    available_conversations: conversations,
+    focus_conversation_id: focused,
+    focus_seq: focusSeq,
+    ...own
+  } = summary;
+  const picker = {
+    available_conversations: conversations,
+    focus_conversation_id: focused,
+    focus_seq: focusSeq,
+  };
   return {
     content: [
       {
@@ -78,10 +88,7 @@ function paneResult(summary: PaneSummaryResult, access: ClientAccess) {
         }),
       },
     ],
-    structuredContent:
-      access === "sidebar-host" && conversations
-        ? { ...own, available_conversations: conversations }
-        : own,
+    structuredContent: access === "sidebar-host" ? { ...own, ...picker } : own,
   };
 }
 
