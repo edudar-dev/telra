@@ -1,16 +1,44 @@
 // Run with: node --test site/worker.test.mjs
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { test } from "node:test";
+import { afterEach, beforeEach, test } from "node:test";
 import worker from "./worker.js";
 
 const ORIGIN = "https://telra.edudar.dev";
 const ICON_PREFIX = "data:image/svg+xml,";
+const RELEASES = "https://github.com/edudar-dev/telra/releases";
+const TAG = "v1.2.3";
+const LOOKUP_TIMEOUT_MS = 2000;
+const VERSION_LINK = /<a class="version"/;
 
 const request = (path, method = "GET") => worker.fetch(new Request(ORIGIN + path, { method }));
 const page = async () => (await request("/")).text();
 const repoFile = (path) => readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
 const unescapeHtml = (text) => text.replaceAll("&gt;", ">").replaceAll("&amp;", "&");
+
+const realFetch = globalThis.fetch;
+const realWarn = console.warn;
+
+const redirect = (location, status = 302) => async () =>
+  new Response(null, { status, headers: { location } });
+
+// Stands in for GitHub, so that no test reaches the network.
+const serveLatest = (reply) => {
+  globalThis.fetch = async (url, options) => {
+    assert.equal(url, `${RELEASES}/latest`);
+    assert.equal(options.redirect, "manual");
+    return reply(options);
+  };
+};
+
+beforeEach(() => {
+  console.warn = () => {};
+  serveLatest(redirect(`${RELEASES}/tag/${TAG}`));
+});
+afterEach(() => {
+  globalThis.fetch = realFetch;
+  console.warn = realWarn;
+});
 
 // Comments and layout whitespace differ between the asset and its inline copy.
 const shapes = (svg) =>
@@ -58,4 +86,51 @@ test("the inline icon matches assets/logo.svg", async () => {
   assert.ok(href.startsWith(ICON_PREFIX));
   const inline = decodeURIComponent(href.slice(ICON_PREFIX.length));
   assert.deepEqual(shapes(inline), shapes(repoFile("assets/logo.svg")));
+});
+
+test("the version links to its release tag", async () => {
+  assert.ok((await page()).includes(`href="${RELEASES}/tag/${TAG}">${TAG}</a>`));
+});
+
+const BAD_LOOKUPS = {
+  "fails": async () => {
+    throw new TypeError("fetch failed");
+  },
+  "does not redirect": redirect(`${RELEASES}/tag/${TAG}`, 200),
+  "redirects elsewhere": redirect("https://example.com/releases/tag/v1.2.3"),
+  "returns an odd tag": redirect(`${RELEASES}/tag/<script>`),
+  "has no release": redirect(RELEASES),
+};
+
+for (const [outcome, reply] of Object.entries(BAD_LOOKUPS)) {
+  test(`there is no version when the lookup ${outcome}`, async () => {
+    serveLatest(reply);
+    const body = await page();
+    assert.doesNotMatch(body, VERSION_LINK);
+    assert.doesNotMatch(body, /<script>/);
+  });
+}
+
+test("there is no version when the lookup times out", async (t) => {
+  const timeout = t.mock.method(AbortSignal, "timeout", () =>
+    AbortSignal.abort(new DOMException("timed out", "TimeoutError")),
+  );
+  serveLatest(async ({ signal }) => {
+    signal.throwIfAborted();
+    return redirect(`${RELEASES}/tag/${TAG}`)();
+  });
+  assert.doesNotMatch(await page(), VERSION_LINK);
+  assert.deepEqual(timeout.mock.calls[0].arguments, [LOOKUP_TIMEOUT_MS]);
+});
+
+test("every index link reaches an ID", async () => {
+  const body = await page();
+  const index = body.match(/<div class="index"[^>]*>([\s\S]*?)<\/div>/)[1];
+  const targets = [...index.matchAll(/href="#([^"]+)"/g)].map(([, id]) => id);
+  assert.ok(targets.length > 0);
+  for (const id of targets) assert.ok(body.includes(` id="${id}"`), id);
+});
+
+test("the page works without scripts", async () => {
+  assert.doesNotMatch(await page(), /<script\b/);
 });
