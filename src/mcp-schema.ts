@@ -200,7 +200,7 @@ export function validateToolArguments(schema: ToolInputSchema, rawArgs: unknown)
   if (schema.required) {
     for (const key of schema.required) {
       if (!Object.hasOwn(rawArgs, key) || rawArgs[key] === undefined) {
-        const prop = properties[key];
+        const prop = Object.hasOwn(properties, key) ? properties[key] : undefined;
         const expected = prop ? ` (expected ${formatExpectedConstraint(prop)})` : "";
         return fail(key, `Missing required argument "${key}"${expected}`, "missing_required");
       }
@@ -211,9 +211,18 @@ export function validateToolArguments(schema: ToolInputSchema, rawArgs: unknown)
   for (const key of Object.keys(rawArgs)) {
     const value = rawArgs[key];
     if (value === undefined) continue;
-    const prop = properties[key];
+    const prop = Object.hasOwn(properties, key) ? properties[key] : undefined;
     if (!prop) {
-      validated[key] = value;
+      if (key === "__proto__") {
+        Object.defineProperty(validated, key, {
+          value,
+          enumerable: true,
+          writable: true,
+          configurable: true,
+        });
+      } else {
+        validated[key] = value;
+      }
       continue;
     }
     const err = validateValue(key, value, prop);

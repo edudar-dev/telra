@@ -111,7 +111,9 @@ const MODE_PERMISSIVENESS: Record<WorkerMode, number> = {
 };
 
 function getModePermissiveness(mode: string): number | undefined {
-  return MODE_PERMISSIVENESS[mode as WorkerMode];
+  return Object.hasOwn(MODE_PERMISSIVENESS, mode)
+    ? MODE_PERMISSIVENESS[mode as WorkerMode]
+    : undefined;
 }
 
 function validateWorkerMode(mode: unknown): WorkerMode | undefined {

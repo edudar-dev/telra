@@ -163,6 +163,26 @@ describe("MCP tool schema validation", () => {
     const ctorKey = validateToolArguments(schema, { id: "x", constructor: "bad" });
     assert.equal(ctorKey.ok, false);
     if (!ctorKey.ok) assert.match(ctorKey.message, /constructor/);
+
+    // When additionalProperties is omitted, prototype keys must not match Object.prototype
+    // or mutate validated's prototype.
+    const openSchema = {
+      type: "object" as const,
+      properties: { id: { type: "string" as const } },
+    };
+    const openRes = validateToolArguments(
+      openSchema,
+      JSON.parse('{"id":"x","constructor":"ok","__proto__":{"polluted":true}}'),
+    );
+    assert.equal(openRes.ok, true);
+    if (openRes.ok) {
+      assert.equal(openRes.args.constructor, "ok");
+      assert.equal(Object.getPrototypeOf(openRes.args), Object.prototype);
+      assert.equal(({} as Record<string, unknown>).polluted, undefined);
+      assert.deepEqual(Object.getOwnPropertyDescriptor(openRes.args, "__proto__")?.value, {
+        polluted: true,
+      });
+    }
   });
 
   it("enforces schema validation and returns -32602 for unknown tools on telra_workers", async () => {
@@ -489,6 +509,16 @@ describe("MCP tool schema validation", () => {
           err.statusCode === 400 &&
           /mode/.test(err.message),
       );
+      for (const protoMode of ["toString", "constructor", "__proto__"]) {
+        await assert.rejects(
+          () => manager.spawnWorker({ conversation_id: "conv-m", prompt: "hi", mode: protoMode }),
+          (err: unknown) =>
+            err instanceof WorkerError &&
+            err.code === "INVALID_INPUT" &&
+            err.statusCode === 400 &&
+            /mode/.test(err.message),
+        );
+      }
       assert.equal(manager.listWorkers("conv-m").length, 0);
 
       const spawned = await manager.spawnWorker({
@@ -497,6 +527,20 @@ describe("MCP tool schema validation", () => {
         mode: "plan",
       });
       await waitForStatus(manager, spawned.worker_id, "idle");
+
+      await assert.rejects(
+        () =>
+          manager.setWorkerConfig(
+            spawned.worker_id,
+            { model: "should-not-apply", mode: "toString" },
+            "conv-m",
+          ),
+        (err: unknown) =>
+          err instanceof WorkerError &&
+          err.code === "INVALID_INPUT" &&
+          err.statusCode === 400 &&
+          /mode/.test(err.message),
+      );
 
       await assert.rejects(
         () =>
