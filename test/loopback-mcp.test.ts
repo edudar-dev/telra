@@ -4,6 +4,8 @@ import net from "node:net";
 import { describe, it } from "node:test";
 import { LoopbackMcpServer } from "../src/loopback-mcp.ts";
 
+const REPLY_TIMEOUT_MS = 5_000;
+
 function createTestBus(): LoopbackMcpServer {
   return new LoopbackMcpServer({
     postMessage: async () => ({
@@ -350,6 +352,55 @@ describe("LoopbackMcpServer Streamable HTTP compliance", () => {
         assert.equal(json.id, null);
         assert.equal(json.error.code, -32600);
       }
+    } finally {
+      await bus.close();
+    }
+  });
+
+  it("answers invalid JSON with 400 Parse error", async () => {
+    const bus = createTestBus();
+    const url = await bus.start();
+    const token = bus.registerWorker("w-1");
+    try {
+      const res = await fetch(url, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}` },
+        body: "{not json",
+      });
+      assert.equal(res.status, 400);
+      const json = (await res.json()) as { id: null; error: { code: number } };
+      assert.equal(json.id, null);
+      assert.equal(json.error.code, -32700);
+    } finally {
+      await bus.close();
+    }
+  });
+
+  it("answers a request it fails to handle with -32603 and keeps serving", async () => {
+    const bus = createTestBus();
+    const url = await bus.start();
+    const token = bus.registerWorker("w-1");
+    const post = (message: unknown) =>
+      fetch(url, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}` },
+        body: JSON.stringify(message),
+        signal: AbortSignal.timeout(REPLY_TIMEOUT_MS),
+      });
+    // Converting these values to a string throws inside the handler.
+    const unprintable = { toString: 1 };
+    try {
+      for (const message of [
+        { jsonrpc: "2.0", id: 3, method: unprintable },
+        { jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: unprintable } },
+      ]) {
+        const res = await post(message);
+        const json = (await res.json()) as { id: number; error: { code: number } };
+        assert.equal(json.id, 3);
+        assert.equal(json.error.code, -32603);
+      }
+      const ping = await post({ jsonrpc: "2.0", id: 4, method: "ping" });
+      assert.deepEqual(await ping.json(), { jsonrpc: "2.0", id: 4, result: {} });
     } finally {
       await bus.close();
     }
