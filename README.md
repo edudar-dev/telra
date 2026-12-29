@@ -26,7 +26,7 @@ token burn.
   clipboard for bug reports.
 - **Conversation-scoped isolation:** Workers and `main` inbox messages are strictly
   scoped to the spawning `conversation_id`, automatically injected by the `PreToolUse`
-  hook (`hooks.json` -> `bin/telra-hook`) and documented in `rules/AGENTS.md`.
+  hook (`hooks.json` -> `src/hook.ts`) and documented in `rules/AGENTS.md`.
 - **Peer-to-peer messaging and `@name` auto-handoffs:** Each worker receives a loopback
   `telra_bus` MCP server exposing `post_message(recipient, body)` by `worker_id`,
   case-insensitive worker `name` (with or without `@`), or `"main"`. Mentioning `@<name>`
@@ -52,8 +52,10 @@ Inline permission request, model and thinking-effort picker, and the About dialo
 1. **Local Worker Daemon (`src/daemon.ts`):** Auto-started on demand, listening on a
    per-user Unix domain socket (`0600` runtime file at `/tmp/telra-<uid>/runtime.json`, in a
    directory that is refused if another user owns it;
-   falls back to `127.0.0.1` + ephemeral Bearer token when `TELRA_TRANSPORT=tcp` or
-   socket paths exceed 100 bytes). Owns the warm `agy acp --sandbox` process (set
+   on Windows, uses `%TEMP%\telra-<user>\runtime.json` with user/SYSTEM/Administrators
+   ACLs and a `127.0.0.1` loopback port with an ephemeral Bearer token; also falls back
+   to `127.0.0.1` + Bearer token when `TELRA_TRANSPORT=tcp` or socket paths exceed 100
+   bytes). Owns the warm `agy acp --sandbox` process (set
    `TELRA_PROCESS_PER_SESSION=1` or pass `--process-per-session` for crash isolation),
    the loopback HTTP MCP bus (`src/loopback-mcp.ts`), and append-only worker event logs.
 2. **Thin Stdio MCP Server (`src/mcp-server.ts`):** Stateless JSON-RPC 2.0 proxy over the
@@ -135,8 +137,8 @@ Each worker's tools. They act within the worker's own conversation and take no
 ## Install, Upgrade, Uninstall
 
 Requires Node.js `^22.18.0 || >=23.6.0` (native TypeScript execution; zero runtime
-dependencies), Antigravity's `agy` CLI and `bash` (on Windows, from Git for Windows or
-WSL; Windows is untested).
+dependencies) and Antigravity's `agy` CLI. Windows support is not yet tested end-to-end
+in Antigravity Desktop.
 
 ### Install
 
@@ -156,8 +158,17 @@ agy plugin install https://github.com/edudar-dev/telra
 
 To allow a single `telra-ctl` command prefix, put it on `PATH`:
 
+macOS / Linux:
+
 ```bash
 mkdir -p ~/.local/bin && ln -sf ~/.gemini/config/plugins/telra/bin/telra-ctl ~/.local/bin/telra-ctl
+```
+
+Windows (PowerShell):
+
+```powershell
+$bin = "$env:USERPROFILE\.gemini\config\plugins\telra\bin"
+[Environment]::SetEnvironmentVariable("Path", "$([Environment]::GetEnvironmentVariable('Path', 'User'));$bin", "User")
 ```
 
 ### Upgrade
@@ -166,16 +177,33 @@ Run the `agy plugin install` command you installed with again; it replaces the i
 copy. Then stop the old background daemon so the next call starts the new one (this ends
 running workers):
 
+macOS / Linux:
+
 ```bash
 ~/.gemini/config/plugins/telra/bin/telra-ctl stop-daemon
 ```
 
+Windows (PowerShell):
+
+```powershell
+& "$env:USERPROFILE\.gemini\config\plugins\telra\bin\telra-ctl.cmd" stop-daemon
+```
+
 ### Uninstall
+
+macOS / Linux:
 
 ```bash
 ~/.gemini/config/plugins/telra/bin/telra-ctl stop-daemon
 agy plugin uninstall telra
 rm -f ~/.local/bin/telra-ctl
+```
+
+Windows (PowerShell):
+
+```powershell
+& "$env:USERPROFILE\.gemini\config\plugins\telra\bin\telra-ctl.cmd" stop-daemon
+agy plugin uninstall telra
 ```
 
 ## Working on the plugin
@@ -272,7 +300,7 @@ requests are not scanned. Dependabot proposes Actions and npm updates weekly.
 - `TELRA_TRANSPORT=tcp`: Force `127.0.0.1` loopback HTTP instead of a Unix domain
   socket.
 - `TELRA_RUNTIME_DIR`: Override the runtime/state directory (defaults to
-  `/tmp/telra-<uid>`).
+  `/tmp/telra-<uid>` on macOS/Linux, or `%TEMP%\telra-<user>` on Windows).
 - `TELRA_SIDEBAR_HTML`: Override the sidebar source with a directory laid out like
   `ui/` or a single HTML file (defaults to the bundled `ui/`).
 - `TELRA_AGENTS_DIR`: Override the directory containing `<agent>.md` role files

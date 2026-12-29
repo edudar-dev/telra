@@ -48,41 +48,10 @@ jobs:
         run: node --test site/worker.test.mjs
 
       - name: Validate manifests, zero-dep runtime & sidebar script
-        run: |
-          node --input-type=module -e '
-            import fs from "node:fs";
-            import { assembleSidebarHtml } from "./src/sidebar-html.ts";
-            for (const file of [
-              "package.json",
-              "plugin.json",
-              "hooks.json",
-              "mcp_config.json",
-              "tsconfig.json",
-              "biome.json",
-            ]) {
-              JSON.parse(fs.readFileSync(file, "utf8"));
-            }
-            const pkg = JSON.parse(fs.readFileSync("package.json", "utf8"));
-            if (pkg.dependencies && Object.keys(pkg.dependencies).length > 0) {
-              throw new Error("Expected zero runtime dependencies in package.json");
-            }
-            const html = assembleSidebarHtml();
-            const scripts = [...html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)];
-            if (scripts.length === 0) {
-              throw new Error("No <script> block found in assembled sidebar HTML");
-            }
-            for (const [, code] of scripts) {
-              new Function(code);
-            }
-          '
+        run: node scripts/check-manifests.ts
 
-      - name: Validate bin scripts
-        run: |
-          for f in bin/*; do
-            test -x "$f" || { echo "Not executable: $f" >&2; exit 1; }
-            bash -n "$f"
-          done
-          shellcheck bin/*
+      - name: Validate launchers and configs (no bash)
+        run: node scripts/check-launchers.ts
 
   test:
     name: Test (Node ${{ matrix.node }})
@@ -103,6 +72,35 @@ jobs:
 
       - name: Run test suite (zero-dependency runtime)
         run: npm test
+
+  test-windows:
+    name: Test (Windows, Node 24)
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+
+      - name: Run test suite (zero-dependency runtime)
+        run: npm test
+
+      - name: Test the website Worker
+        run: node --test site/worker.test.mjs
+
+      - name: Build release archive for Windows smoke test
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          node scripts/build-release.ts "$env:RUNNER_TEMP\telra-dist"
+
+      - name: Smoke test install, manifests, and launchers without bash
+        shell: pwsh
+        run: ./scripts/smoke-windows-no-bash.ps1 -DistDir "$env:RUNNER_TEMP\telra-dist"
 
   playwright:
     name: Playwright E2E & visual tests

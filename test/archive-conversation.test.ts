@@ -591,7 +591,6 @@ describe("daemon archive watcher and /conversations/close route", () => {
     const archivedSet = new Set<string>();
     const daemon = await startDaemon({
       runtimeDir,
-      transport: "unix",
       acpCommand: process.execPath,
       acpArgs: [path.resolve("test/mock-acp-server.ts")],
       sandbox: false,
@@ -769,7 +768,6 @@ describe("daemon archive watcher and /conversations/close route", () => {
     const seenUrls: string[] = [];
     const daemon = await startDaemon({
       runtimeDir,
-      transport: "unix",
       acpCommand: process.execPath,
       acpArgs: [path.resolve("test/mock-acp-server.ts")],
       sandbox: false,
@@ -963,7 +961,6 @@ describe("daemon archive watcher and /conversations/close route", () => {
     let fetchCalls = 0;
     const daemon = await startDaemon({
       runtimeDir,
-      transport: "unix",
       acpCommand: process.execPath,
       acpArgs: [path.resolve("test/mock-acp-server.ts")],
       sandbox: false,

@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import http from "node:http";
+import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { AcpTimeoutError } from "./acp-client.ts";
 import { ConversationArchiveWatcher, normalizeLoopbackLsUrl } from "./archive-watcher.ts";
@@ -535,10 +536,8 @@ export async function startDaemon(options: DaemonServerOptions = {}): Promise<Ru
   return { server, manager, archiveWatcher, info, close };
 }
 
-const isMain = process.argv[1] === fileURLToPath(import.meta.url);
-if (isMain) {
-  const args = process.argv.slice(2);
-  const processPerSession = args.includes("--process-per-session");
+export async function runDaemonCli(argv: string[] = process.argv.slice(2)): Promise<void> {
+  const processPerSession = argv.includes("--process-per-session");
   const daemon = await startDaemon({ processPerSession });
 
   const shutdown = () => {
@@ -546,4 +545,20 @@ if (isMain) {
   };
   process.on("SIGINT", shutdown);
   process.on("SIGTERM", shutdown);
+}
+
+function isMainModule(metaUrl: string): boolean {
+  const entry = process.argv[1];
+  if (!entry) return false;
+  const self = fileURLToPath(metaUrl);
+  const normalize = (p: string): string => (process.platform === "win32" ? p.toLowerCase() : p);
+  try {
+    return normalize(fs.realpathSync.native(entry)) === normalize(fs.realpathSync.native(self));
+  } catch {
+    return normalize(path.resolve(entry)) === normalize(self);
+  }
+}
+
+if (isMainModule(import.meta.url)) {
+  await runDaemonCli();
 }

@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import fs from "node:fs";
 import http from "node:http";
 import os from "node:os";
@@ -11,8 +11,19 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 export function getRuntimeDir(): string {
   const envDir = process.env.TELRA_RUNTIME_DIR?.trim();
   if (envDir) return envDir;
-  const uid = typeof process.getuid === "function" ? process.getuid() : 0;
-  return path.join(os.tmpdir(), `telra-${uid}`);
+  if (typeof process.getuid === "function") {
+    return path.join(os.tmpdir(), `telra-${process.getuid()}`);
+  }
+  const user = (() => {
+    try {
+      return os.userInfo().username;
+    } catch {
+      return "";
+    }
+  })()
+    .replace(/[^A-Za-z0-9._-]+/g, "_")
+    .replace(/^_+|_+$/g, "");
+  return path.join(os.tmpdir(), `telra-${user || "0"}`);
 }
 
 export function getRuntimeFilePath(runtimeDir = getRuntimeDir()): string {
@@ -31,7 +42,7 @@ export function getSocketPath(runtimeDir = getRuntimeDir()): string {
 function assertOwnedByCurrentUser(dir: string): void {
   const uid = process.getuid?.();
   if (uid === undefined) return;
-  const targetPath = dir.replace(/\/+$/, "") || dir;
+  const targetPath = dir.replace(/[\\/]+$/, "") || dir;
   const entry = fs.lstatSync(targetPath, { throwIfNoEntry: false });
   if (!entry) return;
   const target = fs.statSync(targetPath, { throwIfNoEntry: false });
@@ -40,9 +51,61 @@ function assertOwnedByCurrentUser(dir: string): void {
   }
 }
 
+function windowsSystemBinary(name: string): string {
+  return path.join(process.env.SystemRoot ?? "C:\\Windows", "System32", name);
+}
+
+function restrictWindowsDirAcl(dir: string): void {
+  let principal = "";
+  try {
+    const out = execFileSync(windowsSystemBinary("whoami.exe"), ["/user", "/fo", "csv", "/nh"], {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+      windowsHide: true,
+      timeout: 3_000,
+    }).trim();
+    const match = out.match(/"(S-\d-[\d-]+)"/);
+    if (match?.[1]) principal = `*${match[1]}`;
+  } catch {
+    // Fall back to username below.
+  }
+  if (!principal) {
+    try {
+      principal = os.userInfo().username;
+    } catch {
+      return;
+    }
+  }
+  if (!principal) return;
+  try {
+    execFileSync(
+      windowsSystemBinary("icacls.exe"),
+      [
+        dir,
+        "/inheritance:r",
+        "/grant:r",
+        `${principal}:(OI)(CI)F`,
+        "*S-1-5-18:(OI)(CI)F",
+        "*S-1-5-32-544:(OI)(CI)F",
+      ],
+      {
+        stdio: "ignore",
+        windowsHide: true,
+        timeout: 3_000,
+      },
+    );
+  } catch {
+    // Best-effort on filesystems or environments without icacls support.
+  }
+}
+
 export function ensurePrivateDir(dir: string): void {
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   assertOwnedByCurrentUser(dir);
+  if (process.platform === "win32") {
+    restrictWindowsDirAcl(dir);
+    return;
+  }
   try {
     fs.chmodSync(dir, 0o700);
   } catch {
@@ -237,6 +300,7 @@ export async function ensureDaemonRunning(options?: {
 
   const child = spawn(process.execPath, [daemonScript], {
     detached: true,
+    windowsHide: true,
     stdio: ["ignore", logFd, logFd],
     env: {
       ...process.env,

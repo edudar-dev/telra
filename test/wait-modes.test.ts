@@ -17,7 +17,6 @@ describe("telra-ctl wait modes (--until-message and --all-idle) and 10-hop defau
     const runtimeDir = fs.mkdtempSync(path.join(os.tmpdir(), "telra-wait-msg-"));
     const daemon = await startDaemon({
       runtimeDir,
-      transport: "unix",
       acpCommand: process.execPath,
       acpArgs: [MOCK_ACP],
       sandbox: false,
@@ -122,7 +121,6 @@ describe("telra-ctl wait modes (--until-message and --all-idle) and 10-hop defau
     const runtimeDir = fs.mkdtempSync(path.join(os.tmpdir(), "telra-wait-all-idle-"));
     const daemon = await startDaemon({
       runtimeDir,
-      transport: "unix",
       acpCommand: process.execPath,
       acpArgs: [MOCK_ACP],
       sandbox: false,

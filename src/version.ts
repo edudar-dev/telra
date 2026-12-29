@@ -37,9 +37,14 @@ function runGit(args: string[], cwd: string): string {
 }
 
 // Git also searches parent directories, which would report an unrelated repository's commit.
+function canonicalPath(p: string): string {
+  const real = fs.realpathSync.native(p);
+  return process.platform === "win32" ? real.toLowerCase() : real;
+}
+
 function isRepositoryRoot(dir: string): boolean {
   const top = runGit(["rev-parse", "--show-toplevel"], dir);
-  return top !== "" && fs.realpathSync(top) === fs.realpathSync(dir);
+  return top !== "" && canonicalPath(top) === canonicalPath(dir);
 }
 
 // `git archive` fills this file in (see .gitattributes); a checkout keeps the placeholders.
