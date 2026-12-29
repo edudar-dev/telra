@@ -425,6 +425,10 @@ describe("About dialog live updates", () => {
     }
     openAbout(h);
     assert.equal(writes, 0);
+    assert.match(
+      String(h.getEl("aboutMismatchAlert").textContent),
+      /Close and reopen the Telra side pane/,
+    );
   });
 });
 
@@ -434,7 +438,7 @@ describe("About dialog version mismatch advice", () => {
     openAbout(h);
     const alert = String(h.getEl("aboutMismatchAlert").textContent);
     assert.match(alert, /telra-ctl stop-daemon/);
-    assert.ok(!alert.includes("Reload the panel"));
+    assert.ok(!alert.includes("side pane"));
     assert.equal(h.getEl("aboutServerVersionValue").textContent, "0.0.1");
   });
 });
