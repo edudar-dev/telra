@@ -218,6 +218,11 @@ document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "visible") retryPollNowIfStale();
 });
 
+handlers.onteardown = () => {
+  clearTimeout(state.pollTimer);
+  clearInterval(liveTimer);
+};
+
 async function boot() {
   let stage = "init";
   try {
@@ -229,6 +234,7 @@ async function boot() {
     };
     stage = "connect";
     const init = await rpcRequest("ui/initialize", initParams);
+    if (tornDown) return;
     stage = "init";
     state.initError = null;
     hostCapabilities = (init && init.hostCapabilities) || {};
@@ -251,5 +257,5 @@ async function boot() {
   }
 }
 
-setInterval(updateLiveTimers, 1000);
+const liveTimer = setInterval(updateLiveTimers, 1000);
 void boot();

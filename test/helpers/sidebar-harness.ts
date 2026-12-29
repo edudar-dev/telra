@@ -203,23 +203,37 @@ export function createSidebarHarness(opts: SidebarHarnessOptions = {}) {
 
   let nextTimerId = 1;
   const pollTimers = new Map<number, { fn: () => void; ms: number }>();
+  const rpcTimers = new Set<number>();
   const fakeSetTimeout = (fn: () => void, ms?: number) => {
     const id = nextTimerId++;
+    if (ms === RPC_TIMEOUT_MS) rpcTimers.add(id);
     if (typeof ms === "number" && ms > 0 && ms <= LONGEST_POLL_DELAY_MS && ms !== RPC_TIMEOUT_MS) {
       pollTimers.set(id, { fn, ms });
     }
     return id;
   };
   const fakeClearTimeout = (id?: number) => {
-    if (typeof id === "number") pollTimers.delete(id);
+    if (typeof id !== "number") return;
+    pollTimers.delete(id);
+    rpcTimers.delete(id);
+  };
+
+  const intervals = new Set<number>();
+  const fakeSetInterval = () => {
+    const id = nextTimerId++;
+    intervals.add(id);
+    return id;
+  };
+  const fakeClearInterval = (id?: number) => {
+    if (typeof id === "number") intervals.delete(id);
   };
 
   const context = vm.createContext({
     window: windowObj,
     document: documentObj,
     console,
-    setInterval: () => 0,
-    clearInterval: () => {},
+    setInterval: fakeSetInterval,
+    clearInterval: fakeClearInterval,
     setTimeout: fakeSetTimeout,
     clearTimeout: fakeClearTimeout,
     Date,
@@ -286,6 +300,8 @@ export function createSidebarHarness(opts: SidebarHarnessOptions = {}) {
       for (const { fn } of fns) fn();
     },
     pendingPollDelays: () => Array.from(pollTimers.values(), (t) => t.ms),
+    activeIntervalCount: () => intervals.size,
+    armedRpcTimeoutCount: () => rpcTimers.size,
     dispatchWindow: (type: string) => {
       for (const fn of windowListeners.get(type) ?? []) fn();
     },

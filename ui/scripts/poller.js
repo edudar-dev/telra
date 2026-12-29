@@ -86,6 +86,7 @@ async function forwardMainMessages(messages, convId) {
   try {
     for (const msg of toSend) {
       if (
+        tornDown ||
         !connected ||
         !hostCapabilities.message ||
         state.scopeSource !== "host" ||
@@ -333,6 +334,7 @@ function scheduleNextPoll() {
 }
 
 async function pollOnce(force) {
+  if (tornDown) return;
   if (state.pollInFlight) {
     if (force) state.pendingRepoll = true;
     return;
@@ -348,6 +350,7 @@ async function pollOnce(force) {
       ...(workerId ? { worker_id: workerId } : {}),
       since_seq: sinceSeq,
     });
+    if (tornDown) return;
     const isValidResponse =
       res &&
       !res.isError &&
@@ -376,7 +379,9 @@ async function pollOnce(force) {
     }
   } finally {
     state.pollInFlight = false;
-    if (state.pendingRepoll) {
+    if (tornDown) {
+      state.pendingRepoll = false;
+    } else if (state.pendingRepoll) {
       state.pendingRepoll = false;
       void pollOnce(false);
     } else {
