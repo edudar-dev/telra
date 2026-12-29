@@ -4,8 +4,7 @@ import { chromium } from "@playwright/test";
 import { SITE_URL, serveSite } from "../test/e2e/site-page.ts";
 import { FIXED_NOW_MS } from "../test/e2e/fixtures.ts";
 
-// The size of the sidebar's place in the page at its widest column.
-const PANE = { width: 512, height: 720 };
+const { SCREENSHOT } = await import(new URL("../site/sidebar.js", import.meta.url).href);
 
 const browser = await chromium.launch();
 try {
@@ -28,7 +27,7 @@ try {
       element.style.height = `${size.height}px`;
       const pane = element.parentElement as HTMLElement;
       pane.style.cssText = `position:fixed;z-index:1;left:0;top:0;width:${size.width}px;height:${size.height}px;border:0;border-radius:0`;
-    }, PANE);
+    }, SCREENSHOT);
     await frame.contentFrame().locator("#switcher .pill").first().waitFor();
     const target = fileURLToPath(
       new URL(`../site/public/demo/sidebar-${colorScheme}.png`, import.meta.url),

@@ -57,6 +57,8 @@
   };
 
   const finishTurn = (worker, text) => {
+    // A turn that ends after its worker was closed must not reopen it.
+    if (worker.status === "closed") return;
     const open = new Set();
     for (const { type, tool_call_id: id, status } of worker.events) {
       if (type === "tool_call" && status === "in_progress") open.add(id);

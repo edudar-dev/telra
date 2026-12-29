@@ -1,7 +1,7 @@
 // The real Telra sidebar, run by demo-host.js. Without scripts, a screenshot of it.
 import { WORKERS } from "./crew.js";
 
-const SCREENSHOT = { width: 512, height: 720 };
+export const SCREENSHOT = { width: 512, height: 720 };
 const ALT =
   "The Telra sidebar: a tab for each of three workers, the auth-auditor worker’s turn and a box to steer it.";
 
