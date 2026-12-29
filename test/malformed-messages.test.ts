@@ -22,15 +22,21 @@ interface Reply {
 }
 
 // Writes raw lines, then closes stdin and collects every reply until the server exits.
+// The runtime directory is private so the server cannot reach the developer's daemon.
 function runStdioLines(lines: string[]): Promise<{ code: number | null; replies: Reply[] }> {
+  const runtimeDir = fs.mkdtempSync(path.join(os.tmpdir(), "telra-stdio-"));
   return new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, [MCP_BIN], { timeout: STDIO_TIMEOUT_MS });
+    const child = spawn(process.execPath, [MCP_BIN], {
+      env: { ...process.env, TELRA_RUNTIME_DIR: runtimeDir },
+      timeout: STDIO_TIMEOUT_MS,
+    });
     let stdout = "";
     child.stdout.on("data", (chunk) => {
       stdout += chunk.toString();
     });
     child.on("error", reject);
     child.on("close", (code) => {
+      fs.rmSync(runtimeDir, { recursive: true, force: true });
       const replies = stdout
         .split("\n")
         .filter(Boolean)
