@@ -73,7 +73,7 @@ function wirePickerKeys() {
   }
 }
 
-const POPOVER_HEADER = (title) =>
+const popoverHeader = (title) =>
   `<div class="popover-header" aria-hidden="true"><span>${title}</span></div>`;
 
 function markMenuItem(row, checked) {
@@ -206,7 +206,7 @@ function renderPermPopover(worker) {
   if (state.lastPermPopoverKey === currentMode) return;
   state.lastPermPopoverKey = currentMode;
   const hadFocus = els.permPopover.contains?.(document.activeElement);
-  els.permPopover.innerHTML = POPOVER_HEADER("Local Permissions");
+  els.permPopover.innerHTML = popoverHeader("Local Permissions");
   for (const opt of PERMISSION_MODES) {
     const isSelected = currentMode === opt.mode;
     const row = document.createElement("button");
@@ -251,7 +251,7 @@ function renderModelPopover(worker, force = false) {
   state.lastModelPopoverKey = popoverKey;
 
   const hadFocus = els.modelPopover.contains?.(document.activeElement);
-  els.modelPopover.innerHTML = POPOVER_HEADER("Model");
+  els.modelPopover.innerHTML = popoverHeader("Model");
 
   const flyout = document.createElement("div");
   flyout.className = "effort-flyout";
@@ -272,7 +272,7 @@ function renderModelPopover(worker, force = false) {
     const checkedEffort =
       flyoutModel.id === activeMeta.id ? activeEffort : flyoutModel.defaultEffort;
     flyout.setAttribute("aria-label", `Thinking effort for ${flyoutModel.name}`);
-    flyout.innerHTML = POPOVER_HEADER("Thinking effort");
+    flyout.innerHTML = popoverHeader("Thinking effort");
     let firstEffRow = null;
     for (const eff of flyoutModel.efforts) {
       const isChecked = eff === checkedEffort;
