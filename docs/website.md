@@ -5,11 +5,14 @@ One zero-dependency Cloudflare Worker, `telra-site`, serves <https://telra.eduda
 - `site/worker.js`: routing. `/` and `/index.html` serve the landing page, other paths
   return `404`, and methods other than `GET` and `HEAD` return `405`. There are no installer
   routes (see [releasing.md](releasing.md#distribution-channels)).
-- `site/page.js`: the page, with `assets/logo.svg` inlined.
+- `site/page.js`: the page's copy, with `assets/logo.svg` inlined.
+- `site/edition.js`: the newspaper layout shared with rolane.edudar.dev and
+  covane.edudar.dev.
 - `site/wrangler.json`: Worker name, custom domain and preview settings.
 
-The page states that Telra is not public yet; remove that note with the first public
-release.
+The masthead shows the latest release tag. The Worker reads it from the redirect of
+GitHub's `releases/latest` address, waits at most two seconds, and shows no version when
+the lookup fails or the tag does not look like one.
 
 ## Tests
 
@@ -17,9 +20,10 @@ release.
 node --test site/worker.test.mjs
 ```
 
-The tests also check that the page's commands appear in the README, and that its Node.js
-requirement and icon match `package.json` and `assets/logo.svg`. CI and Cloudflare Workers
-Builds run them.
+The tests also check the version lookup against a stubbed `fetch`, that index links reach
+an ID, that the page has no scripts, that its commands appear in the README, and that its
+Node.js requirement and icon match `package.json` and `assets/logo.svg`. CI and Cloudflare
+Workers Builds run them.
 
 ## Deploying
 
