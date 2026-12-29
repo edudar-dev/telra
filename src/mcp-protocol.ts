@@ -22,3 +22,9 @@ export function negotiateProtocolVersion(
   }
   return supported[0];
 }
+
+export interface RpcError {
+  code: number;
+  message: string;
+  data?: Record<string, unknown>;
+}
