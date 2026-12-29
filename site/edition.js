@@ -154,14 +154,23 @@ input:focus-visible + label, a:focus-visible, summary:focus-visible {
 .methods label { font-size: .92rem; font-weight: 590; padding: .36rem .72rem; border-radius: .28rem; }
 .methods label:hover { background: var(--code); }
 .methods input:checked + label { color: var(--surface); background: var(--link); }
-.methods > div { order: 1; width: 100%; }
+.choices { display: flex; flex-wrap: wrap; align-items: center; gap: .15rem 1.05rem; margin-bottom: .85rem; }
+.choices label { font-size: .91rem; font-weight: 590; padding: .26rem .12rem; border-bottom: 2px solid transparent; }
+.choices input:checked + label { color: var(--link); border-color: currentColor; }
+.choices label:hover { color: var(--link); }
+:is(.methods, .choices) > div { order: 1; width: 100%; }
 .methods > div { margin-top: .5rem; }
+.choices > div { margin-top: .7rem; }
+.caption {
+  display: block; color: var(--muted); font: 600 .73rem/1.4 var(--mono); letter-spacing: .09em;
+  text-transform: uppercase;
+}
 .note { color: var(--muted); font-size: .88rem; }
 details { margin: 1rem 0; }
 summary { cursor: pointer; color: var(--link); font-size: .94rem; font-weight: 550; }
 summary + p { margin-top: .8rem; }
 @media screen {
-  .methods input:not(:checked) + label + div { display: none; }
+  :is(.methods, .choices) input:not(:checked) + label + div { display: none; }
 }
 ul, ol { padding-left: 1.1rem; margin: 0; }
 li { margin-bottom: .4rem; }
@@ -190,6 +199,7 @@ footer { padding: 1.5rem 0 2.5rem; font-size: .88rem; color: var(--muted); }
   .index { font-size: min(.67rem, 2.75vw); gap: .5rem; letter-spacing: 0; justify-content: space-between; }
   .index a { flex: none; }
   .index b { display: none; }
+  .choices label { font-size: .86rem; }
   pre { font-size: .8rem; padding: .75rem .55rem; }
 }
 @media (max-width: 22rem) {

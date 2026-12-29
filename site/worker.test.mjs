@@ -190,3 +190,50 @@ test("the demo build writes the real sidebar and a host with the page's workers"
     rmSync(directory, { recursive: true, force: true });
   }
 });
+
+const spawnCalls = async () =>
+  [...(await page()).matchAll(/<div class="call tool-call"[^>]*>[\s\S]*?<dl>([\s\S]*?)<\/dl>/g)].map(
+    ([, list]) =>
+      Object.fromEntries(
+        [...list.matchAll(/<dt>(.*?)<\/dt><dd>([\s\S]*?)<\/dd>/g)].map(([, dt, dd]) => [dt, dd]),
+      ),
+  );
+
+test("every telra-ctl wait flag is in the command's usage text", async () => {
+  const usage = repoFile("src/worker-ctl.ts").match(/telra-ctl wait \[.*/)[0];
+  const flags = [...(await page()).matchAll(/<span>telra-ctl wait<\/span> (--[\w-]+)/g)];
+  assert.equal(flags.length, 3);
+  for (const [, flag] of flags) assert.ok(usage.includes(flag), flag);
+});
+
+test("every parameter of the example call is in the spawn_worker schema", async () => {
+  const { TOOLS } = await import("../src/mcp-tools.ts");
+  const { properties } = TOOLS.find(({ name }) => name === "spawn_worker").inputSchema;
+  const calls = await spawnCalls();
+  assert.equal(calls.length, WORKERS.length);
+  for (const call of calls) {
+    for (const parameter of Object.keys(call)) assert.ok(Object.hasOwn(properties, parameter), parameter);
+    assert.ok(properties.mode.enum.includes(call.mode), call.mode);
+  }
+});
+
+test("the example calls match the demo workers' settings and prompts", async () => {
+  const directory = mkdtempSync(join(tmpdir(), "telra-demo-"));
+  try {
+    buildDemo(pathToFileURL(`${directory}/`));
+    const host = readFileSync(join(directory, "host.js"), "utf8");
+    const { workers } = JSON.parse(host.match(/^const DEMO = (.*);$/m)[1]);
+    assert.deepEqual(
+      await spawnCalls(),
+      workers.map(({ name, model, thought_level, mode, events }) => ({
+        name,
+        model,
+        thought_level,
+        mode,
+        prompt: events.find(({ type }) => type === "user_prompt").text,
+      })),
+    );
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});

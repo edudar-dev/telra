@@ -13,6 +13,8 @@ One zero-dependency Cloudflare Worker, `telra-site`, serves <https://telra.eduda
   demo workers, and `site/pixels.js` turns rows of letters into SVG paths. All artwork is
   inline and decorative, and its motion stops under `prefers-reduced-motion`.
 - `site/sidebar.js`: the sidebar's place in the page. See [the demo](#sidebar-demo).
+- `site/how.js`: How it works, with the example `spawn_worker` calls and waiting modes.
+  Tests keep them in step with `src/` and the demo workers.
 - `site/wrangler.json`: Worker name, custom domain and preview settings.
 
 The masthead shows the latest release tag. The Worker reads it from the redirect of
