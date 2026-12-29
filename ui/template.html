@@ -24,7 +24,8 @@
     <div class="empty">Connecting…</div>
   </main>
 
-  <div id="composerWrap" class="composer-wrap">
+  <!-- Hidden until a render finds an active worker, so it stays hidden while connecting. -->
+  <div id="composerWrap" class="composer-wrap" style="display:none">
     <div id="mentionPopover" class="mention-popover" role="listbox" aria-label="Mention agent"></div>
     <section class="composer">
       <textarea id="promptInput" placeholder="Steer active worker mid-turn (Enter) or Interrupt & Send (⌘⇧Enter)…"></textarea>

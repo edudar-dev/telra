@@ -289,6 +289,25 @@ test.describe("Telra sidebar behavior", () => {
     harness.assertHealthy();
   });
 
+  for (const { initialize, message } of [
+    { initialize: "pending", message: "Connecting…" },
+    { initialize: "error", message: "Couldn't connect to Antigravity" },
+  ] as const) {
+    test(`hides the composer when initialization is ${initialize}`, async ({ page }) => {
+      const harness = await mountSidebar(page, { initialize });
+      await expect(harness.frame.locator("#stream .empty")).toContainText(message);
+      await expect(harness.frame.locator("#composerWrap")).toBeHidden();
+      await expect(harness.frame.locator("#promptInput")).toBeHidden();
+
+      const aboutButton = harness.frame.locator("#aboutBtn");
+      await page.keyboard.press("Tab");
+      await expect(aboutButton).toBeFocused();
+      await page.keyboard.press("Tab");
+      await expect(harness.frame.locator("#promptInput")).not.toBeFocused();
+      harness.assertHealthy();
+    });
+  }
+
   test("keeps multi-conversation picker as explicit last-resort fallback and supports Back and Switch detach", async ({
     page,
   }) => {
