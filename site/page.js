@@ -68,7 +68,7 @@ footer{padding:1.4rem 0 2.5rem;font-size:.88rem;color:var(--muted)}
 <pre><code>https://github.com/edudar-dev/telra/releases/latest/download/marketplace.json</code></pre>
 <p>Or install the current <code>main</code> branch directly:</p>
 <pre><code>agy plugin install https://github.com/edudar-dev/telra</code></pre>
-<p>Requires Node.js <code>^22.18.0 || &gt;=23.6.0</code>, the <code>agy</code> CLI and <code>bash</code>. Windows (Git for Windows or WSL) is untested.</p>
+<p>Requires Node.js <code>^22.18.0 || &gt;=23.6.0</code> and the <code>agy</code> CLI. Windows support is not yet tested end-to-end in Antigravity Desktop.</p>
 </section>
 </main>
 <footer>MIT licensed. By <a href="https://github.com/edudar">Eduard Dudar</a>.</footer>

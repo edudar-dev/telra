@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import http from "node:http";
+import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { ConversationArchiveWatcher, normalizeLoopbackLsUrl } from "./archive-watcher.ts";
 import {
@@ -507,10 +508,8 @@ export async function startDaemon(options: DaemonServerOptions = {}): Promise<Ru
   return { server, manager, archiveWatcher, info, close };
 }
 
-const isMain = process.argv[1] === fileURLToPath(import.meta.url);
-if (isMain) {
-  const args = process.argv.slice(2);
-  const processPerSession = args.includes("--process-per-session");
+export async function runDaemonCli(argv: string[] = process.argv.slice(2)): Promise<void> {
+  const processPerSession = argv.includes("--process-per-session");
   const daemon = await startDaemon({ processPerSession });
 
   const shutdown = () => {
@@ -518,4 +517,19 @@ if (isMain) {
   };
   process.on("SIGINT", shutdown);
   process.on("SIGTERM", shutdown);
+}
+
+function isMainModule(metaUrl: string): boolean {
+  const entry = process.argv[1];
+  if (!entry) return false;
+  const self = fileURLToPath(metaUrl);
+  try {
+    return fs.realpathSync(entry) === fs.realpathSync(self);
+  } catch {
+    return path.resolve(entry) === self;
+  }
+}
+
+if (isMainModule(import.meta.url)) {
+  await runDaemonCli();
 }

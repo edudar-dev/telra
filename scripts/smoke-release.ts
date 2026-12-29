@@ -12,6 +12,30 @@ interface Reply {
   result?: { serverInfo?: { version?: string }; contents?: { text?: string }[] };
 }
 
+function windowsBsdtar(): string {
+  return path.join(process.env.SystemRoot ?? "C:\\Windows", "System32", "tar.exe");
+}
+
+export function extractZip(archive: string, destDir: string, timeout = STEP_TIMEOUT_MS): void {
+  fs.mkdirSync(destDir, { recursive: true });
+  if (process.platform === "win32") {
+    execFileSync(windowsBsdtar(), ["-xf", archive, "-C", destDir], { timeout });
+  } else {
+    execFileSync("unzip", ["-q", archive, "-d", destDir], { timeout });
+  }
+}
+
+export function listZipEntries(archive: string, timeout = STEP_TIMEOUT_MS): string[] {
+  const output =
+    process.platform === "win32"
+      ? execFileSync(windowsBsdtar(), ["-tf", archive], { encoding: "utf8", timeout })
+      : execFileSync("unzip", ["-Z1", archive], { encoding: "utf8", timeout });
+  return output
+    .split(/\r?\n/)
+    .map((line) => line.replace(/\\/g, "/"))
+    .filter(Boolean);
+}
+
 /**
  * Unpack `archive` outside the repository and prove it runs: executable launchers,
  * MCP startup, sidebar assembly and daemon start/stop. Throws on the first failure.
@@ -20,10 +44,14 @@ export function smokeRelease(archive: string, version: string): void {
   const workDir = fs.mkdtempSync(path.join(os.tmpdir(), "telra-smoke-"));
   try {
     const pluginDir = path.join(workDir, "plugin");
-    execFileSync("unzip", ["-q", archive, "-d", pluginDir], { timeout: STEP_TIMEOUT_MS });
+    extractZip(archive, pluginDir);
     const bin = path.join(pluginDir, "bin");
-    for (const launcher of fs.readdirSync(bin)) {
-      fs.accessSync(path.join(bin, launcher), fs.constants.X_OK);
+    const launchers = fs.readdirSync(bin);
+    if (process.platform !== "win32") {
+      for (const launcher of launchers) {
+        if (launcher.endsWith(".cmd")) continue;
+        fs.accessSync(path.join(bin, launcher), fs.constants.X_OK);
+      }
     }
 
     const env = {
@@ -31,8 +59,11 @@ export function smokeRelease(archive: string, version: string): void {
       TELRA_RUNTIME_DIR: path.join(workDir, "run"),
       TELRA_SIDEBAR_HTML: path.join(pluginDir, "ui"),
     };
-    const run = (launcher: string, args: string[], input = ""): string =>
-      execFileSync(path.join(bin, launcher), args, {
+    const run = (launcher: string, args: string[], input = ""): string => {
+      const target = path.join(bin, launcher);
+      const command = process.platform === "win32" ? process.execPath : target;
+      const fullArgs = process.platform === "win32" ? [target, ...args] : args;
+      return execFileSync(command, fullArgs, {
         cwd: workDir,
         env,
         input,
@@ -40,6 +71,7 @@ export function smokeRelease(archive: string, version: string): void {
         timeout: STEP_TIMEOUT_MS,
         maxBuffer: 16 * 1024 * 1024,
       });
+    };
 
     checkMcp(
       run(
@@ -68,7 +100,7 @@ export function smokeRelease(archive: string, version: string): void {
 
 function checkMcp(output: string, version: string): void {
   const replies = output
-    .split("\n")
+    .split(/\r?\n/)
     .filter(Boolean)
     .map((line) => JSON.parse(line) as Reply);
   const reported = replies.find((reply) => reply.id === 1)?.result?.serverInfo?.version;

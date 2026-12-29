@@ -1,7 +1,103 @@
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
 import readline from "node:readline";
 import type { PermissionOption } from "./types.ts";
 import { VERSION } from "./version.ts";
+
+export interface ResolvedSpawnCommand {
+  command: string;
+  args: string[];
+  windowsVerbatimArguments?: boolean;
+}
+
+function defaultIsFile(candidate: string): boolean {
+  try {
+    return fs.statSync(candidate).isFile();
+  } catch {
+    return false;
+  }
+}
+
+function quoteCmdArg(arg: string): string {
+  if (/[\r\n]/.test(arg)) {
+    throw new Error("Refusing to pass newline argument to Windows command wrapper");
+  }
+  if (!arg) return '""';
+  if (!/[\s"&|<>^()%!]/.test(arg)) return arg;
+  return `"${arg.replace(/"/g, '""')}"`;
+}
+
+/**
+ * Resolve bare commands and `.cmd`/`.bat` shims on Windows without `shell: true`.
+ * Node's `spawn()` does not search `PATHEXT` for batch wrappers and rejects direct
+ * `.cmd`/`.bat` execution after CVE-2024-27980.
+ */
+export function resolveSpawnCommand(
+  command: string,
+  args: string[],
+  options: {
+    platform?: NodeJS.Platform;
+    env?: NodeJS.ProcessEnv;
+    isFile?: (candidate: string) => boolean;
+  } = {},
+): ResolvedSpawnCommand {
+  const platform = options.platform ?? process.platform;
+  if (platform !== "win32") {
+    return { command, args };
+  }
+  const env = options.env ?? process.env;
+  const isFile = options.isFile ?? defaultIsFile;
+  const hasDir = command.includes("\\") || command.includes("/");
+  const hasExt = path.win32.extname(command) !== "";
+  let resolved = command;
+
+  if (!hasExt) {
+    const pathext = (env.PATHEXT ?? ".COM;.EXE;.BAT;.CMD")
+      .split(";")
+      .map((ext) => ext.trim())
+      .filter(Boolean);
+    if (hasDir) {
+      if (!isFile(command)) {
+        for (const ext of pathext) {
+          const candidate = `${command}${ext}`;
+          if (isFile(candidate)) {
+            resolved = candidate;
+            break;
+          }
+        }
+      }
+    } else {
+      const pathValue = env.PATH ?? env.Path ?? "";
+      const dirs = pathValue
+        .split(";")
+        .map((dir) => dir.trim().replace(/^"(.*)"$/, "$1"))
+        .filter(Boolean);
+      outer: for (const dir of dirs) {
+        for (const ext of pathext) {
+          const candidate = path.win32.join(dir, `${command}${ext}`);
+          if (isFile(candidate)) {
+            resolved = candidate;
+            break outer;
+          }
+        }
+      }
+    }
+  }
+
+  const ext = path.win32.extname(resolved).toLowerCase();
+  if (ext === ".cmd" || ext === ".bat") {
+    const comspec = env.ComSpec ?? env.COMSPEC ?? "cmd.exe";
+    const line = [quoteCmdArg(resolved), ...args.map(quoteCmdArg)].join(" ");
+    return {
+      command: comspec,
+      args: ["/d", "/s", "/c", `"${line}"`],
+      windowsVerbatimArguments: true,
+    };
+  }
+
+  return { command: resolved, args };
+}
 
 export interface JsonRpcRequest {
   jsonrpc: "2.0";
@@ -96,10 +192,14 @@ export class AcpClient {
       }
     }
 
-    const proc = spawn(command, baseArgs, {
+    const env = this.options.env ?? process.env;
+    const target = resolveSpawnCommand(command, baseArgs, { env });
+    const proc = spawn(target.command, target.args, {
       stdio: ["pipe", "pipe", "pipe"],
-      env: this.options.env ?? process.env,
+      env,
       cwd: this.options.cwd,
+      windowsHide: true,
+      windowsVerbatimArguments: target.windowsVerbatimArguments,
     });
     this.proc = proc;
 

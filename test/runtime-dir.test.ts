@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -91,5 +92,21 @@ describe("runtime directory ownership", { skip }, () => {
     const dangling = path.join(root, "dangling");
     fs.symlinkSync(path.join(root, "missing"), dangling);
     assert.equal(readRuntimeInfo(dangling), null);
+  });
+});
+
+describe("Windows runtime directory privacy", { skip: process.platform !== "win32" }, () => {
+  it("restricts runtime directory ACLs to the current user, SYSTEM, and Administrators", () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "telra-acl-"));
+    const dir = path.join(root, "run");
+    try {
+      writeRuntimeInfo(info, dir);
+      const acl = execFileSync("icacls", [dir], { encoding: "utf8" });
+      assert.doesNotMatch(acl, /\(I\)/);
+      assert.doesNotMatch(acl, /Everyone:/i);
+      assert.doesNotMatch(acl, /BUILTIN\\Users:/i);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
   });
 });

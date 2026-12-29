@@ -1,3 +1,5 @@
+import fs from "node:fs";
+import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { readRuntimeInfo, syncLsConnectionFromEnv } from "./runtime.ts";
 
@@ -91,8 +93,7 @@ export function buildHookOutput(payload: HookPayload): Record<string, unknown> {
   return {};
 }
 
-const isMain = process.argv[1] === fileURLToPath(import.meta.url);
-if (isMain) {
+export function runHookCli(): void {
   const chunks: Buffer[] = [];
   process.stdin.on("data", (chunk: Buffer) => chunks.push(chunk));
   process.stdin.on("end", () => {
@@ -112,4 +113,19 @@ if (isMain) {
       }
     })();
   });
+}
+
+function isMainModule(metaUrl: string): boolean {
+  const entry = process.argv[1];
+  if (!entry) return false;
+  const self = fileURLToPath(metaUrl);
+  try {
+    return fs.realpathSync(entry) === fs.realpathSync(self);
+  } catch {
+    return path.resolve(entry) === self;
+  }
+}
+
+if (isMainModule(import.meta.url)) {
+  runHookCli();
 }

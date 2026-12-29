@@ -76,13 +76,45 @@ jobs:
             }
           '
 
-      - name: Validate bin scripts
+      - name: Validate launchers and configs (no bash)
         run: |
-          for f in bin/*; do
-            test -x "$f" || { echo "Not executable: $f" >&2; exit 1; }
-            bash -n "$f"
-          done
-          shellcheck bin/*
+          node --input-type=module -e '
+            import fs from "node:fs";
+            import path from "node:path";
+            import { execFileSync } from "node:child_process";
+
+            for (const cfg of ["mcp_config.json", "hooks.json"]) {
+              const text = fs.readFileSync(cfg, "utf8");
+              if (/\bbash\b/i.test(text)) {
+                throw new Error(`${cfg} must not invoke bash`);
+              }
+            }
+
+            const binDir = "bin";
+            const entries = fs.readdirSync(binDir).sort();
+            if (entries.length === 0) throw new Error("No launchers found in bin/");
+            for (const name of entries) {
+              const full = path.join(binDir, name);
+              const content = fs.readFileSync(full, "utf8");
+              if (/\bbash\b/i.test(content)) {
+                throw new Error(`${full} must not invoke bash`);
+              }
+              if (name.endsWith(".cmd")) {
+                if (!/\bnode\b/i.test(content)) {
+                  throw new Error(`${full} must invoke node`);
+                }
+                continue;
+              }
+              fs.accessSync(full, fs.constants.X_OK);
+              if (content.includes("\r")) {
+                throw new Error(`${full} must use LF line endings`);
+              }
+              if (!content.startsWith("#!/usr/bin/env node\n")) {
+                throw new Error(`${full} must start with #!/usr/bin/env node`);
+              }
+              execFileSync(process.execPath, ["--check", full], { stdio: "inherit" });
+            }
+          '
 
   test:
     name: Test (Node ${{ matrix.node }})
@@ -103,6 +135,25 @@ jobs:
 
       - name: Run test suite (zero-dependency runtime)
         run: npm test
+
+  test-windows:
+    name: Test (Windows, Node 24)
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+
+      - name: Run test suite (zero-dependency runtime)
+        run: npm test
+
+      - name: Test the website Worker
+        run: node --test site/worker.test.mjs
 
   playwright:
     name: Playwright E2E & visual tests

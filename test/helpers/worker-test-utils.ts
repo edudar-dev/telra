@@ -59,7 +59,10 @@ export function runCtl(
     if (!extraEnv || !("ANTIGRAVITY_CONVERSATION_ID" in extraEnv)) {
       delete env.ANTIGRAVITY_CONVERSATION_ID;
     }
-    const child = spawn(WORKER_CTL, args, { env });
+    const child =
+      process.platform === "win32"
+        ? spawn(process.execPath, [WORKER_CTL, ...args], { env })
+        : spawn(WORKER_CTL, args, { env });
     let stdout = "";
     let stderr = "";
     child.stdout.on("data", (d) => (stdout += d.toString()));
@@ -77,7 +80,10 @@ export function runMcpSession(
     if (!extraEnv || !("ANTIGRAVITY_CONVERSATION_ID" in extraEnv)) {
       delete env.ANTIGRAVITY_CONVERSATION_ID;
     }
-    const child = spawn(MCP_BIN, [], { env });
+    const child =
+      process.platform === "win32"
+        ? spawn(process.execPath, [MCP_BIN], { env })
+        : spawn(MCP_BIN, [], { env });
     const out: Array<{ id?: number; result?: unknown }> = [];
     let buf = "";
     child.stdout.on("data", (chunk) => {
