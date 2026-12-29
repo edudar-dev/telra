@@ -97,13 +97,13 @@ async function resolvePermission(workerId, requestId, decision) {
       decision,
     });
     if (res && res.isError) {
-      showToast(res.content?.[0]?.text || `Permission ${decision} failed`);
+      showError(res.content?.[0]?.text || `Permission ${decision} failed`);
     } else {
       showToast(`Permission ${decision}`);
     }
     void pollOnce(true);
   } catch (err) {
-    showToast(`Failed: ${err.message}`);
+    showError(`Failed: ${err.message}`);
   }
 }
 
@@ -136,7 +136,7 @@ async function doSteer() {
     } catch (err) {
       els.promptInput.value = rawPrompt;
       renderComposer(worker);
-      showToast(`Send failed: ${err.message}`);
+      showError(`Send failed: ${err.message}`);
     }
     return;
   }
@@ -166,9 +166,9 @@ async function doSteer() {
         renderComposer(worker);
         const errText = res.content?.[0]?.text || "";
         if (errText.includes("PERMISSION_PENDING")) {
-          showToast(`@${mention.label} has a pending permission`);
+          showError(`@${mention.label} has a pending permission`);
         } else {
-          showToast(errText || `Failed to message @${mention.label}`);
+          showError(errText || `Failed to message @${mention.label}`);
         }
       } else {
         showToast(isBusy ? `Steered @${mention.label}` : `Sent to @${mention.label}`);
@@ -177,7 +177,7 @@ async function doSteer() {
     } catch (err) {
       els.promptInput.value = rawPrompt;
       renderComposer(worker);
-      showToast(`Error: ${err.message}`);
+      showError(`Error: ${err.message}`);
     }
     return;
   }
@@ -204,7 +204,7 @@ async function doSteer() {
     if (res && res.isError) {
       els.promptInput.value = rawPrompt;
       renderComposer(getActiveWorker());
-      showToast(res.content?.[0]?.text || "Steer rejected");
+      showError(res.content?.[0]?.text || "Steer rejected");
     } else {
       showToast(denyPending ? "Denied & steered" : "Steer queued");
     }
@@ -212,7 +212,7 @@ async function doSteer() {
   } catch (err) {
     els.promptInput.value = rawPrompt;
     renderComposer(getActiveWorker());
-    showToast(`Error: ${err.message}`);
+    showError(`Error: ${err.message}`);
   }
 }
 
@@ -254,7 +254,7 @@ async function doInterrupt() {
       if (res && res.isError) {
         els.promptInput.value = rawPrompt;
         renderComposer(getActiveWorker());
-        showToast(res.content?.[0]?.text || `Interrupt failed for @${mention.label}`);
+        showError(res.content?.[0]?.text || `Interrupt failed for @${mention.label}`);
       } else {
         showToast(`Interrupted & sent to @${mention.label}`);
       }
@@ -262,7 +262,7 @@ async function doInterrupt() {
     } catch (err) {
       els.promptInput.value = rawPrompt;
       renderComposer(getActiveWorker());
-      showToast(`Error: ${err.message}`);
+      showError(`Error: ${err.message}`);
     }
     return;
   }
@@ -287,7 +287,7 @@ async function doInterrupt() {
     if (res && res.isError) {
       els.promptInput.value = rawPrompt;
       renderComposer(getActiveWorker());
-      showToast(res.content?.[0]?.text || "Interrupt failed");
+      showError(res.content?.[0]?.text || "Interrupt failed");
     } else {
       showToast("Interrupted & sent");
     }
@@ -295,7 +295,7 @@ async function doInterrupt() {
   } catch (err) {
     els.promptInput.value = rawPrompt;
     renderComposer(getActiveWorker());
-    showToast(`Error: ${err.message}`);
+    showError(`Error: ${err.message}`);
   }
 }
 
@@ -306,7 +306,7 @@ async function applyConfig(override) {
   try {
     const res = await callServerTool("set_worker_config", payload);
     if (res && res.isError) {
-      showToast(res.content?.[0]?.text || "Config update failed");
+      showError(res.content?.[0]?.text || "Config update failed");
     } else {
       const warnings = res?.structuredContent?.warnings || [];
       if (warnings.length > 0) {
@@ -317,7 +317,7 @@ async function applyConfig(override) {
     }
     void pollOnce(true);
   } catch (err) {
-    showToast(`Config failed: ${err.message}`);
+    showError(`Config failed: ${err.message}`);
   }
 }
 
@@ -327,7 +327,7 @@ async function closeWorkerById(workerId) {
   try {
     const res = await callServerTool("close_worker", { worker_id: workerId });
     if (res && res.isError) {
-      showToast(res.content?.[0]?.text || "Close failed");
+      showError(res.content?.[0]?.text || "Close failed");
     } else {
       const current = state.workers.find((w) => w.worker_id === workerId);
       if (current) current.status = "closed";
@@ -345,6 +345,6 @@ async function closeWorkerById(workerId) {
     }
     void pollOnce(true);
   } catch (err) {
-    showToast(`Close failed: ${err.message}`);
+    showError(`Close failed: ${err.message}`);
   }
 }

@@ -67,6 +67,10 @@ document.addEventListener("keydown", (e) => {
   }
 });
 els.switchConvBtn.addEventListener("click", () => detachConversation());
+els.errorDismissBtn.addEventListener("click", () => {
+  dismissError();
+  if (!els.promptInput.disabled) els.promptInput.focus();
+});
 wireAboutDialog();
 
 els.promptInput.addEventListener("input", () => {

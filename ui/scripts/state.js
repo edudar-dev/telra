@@ -111,6 +111,7 @@ export function clearConversationCache() {
   state.pendingPermissions = [];
   state.permissionSelections.clear();
   state.announcedPermissions.clear();
+  if (typeof dismissError === "function" && typeof els !== "undefined") dismissError();
   state.lastConfigWorkerId = null;
   state.lastStreamKey = "";
   if (typeof els !== "undefined" && els.promptInput) {
