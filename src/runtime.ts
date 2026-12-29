@@ -179,12 +179,14 @@ export function writeRuntimeInfo(info: RuntimeInfo, runtimeDir = getRuntimeDir()
   return filePath;
 }
 
+export type LockFileState = "missing" | "live" | "stale";
+
 export function removeRuntimeInfo(runtimeDir = getRuntimeDir(), expectedToken?: string): void {
   const filePath = getRuntimeFilePath(runtimeDir);
   if (expectedToken) {
     try {
       const existing = readRuntimeInfo(runtimeDir);
-      if (existing && existing.token !== expectedToken) return;
+      if (!existing || existing.token !== expectedToken) return;
     } catch {
       return;
     }
@@ -196,9 +198,8 @@ export function removeRuntimeInfo(runtimeDir = getRuntimeDir(), expectedToken?: 
   }
 }
 
-export function readLockFile(lockPath: string): FileLockInfo | null {
+function parseLockFileContents(raw: string): FileLockInfo | null {
   try {
-    const raw = fs.readFileSync(lockPath, "utf8");
     const parsed = JSON.parse(raw) as Partial<FileLockInfo>;
     if (
       typeof parsed?.pid === "number" &&
@@ -216,24 +217,49 @@ export function readLockFile(lockPath: string): FileLockInfo | null {
   }
 }
 
-export function isLockFileStale(lockPath: string, now = Date.now()): boolean {
-  let stat: fs.Stats;
+export function readLockFile(lockPath: string): FileLockInfo | null {
   try {
-    stat = fs.statSync(lockPath);
+    return parseLockFileContents(fs.readFileSync(lockPath, "utf8"));
+  } catch {
+    return null;
+  }
+}
+
+export function inspectLockFile(lockPath: string, now = Date.now()): LockFileState {
+  let fd: number;
+  try {
+    fd = fs.openSync(lockPath, "r");
   } catch (err) {
     const code = (err as NodeJS.ErrnoException | undefined)?.code;
-    return code === "ENOENT";
+    if (code === "ENOENT") return "missing";
+    return "live";
   }
-  const info = readLockFile(lockPath);
-  if (info) {
-    return !isProcessAlive(info.pid);
+  try {
+    const stat = fs.fstatSync(fd);
+    const raw = fs.readFileSync(fd, "utf8");
+    const info = parseLockFileContents(raw);
+    if (info) {
+      return isProcessAlive(info.pid) ? "live" : "stale";
+    }
+    // Empty or unparseable lock file: give a fresh creator time to finish writing.
+    return now - stat.mtimeMs >= STALE_CORRUPT_LOCK_MS ? "stale" : "live";
+  } catch {
+    return "live";
+  } finally {
+    try {
+      fs.closeSync(fd);
+    } catch {
+      // Ignore close error.
+    }
   }
-  // Empty or unparseable lock file: give a fresh creator time to finish writing.
-  return now - stat.mtimeMs >= STALE_CORRUPT_LOCK_MS;
+}
+
+export function isLockFileStale(lockPath: string, now = Date.now()): boolean {
+  return inspectLockFile(lockPath, now) === "stale";
 }
 
 export function isLiveLockHeld(lockPath: string): boolean {
-  return !isLockFileStale(lockPath);
+  return inspectLockFile(lockPath) === "live";
 }
 
 function releaseLockIfOwned(lockPath: string, token: string): void {
@@ -297,7 +323,11 @@ function tryOpenLock(lockPath: string): FileLockHandle | null {
 function tryAcquireReclaimGuard(reclaimPath: string): FileLockHandle | null {
   const direct = tryOpenLock(reclaimPath);
   if (direct) return direct;
-  if (isLockFileStale(reclaimPath)) {
+  const state = inspectLockFile(reclaimPath);
+  if (state === "missing") {
+    return tryOpenLock(reclaimPath);
+  }
+  if (state === "stale") {
     try {
       fs.unlinkSync(reclaimPath);
     } catch {
@@ -312,7 +342,11 @@ export function tryAcquireFileLock(lockPath: string): FileLockHandle | null {
   const direct = tryOpenLock(lockPath);
   if (direct) return direct;
 
-  if (!isLockFileStale(lockPath)) {
+  const state = inspectLockFile(lockPath);
+  if (state === "missing") {
+    return tryOpenLock(lockPath);
+  }
+  if (state === "live") {
     return null;
   }
 
@@ -323,7 +357,11 @@ export function tryAcquireFileLock(lockPath: string): FileLockHandle | null {
   }
 
   try {
-    if (!isLockFileStale(lockPath)) {
+    const recheck = inspectLockFile(lockPath);
+    if (recheck === "missing") {
+      return tryOpenLock(lockPath);
+    }
+    if (recheck === "live") {
       return null;
     }
     try {
@@ -527,15 +565,24 @@ export async function ensureDaemonRunning(options?: {
       let childExited = false;
       let childSpawnError: Error | null = null;
 
-      const child = spawn(process.execPath, [daemonScript], {
-        detached: true,
-        windowsHide: true,
-        stdio: ["ignore", logFd, logFd],
-        env: {
-          ...process.env,
-          TELRA_RUNTIME_DIR: runtimeDir,
-        },
-      });
+      let child: ReturnType<typeof spawn>;
+      try {
+        child = spawn(process.execPath, [daemonScript], {
+          detached: true,
+          windowsHide: true,
+          stdio: ["ignore", logFd, logFd],
+          env: {
+            ...process.env,
+            TELRA_RUNTIME_DIR: runtimeDir,
+          },
+        });
+      } finally {
+        try {
+          fs.closeSync(logFd);
+        } catch {
+          // Ignore close error.
+        }
+      }
       const onExit = (code: number | null, signal: NodeJS.Signals | null) => {
         childExited = true;
         childExitCode = code;
@@ -548,7 +595,6 @@ export async function ensureDaemonRunning(options?: {
       child.once("exit", onExit);
       child.once("error", onError);
       child.unref();
-      fs.closeSync(logFd);
 
       try {
         while (Date.now() < deadline) {

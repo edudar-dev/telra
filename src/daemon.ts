@@ -13,8 +13,8 @@ import {
   getRuntimeDir,
   getSocketPath,
   isLiveLockHeld,
-  isLockFileStale,
   readLockFile,
+  readRuntimeInfo,
   removeRuntimeInfo,
   tryAcquireFileLock,
   writeRuntimeInfo,
@@ -77,6 +77,15 @@ function sendJson(res: http.ServerResponse, status: number, body: unknown): void
   res.end(payload);
 }
 
+function getOtherDaemonPid(runtimeDir: string): number | undefined {
+  try {
+    const pid = readRuntimeInfo(runtimeDir)?.pid;
+    return pid !== undefined && pid !== process.pid ? pid : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 async function acquireDaemonLock(runtimeDir: string): Promise<FileLockHandle> {
   const lockPath = getDaemonLockPath(runtimeDir);
   const reclaimPath = `${lockPath}.reclaim`;
@@ -84,8 +93,8 @@ async function acquireDaemonLock(runtimeDir: string): Promise<FileLockHandle> {
   while (true) {
     const lock = tryAcquireFileLock(lockPath);
     if (lock) return lock;
-    // Wait briefly only if a stale lock is actively being reclaimed by another starter.
-    if (Date.now() < deadline && (isLockFileStale(lockPath) || isLiveLockHeld(reclaimPath))) {
+    // Wait briefly when a lock is missing/stale or actively being reclaimed by another starter.
+    if (Date.now() < deadline && (!isLiveLockHeld(lockPath) || isLiveLockHeld(reclaimPath))) {
       await new Promise((r) => setTimeout(r, 20));
       continue;
     }
@@ -169,7 +178,7 @@ async function listenUnixSocketSafely(
     if (probe.status === "live") {
       throw new DaemonAlreadyRunningError(
         runtimeDir,
-        readLockFile(getDaemonLockPath(runtimeDir))?.pid,
+        getOtherDaemonPid(runtimeDir),
         "socket is already accepting connections",
       );
     }
@@ -189,10 +198,7 @@ async function listenUnixSocketSafely(
     } catch (retryErr) {
       const retryCode = (retryErr as NodeJS.ErrnoException | undefined)?.code;
       if (retryCode === "EADDRINUSE") {
-        throw new DaemonAlreadyRunningError(
-          runtimeDir,
-          readLockFile(getDaemonLockPath(runtimeDir))?.pid,
-        );
+        throw new DaemonAlreadyRunningError(runtimeDir, getOtherDaemonPid(runtimeDir));
       }
       throw retryErr;
     }

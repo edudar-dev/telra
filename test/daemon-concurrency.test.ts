@@ -13,7 +13,9 @@ import {
   ensureDaemonRunning,
   getDaemonLockPath,
   getDaemonStartLockPath,
+  getRuntimeFilePath,
   getSocketPath,
+  inspectLockFile,
   probeDaemonHealth,
   readLockFile,
   readRuntimeInfo,
@@ -183,7 +185,7 @@ describe("daemon startup concurrency and locking", () => {
         assert.equal(
           exit.code,
           0,
-          `losing daemon should exit cleanly with code 0, got ${JSON.stringify(exit)}`,
+          `losing daemon should exit cleanly with code 0, got ${JSON.stringify(exit)}, stderr=${JSON.stringify(stderrBuffers)}`,
         );
       }
 
@@ -219,12 +221,14 @@ describe("daemon startup concurrency and locking", () => {
 
       assert.equal((await probeDaemonHealth(daemon.info)).healthy, true);
       assert.equal(readRuntimeInfo(runtimeDir)?.token, daemon.info.token);
+
+      await daemon.close();
+      assert.equal(fs.existsSync(getSocketPath(runtimeDir)), false);
+      assert.equal(fs.existsSync(getDaemonLockPath(runtimeDir)), false);
     } finally {
       await daemon.close();
       fs.rmSync(runtimeDir, { recursive: true, force: true });
     }
-    assert.equal(fs.existsSync(getSocketPath(runtimeDir)), false);
-    assert.equal(fs.existsSync(getDaemonLockPath(runtimeDir)), false);
   });
 
   it("never unlinks the socket of a live daemon even when daemon.lock is missing", {
@@ -250,7 +254,8 @@ describe("daemon startup concurrency and locking", () => {
             sandbox: false,
             enableLoopbackMcp: false,
           }),
-        (err: unknown) => err instanceof DaemonAlreadyRunningError,
+        (err: unknown) =>
+          err instanceof DaemonAlreadyRunningError && err.existingPid !== process.pid,
       );
 
       assert.equal(fs.existsSync(socketPath), true);
@@ -332,7 +337,7 @@ describe("daemon startup concurrency and locking", () => {
         assert.equal(exit.code, 0);
       }
 
-      // Also verify ensureDaemonRunning returns the healthy daemon and clears stale start locks.
+      // Verify ensureDaemonRunning attaches to the healthy daemon that survived.
       const attached = await ensureDaemonRunning({ runtimeDir, startupTimeoutMs: 5_000 });
       assert.equal(attached.pid, healthyInfo.pid);
       assert.equal(attached.token, healthyInfo.token);
@@ -341,22 +346,49 @@ describe("daemon startup concurrency and locking", () => {
     }
   });
 
+  it("recovers ensureDaemonRunning from stale start and daemon locks", async () => {
+    const runtimeDir = makeRuntimeDir();
+    try {
+      const deadPid = await getDeadPid();
+      const staleLock = JSON.stringify({
+        pid: deadPid,
+        token: "stale-token",
+        createdAt: new Date(Date.now() - 10_000).toISOString(),
+      });
+      fs.writeFileSync(getDaemonLockPath(runtimeDir), staleLock, { mode: 0o600 });
+      fs.writeFileSync(`${getDaemonLockPath(runtimeDir)}.reclaim`, staleLock, { mode: 0o600 });
+      fs.writeFileSync(getDaemonStartLockPath(runtimeDir), staleLock, { mode: 0o600 });
+      fs.writeFileSync(`${getDaemonStartLockPath(runtimeDir)}.reclaim`, staleLock, { mode: 0o600 });
+
+      const info = await ensureDaemonRunning({ runtimeDir, startupTimeoutMs: 10_000 });
+      assert.equal((await probeDaemonHealth(info)).healthy, true);
+      assert.equal(readLockFile(getDaemonLockPath(runtimeDir))?.pid, info.pid);
+      assert.equal(fs.existsSync(getDaemonStartLockPath(runtimeDir)), false);
+      assert.equal(fs.existsSync(`${getDaemonStartLockPath(runtimeDir)}.reclaim`), false);
+    } finally {
+      await stopDaemonSafely(runtimeDir);
+    }
+  });
+
   it("reclaims aged empty lock files without stealing fresh ones", () => {
     const runtimeDir = makeRuntimeDir();
     try {
       const lockPath = getDaemonLockPath(runtimeDir);
+      assert.equal(inspectLockFile(lockPath), "missing");
       fs.writeFileSync(lockPath, "", { mode: 0o600 });
 
       // Fresh empty lock may still be written by its creator.
+      assert.equal(inspectLockFile(lockPath), "live");
       assert.equal(tryAcquireFileLock(lockPath), null);
 
       // Once aged past the grace period, it is reclaimed cleanly.
       const oldTime = new Date(Date.now() - 5_000);
       fs.utimesSync(lockPath, oldTime, oldTime);
+      assert.equal(inspectLockFile(lockPath), "stale");
       const acquired = tryAcquireFileLock(lockPath);
       assert.ok(acquired, "expected aged empty lock to be reclaimed");
       acquired.release();
-      assert.equal(fs.existsSync(lockPath), false);
+      assert.equal(inspectLockFile(lockPath), "missing");
     } finally {
       fs.rmSync(runtimeDir, { recursive: true, force: true });
     }
@@ -382,6 +414,12 @@ describe("daemon startup concurrency and locking", () => {
 
       removeRuntimeInfo(runtimeDir, "owner-token");
       assert.equal(readRuntimeInfo(runtimeDir), null);
+
+      // Unparseable runtime.json is preserved when expectedToken does not match.
+      const runtimeFile = getRuntimeFilePath(runtimeDir);
+      fs.writeFileSync(runtimeFile, "{not-json", { mode: 0o600 });
+      removeRuntimeInfo(runtimeDir, "owner-token");
+      assert.equal(fs.existsSync(runtimeFile), true);
     } finally {
       fs.rmSync(runtimeDir, { recursive: true, force: true });
     }
