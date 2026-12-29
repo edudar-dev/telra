@@ -658,7 +658,17 @@ async function startDaemonWithLock(
           );
         }
         const mode = rawMode as WaitMode;
-        const result = await manager.waitForEvent({ ids, timeoutSec, conversationId, mode });
+        // A wait whose client has gone must not mark a message as delivered.
+        const abandoned = new AbortController();
+        res.on("close", () => abandoned.abort());
+        const result = await manager.waitForEvent({
+          ids,
+          timeoutSec,
+          conversationId,
+          mode,
+          signal: abandoned.signal,
+        });
+        if (res.destroyed) return;
         sendJson(res, 200, result);
         return;
       }

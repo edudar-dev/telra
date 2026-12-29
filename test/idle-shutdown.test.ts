@@ -21,6 +21,7 @@ const IDLE_PERIOD_MS = 60_000;
 const SHORT_IDLE_PERIOD_MS = 300;
 const EXIT_DEADLINE_MS = 10_000;
 const POLL_MS = 20;
+const CLIENT_PATIENCE_MS = 200;
 
 async function until(condition: () => boolean, what: string): Promise<void> {
   const deadline = Date.now() + EXIT_DEADLINE_MS;
@@ -135,6 +136,26 @@ ${linger ? "setInterval(() => {}, 1_000);" : ""}`,
       assert.equal(fs.existsSync(file(runtimeDir)), false, file(runtimeDir));
     }
     await until(() => !isProcessAlive(acp.acpPid()), "the ACP process exits");
+  });
+
+  it("keeps a message to main that an abandoned wait never received", async () => {
+    daemon = await startDaemon({ runtimeDir, ...acpOptions(), idleTimeoutMs: IDLE_PERIOD_MS });
+    const { manager, info } = daemon;
+    const workerId = await spawnFinishedWorker(daemon);
+    const abandoned = daemonHttpRequest(
+      info,
+      "GET",
+      "/wait?conversation_id=c&mode=until_message&timeout=60",
+      undefined,
+      CLIENT_PATIENCE_MS,
+    );
+    await assert.rejects(abandoned, /timed out/);
+    await until(() => manager.listenerCount("main_message") === 0, "the wait is dropped");
+
+    await manager.handlePostMessage(workerId, "main", "done");
+    await manager.closeWorker(workerId);
+
+    assert.equal(manager.holdsUnfinishedWork(), true);
   });
 
   it("starts a new daemon for a call that arrives during an idle exit", async () => {

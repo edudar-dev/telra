@@ -1497,6 +1497,8 @@ export class WorkerManager extends EventEmitter {
     timeoutSec?: number;
     conversationId?: string;
     mode?: WaitMode;
+    /** Aborted when the caller has gone, so nothing is delivered to this wait. */
+    signal?: AbortSignal;
   }): Promise<{
     reason: "worker_idle" | "all_idle" | "worker_error" | "main_message" | "timeout";
     worker?: WorkerSummary;
@@ -1596,6 +1598,12 @@ export class WorkerManager extends EventEmitter {
         clearTimeout(timer);
         this.off("worker_status", onStatus);
         this.off("main_message", onMainMessage);
+        options?.signal?.removeEventListener("abort", onAbort);
+      };
+
+      const onAbort = () => {
+        cleanup();
+        resolve({ reason: "timeout", workers: listScoped() });
       };
 
       const onStatus = (workerId: string, status: WorkerStatus, summary: WorkerSummary) => {
@@ -1632,6 +1640,7 @@ export class WorkerManager extends EventEmitter {
 
       this.on("worker_status", onStatus);
       this.on("main_message", onMainMessage);
+      options?.signal?.addEventListener("abort", onAbort);
     });
   }
 }
