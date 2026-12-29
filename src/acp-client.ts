@@ -281,6 +281,13 @@ export class AcpClient {
 
     proc.on("error", (err) => {
       this.rejectPendingForProcess(proc, err);
+      if (this.proc === proc && proc.pid === undefined) {
+        this.initialized = false;
+        this.startPromise = null;
+        this.proc = null;
+        this.rl?.close();
+        this.rl = null;
+      }
     });
 
     await this.initialize();
@@ -528,7 +535,9 @@ export class AcpClient {
         },
         this.withDefaultTimeout(options),
       );
-      this.initialized = true;
+      if (proc !== null && this.proc === proc) {
+        this.initialized = true;
+      }
       return result;
     } catch (err) {
       if (err instanceof AcpTimeoutError && proc && this.proc === proc && !this.initialized) {
