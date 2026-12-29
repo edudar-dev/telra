@@ -660,7 +660,7 @@ describe("polling error handling and stale status", () => {
     assert.equal(warningsBar.getAttribute("role"), "status");
     assert.match(warningsBar.textContent, /Polling disconnected/);
     assert.match(warningsBar.textContent, /RPC timeout: poll_events/);
-    assert.match(warningsBar.textContent, /Close and reopen the Telra side pane to reconnect/);
+    assert.match(warningsBar.textContent, /Retrying automatically/);
     assert.doesNotMatch(warningsBar.textContent, /reload/i);
 
     const tabBtn = switcher.children[0]?.children[0];
@@ -780,10 +780,7 @@ describe("polling error handling and stale status", () => {
     });
     assert.equal(warningsBar.style.display, "block");
     assert.match(warningsBar.textContent, /Polling disconnected/);
-    assert.match(
-      warningsBar.textContent,
-      /MCP error: x+…\)\. Close and reopen the Telra side pane/,
-    );
+    assert.match(warningsBar.textContent, /MCP error: x+…\)\. Retrying automatically/);
     assert.ok(warningsBar.textContent.length < 220);
   });
 

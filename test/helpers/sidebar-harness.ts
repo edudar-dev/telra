@@ -10,6 +10,10 @@ export interface SidebarHarnessOptions {
   html?: string;
 }
 
+// The bridge arms this timer per request; it is not a poll timer.
+const RPC_TIMEOUT_MS = 20_000;
+const LONGEST_POLL_DELAY_MS = 30_000;
+
 export function createSidebarHarness(opts: SidebarHarnessOptions = {}) {
   const html = opts.html ?? assembleSidebarHtml();
   const scriptMatch = html.match(/<script>([\s\S]*?)<\/script>/);
@@ -155,6 +159,7 @@ export function createSidebarHarness(opts: SidebarHarnessOptions = {}) {
   const docListeners = new Map<string, Array<(...args: unknown[]) => void>>();
   const documentObj = {
     documentElement: docEl,
+    visibilityState: "visible",
     head: {
       appendChild: (node: Record<string, unknown>) => {
         headChildren.push(node);
@@ -178,10 +183,12 @@ export function createSidebarHarness(opts: SidebarHarnessOptions = {}) {
     querySelectorAll: () => [],
   };
 
+  const windowListeners = new Map<string, Array<() => void>>();
   const windowObj: Record<string, unknown> = {
     parent: parentObj,
     addEventListener: (type: string, fn: (event: { source: unknown; data: unknown }) => void) => {
       if (type === "message") messageListeners.push(fn);
+      else windowListeners.set(type, [...(windowListeners.get(type) ?? []), fn as () => void]);
     },
     matchMedia: () => ({
       matches: true,
@@ -195,11 +202,11 @@ export function createSidebarHarness(opts: SidebarHarnessOptions = {}) {
   };
 
   let nextTimerId = 1;
-  const pollTimers = new Map<number, () => void>();
+  const pollTimers = new Map<number, { fn: () => void; ms: number }>();
   const fakeSetTimeout = (fn: () => void, ms?: number) => {
     const id = nextTimerId++;
-    if (typeof ms === "number" && ms > 0 && ms <= 2000) {
-      pollTimers.set(id, fn);
+    if (typeof ms === "number" && ms > 0 && ms <= LONGEST_POLL_DELAY_MS && ms !== RPC_TIMEOUT_MS) {
+      pollTimers.set(id, { fn, ms });
     }
     return id;
   };
@@ -276,7 +283,14 @@ export function createSidebarHarness(opts: SidebarHarnessOptions = {}) {
     runPollTimer: () => {
       const fns = Array.from(pollTimers.values());
       pollTimers.clear();
-      for (const fn of fns) fn();
+      for (const { fn } of fns) fn();
+    },
+    pendingPollDelays: () => Array.from(pollTimers.values(), (t) => t.ms),
+    dispatchWindow: (type: string) => {
+      for (const fn of windowListeners.get(type) ?? []) fn();
+    },
+    setVisibility: (visibility: "visible" | "hidden") => {
+      documentObj.visibilityState = visibility;
     },
     triggerSystemThemeChange,
     dispatchDoc: (type: string, event: Record<string, unknown> = {}) => {

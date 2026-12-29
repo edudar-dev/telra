@@ -53,7 +53,8 @@ token burn.
    `ui/styles/` and `ui/scripts/`. It is mounted with `type: "aux_pane"`,
    `title: "Telra"`, `tabKey: "resourceUri"`, `hideFloatingComposer: true`, and uses a
    single deduplicated polling loop (400ms active / 1500ms idle) with at most one
-   `poll_events` call in flight.
+   `poll_events` call in flight. After repeated failures it backs off (1s, doubling to a
+   30s cap) and also retries on focus, visibility regain and host context changes.
 5. **Thin CLI Waiter (`bin/telra-ctl`):** Connects to the daemon socket for `wait`,
    `list`, `close`, `status`, and `stop-daemon`, auto-scoping to
    `ANTIGRAVITY_CONVERSATION_ID` (override with `--conversation-id <id>` or `--all`).

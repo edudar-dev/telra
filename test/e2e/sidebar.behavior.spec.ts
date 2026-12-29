@@ -1334,7 +1334,7 @@ test.describe("Telra sidebar behavior", () => {
     await expect(warningsBar).toBeVisible();
     await expect(warningsBar).toContainText("Polling disconnected");
     await expect(warningsBar).toContainText("RPC connection lost");
-    await expect(warningsBar).toContainText("Close and reopen the Telra side pane to reconnect");
+    await expect(warningsBar).toContainText("Retrying automatically");
     await expect(activeDot).toHaveClass(/stale/);
     const staleAnim = await activeDot.evaluate((el) => getComputedStyle(el).animationName);
     expect(staleAnim).toBe("none");
@@ -1373,6 +1373,49 @@ test.describe("Telra sidebar behavior", () => {
     await expect(activeDot).not.toHaveClass(/stale/);
     await expect(timer).toContainText("Worked for");
     await expect(timer).not.toHaveClass(/stale/);
+    await harness.assertNoHorizontalOverflow();
+    harness.assertHealthy();
+  });
+
+  test("reconnects on its own after backing off, and at once when the pane regains focus", async ({
+    page,
+  }) => {
+    let failing = false;
+    const harness = await mountSidebar(page, {
+      initialPoll: makePollPayload({
+        workers: [{ ...WORKER_AUTH, status: "running", last_seq: 1 }],
+        active_worker_id: WORKER_AUTH.worker_id,
+      }),
+      onToolCall: (name) => {
+        if (name !== "poll_events" || !failing) return undefined;
+        return { isError: true, content: [{ type: "text", text: "daemon restarting" }] };
+      },
+    });
+    const warningsBar = harness.frame.locator("#warningsBar");
+
+    failing = true;
+    await expect(warningsBar).toContainText("Retrying automatically (attempt 1)");
+    await expect(warningsBar).not.toContainText("Close and reopen");
+
+    // Recovery needs no user action.
+    failing = false;
+    await expect(warningsBar).toBeHidden();
+
+    // Fast-forward a dead binding through its backoff until the cap.
+    failing = true;
+    await expect(warningsBar).toContainText("(attempt 1)");
+    for (const [index, delayMs] of [1000, 2000, 4000, 8000, 16000].entries()) {
+      await page.clock.runFor(delayMs);
+      await expect(warningsBar).toContainText(`(attempt ${index + 2})`);
+    }
+    await expect(warningsBar).toContainText(
+      "Close and reopen the Telra side pane if this persists",
+    );
+
+    // The next timed retry is 30s away, so only the focus event can recover within the timeout.
+    failing = false;
+    await harness.frame.locator("html").evaluate(() => window.dispatchEvent(new Event("focus")));
+    await expect(warningsBar).toBeHidden();
     await harness.assertNoHorizontalOverflow();
     harness.assertHealthy();
   });
