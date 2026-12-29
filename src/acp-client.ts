@@ -207,7 +207,7 @@ export class AcpClient {
 
   async ensureStarted(): Promise<void> {
     if (this.isAlive && this.initialized) return;
-    if (this.startPromise) {
+    if (this.startPromise !== null) {
       await this.startPromise;
       return;
     }
