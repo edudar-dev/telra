@@ -46,10 +46,17 @@ export interface MockEvent {
   target_seq?: number;
 }
 
+export interface MockPermissionOption {
+  optionId: string;
+  name?: string;
+  kind?: string;
+}
+
 export interface MockPermission {
   request_id: string;
   tool_call_id: string;
   title: string;
+  options?: MockPermissionOption[];
 }
 
 export interface MockConversation {

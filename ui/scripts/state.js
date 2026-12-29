@@ -9,6 +9,7 @@ export const state = {
   eventsByWorker: new Map(),
   cursorByWorker: new Map(),
   pendingPermissions: [],
+  permissionSelections: new Map(),
   pollInFlight: false,
   pendingRepoll: false,
   pollTimer: null,
@@ -107,6 +108,7 @@ export function clearConversationCache() {
   state.eventsByWorker.clear();
   state.cursorByWorker.clear();
   state.pendingPermissions = [];
+  state.permissionSelections.clear();
   state.lastConfigWorkerId = null;
   state.lastStreamKey = "";
   if (typeof els !== "undefined" && els.promptInput) {

@@ -40,7 +40,7 @@ token burn.
 ## Screenshots
 
 <p>
-  <img alt="Inline permission card showing Allow and Deny buttons for a pending shell command alongside multiple worker tabs" src="docs/images/permission-card.png" width="280">
+  <img alt="Inline permission card showing numbered approval choices with Skip and Submit buttons for a pending shell command alongside multiple worker tabs" src="docs/images/permission-card.png" width="280">
   <img alt="Model picker popover with the side-by-side Thinking effort flyout open" src="docs/images/model-popover.png" width="280">
   <img alt="About Telra dialog showing build version, connection health, daemon diagnostics, and Copy diagnostics" src="docs/images/about-dialog.png" width="280">
 </p>

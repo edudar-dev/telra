@@ -175,13 +175,24 @@ describe("ui/scripts/format.js", () => {
     assert.equal(fmt.extractConversationId(null), "");
   });
 
-  it("parses permission titles for command cards and generic permission fallbacks", async () => {
+  it("parses permission titles and builds choice lists matching backend options", async () => {
     const fmt = await loadUiModule<{
       parsePermissionDisplay: (perm: { title?: string; tool_call_id?: string } | null) => {
         kind: string;
         heading: string;
         detail: string;
       };
+      buildPermissionChoices: (perm: {
+        title?: string;
+        tool_call_id?: string;
+        options?: Array<{ optionId: string; name?: string; kind?: string }>;
+      }) => Array<{
+        key: string;
+        decision: string;
+        label: string;
+        emphasis?: string;
+        hint?: string;
+      }>;
     }>("format");
 
     assert.deepEqual(
@@ -190,40 +201,65 @@ describe("ui/scripts/format.js", () => {
       }),
       {
         kind: "command",
-        heading: "Run command",
+        heading: "Allow command?",
         detail: "npm run db:migrate -- --dry-run --env=staging",
       },
     );
     assert.deepEqual(fmt.parsePermissionDisplay({ title: "Run command: git status" }), {
       kind: "command",
-      heading: "Run command",
+      heading: "Allow command?",
       detail: "git status",
     });
     assert.deepEqual(fmt.parsePermissionDisplay({ title: "Run shell command:\necho a\necho b" }), {
       kind: "command",
-      heading: "Run command",
+      heading: "Allow command?",
       detail: "echo a\necho b",
     });
     assert.deepEqual(fmt.parsePermissionDisplay({ title: "Run shell command" }), {
       kind: "permission",
-      heading: "Permission required",
+      heading: "Allow this action?",
       detail: "Run shell command",
     });
     assert.deepEqual(fmt.parsePermissionDisplay({ title: "Run shell command:   " }), {
       kind: "permission",
-      heading: "Permission required",
+      heading: "Allow this action?",
       detail: "Run shell command:",
     });
     assert.deepEqual(fmt.parsePermissionDisplay({ tool_call_id: "tc-edit-1" }), {
       kind: "permission",
-      heading: "Permission required",
+      heading: "Allow this action?",
       detail: "tc-edit-1",
     });
     assert.deepEqual(fmt.parsePermissionDisplay(null), {
       kind: "permission",
-      heading: "Permission required",
+      heading: "Allow this action?",
       detail: "Tool approval",
     });
+
+    assert.deepEqual(fmt.buildPermissionChoices({ title: "Run shell command: npm test" }), [
+      { key: "allow", decision: "allow", label: "Yes, allow this time" },
+      { key: "deny", decision: "deny", label: "No", hint: "(tell the agent what to do instead)" },
+    ]);
+    assert.deepEqual(
+      fmt.buildPermissionChoices({
+        title: "Run shell command: printf hi",
+        options: [
+          { optionId: "allow_once", kind: "allow_once", name: "Allow" },
+          { optionId: "allow_always", kind: "allow_always", name: "Always allow" },
+          { optionId: "reject_once", kind: "reject_once", name: "Deny" },
+        ],
+      }),
+      [
+        { key: "allow", decision: "allow", label: "Yes, allow this time" },
+        {
+          key: "always:allow_always",
+          decision: "allow_always",
+          label: "Yes, and always allow ",
+          emphasis: "'printf'",
+        },
+        { key: "deny", decision: "deny", label: "No", hint: "(tell the agent what to do instead)" },
+      ],
+    );
   });
 });
 

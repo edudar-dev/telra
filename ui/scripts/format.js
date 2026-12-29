@@ -140,6 +140,7 @@ export function formatInitErrorWarning(initError) {
 }
 
 const SHELL_COMMAND_PREFIX_RE = /^run(?:\s+shell)?\s+command\s*:\s*([\s\S]+)$/i;
+const SIMPLE_CMD_TOKEN_RE = /^[a-zA-Z0-9._-]+$/;
 
 export function parsePermissionDisplay(perm) {
   const rawTitle =
@@ -152,13 +153,98 @@ export function parsePermissionDisplay(perm) {
   if (match && match[1].trim()) {
     return {
       kind: "command",
-      heading: "Run command",
+      heading: "Allow command?",
       detail: match[1].trim(),
     };
   }
   return {
     kind: "permission",
-    heading: "Permission required",
+    heading: "Allow this action?",
     detail: rawTitle,
   };
+}
+
+export function buildPermissionChoices(perm, display = parsePermissionDisplay(perm)) {
+  const opts = Array.isArray(perm && perm.options) ? perm.options : [];
+  const isAllowOnce = (o) =>
+    o &&
+    (o.kind === "allow_once" ||
+      (o.kind !== "allow_always" && /allow_once/i.test(String(o.optionId || ""))));
+  const isAllowAlways = (o) =>
+    o &&
+    (o.kind === "allow_always" ||
+      (/always/i.test(String(o.optionId || "")) &&
+        /allow/i.test(`${o.optionId || ""} ${o.name || ""}`)));
+  const isReject = (o) =>
+    o &&
+    (o.kind === "reject_once" ||
+      o.kind === "reject_always" ||
+      /reject|deny/i.test(String(o.optionId || "")));
+
+  const allowOnceOpt = opts.find(isAllowOnce);
+  const allowAlwaysOpts = opts.filter(isAllowAlways);
+  const rejectOpt = opts.find(isReject);
+
+  const allowOnceDecision =
+    allowOnceOpt && allowOnceOpt.optionId && allowOnceOpt.optionId !== "allow_once"
+      ? allowOnceOpt.optionId
+      : "allow";
+  const rejectDecision =
+    rejectOpt &&
+    rejectOpt.optionId &&
+    rejectOpt.optionId !== "reject_once" &&
+    rejectOpt.optionId !== "deny"
+      ? rejectOpt.optionId
+      : "deny";
+
+  const choices = [
+    {
+      key: "allow",
+      decision: allowOnceDecision,
+      label: "Yes, allow this time",
+    },
+  ];
+
+  const firstToken =
+    display.kind === "command" ? display.detail.split(/\s+/)[0] || "" : "";
+  const safeCmd = SIMPLE_CMD_TOKEN_RE.test(firstToken) ? firstToken : "";
+
+  if (allowAlwaysOpts.length === 1) {
+    const opt = allowAlwaysOpts[0];
+    const decision =
+      opt.optionId && opt.optionId !== "allow_always" ? opt.optionId : "allow_always";
+    choices.push(
+      safeCmd
+        ? {
+            key: `always:${decision}`,
+            decision,
+            label: "Yes, and always allow ",
+            emphasis: `'${safeCmd}'`,
+          }
+        : {
+            key: `always:${decision}`,
+            decision,
+            label:
+              opt.name && opt.name.trim() ? opt.name.trim() : "Yes, and always allow",
+          },
+    );
+  } else {
+    for (const opt of allowAlwaysOpts) {
+      if (!opt.optionId) continue;
+      choices.push({
+        key: `always:${opt.optionId}`,
+        decision: opt.optionId,
+        label: opt.name && opt.name.trim() ? opt.name.trim() : "Yes, and always allow",
+      });
+    }
+  }
+
+  choices.push({
+    key: "deny",
+    decision: rejectDecision,
+    label: "No",
+    hint: "(tell the agent what to do instead)",
+  });
+
+  return choices;
 }
