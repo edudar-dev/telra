@@ -504,6 +504,11 @@ async function checkExistingDaemon(runtimeDir: string): Promise<RuntimeInfo | nu
   if (probe.healthy) {
     return existing;
   }
+  // A daemon removes runtime.json before it stops listening, so the probe can fail
+  // because it was shutting down; that one is gone, not unhealthy.
+  if (readRuntimeInfo(runtimeDir)?.token !== existing.token) {
+    return null;
+  }
   if (probe.errorCode === "EPERM" || probe.errorCode === "EACCES") {
     throw new Error(
       `Existing telra daemon (pid=${existing.pid}, runtimeDir=${runtimeDir}) is unreachable (${probe.errorCode}): ${probe.errorMessage}. Refusing to overwrite live daemon state.`,

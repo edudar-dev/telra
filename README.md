@@ -58,6 +58,12 @@ Inline permission request, model and thinking-effort picker, and the About dialo
    bytes). Owns the warm `agy acp --sandbox` process (set
    `TELRA_PROCESS_PER_SESSION=1` or pass `--process-per-session` for crash isolation),
    the loopback HTTP MCP bus (`src/loopback-mcp.ts`), and append-only worker event logs.
+   It exits by itself, stopping `agy acp`, once it has been idle for 30 minutes (see
+   `TELRA_IDLE_TIMEOUT_MS`), and the next call starts a new one. Idle means no open
+   worker (a finished one counts until it is closed), no message to `main` still
+   undelivered, and no request, including a `telra-ctl wait` in progress. An open sidebar
+   polls, so it keeps the daemon running. What the daemon still holds of closed workers
+   goes with it.
 2. **Thin Stdio MCP Server (`src/mcp-server.ts`):** Stateless JSON-RPC 2.0 proxy over the
    daemon socket exposing model-visible orchestration tools, app-only
    (`_meta.ui.visibility: ["app"]`) sidebar tools, and the `ui://telra/sidebar.html`
@@ -110,7 +116,7 @@ hook injects.
   closes the worker and hides it from the sidebar. Its event log is dropped;
   `get_worker_result` still returns the end of its latest answer (up to 32 KiB) and its
   last 100 tool calls and modified files. The daemon keeps the 100 most recently closed
-  workers.
+  workers, until it exits.
 - **`open_workers_pane`**: opens or focuses the **Telra** sidebar without spawning.
 
 ### App-only (sidebar UI)
@@ -183,8 +189,8 @@ $bin = "$env:USERPROFILE\.gemini\config\plugins\telra\bin"
 ### Upgrade
 
 Run the `agy plugin install` command you installed with again; it replaces the installed
-copy. Then stop the old background daemon so the next call starts the new one (this ends
-running workers):
+copy. The old background daemon keeps running the old code until it exits when idle. To
+switch to the new one right away, stop it (this ends running workers):
 
 macOS / Linux:
 
@@ -304,6 +310,8 @@ requests are not scanned. Dependabot proposes Actions and npm updates weekly.
 
 ## Environment Variables
 
+- `TELRA_IDLE_TIMEOUT_MS`: How long the daemon must be idle before it exits (defaults to
+  `1800000`, 30 minutes; set `0` to disable). It takes effect when a daemon starts.
 - `TELRA_PROCESS_PER_SESSION=1`: Run a separate `agy acp` process per worker session for
   crash isolation.
 - `TELRA_TRANSPORT=tcp`: Force `127.0.0.1` loopback HTTP instead of a Unix domain

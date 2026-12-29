@@ -312,6 +312,14 @@ export class WorkerManager extends EventEmitter {
     this.started = false;
   }
 
+  /** Whether exiting now would lose a worker, its result or a message to `main`. */
+  holdsUnfinishedWork(): boolean {
+    return (
+      Array.from(this.workers.values()).some((worker) => worker.status !== "closed") ||
+      this.mainInbox.some((message) => !this.waiterDeliveredIds.has(message.id))
+    );
+  }
+
   get loopbackMcpUrl(): string | null {
     return this.loopbackMcp?.url ?? null;
   }
