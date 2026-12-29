@@ -476,6 +476,113 @@ rl.on("line", (line) => {
       await client.close();
     }
   });
+
+  it("does not invoke onExit for a stale process exiting after initialize timeout and restart", async () => {
+    const script = `
+const fs = require("node:fs");
+const readline = require("node:readline");
+const countFile = process.argv[1];
+const count = fs.existsSync(countFile) ? Number(fs.readFileSync(countFile, "utf8")) + 1 : 1;
+fs.writeFileSync(countFile, String(count));
+if (count === 1) {
+  process.on("SIGTERM", () => {
+    setTimeout(() => process.exit(0), 180);
+  });
+}
+const rl = readline.createInterface({ input: process.stdin });
+rl.on("line", (line) => {
+  const msg = JSON.parse(line);
+  if (msg.method === "initialize" && count >= 2) {
+    process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { protocolVersion: 1 } }) + "\\n");
+  }
+});
+`;
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "telra-stale-exit-"));
+    const countFile = path.join(tmpDir, "count");
+    const exitCalls: Array<{ code: number | null; signal: NodeJS.Signals | null }> = [];
+    const client = new AcpClient({
+      command: process.execPath,
+      args: ["-e", script, countFile],
+      requestTimeoutMs: 400,
+      onExit: (code, signal) => {
+        exitCalls.push({ code, signal });
+      },
+    });
+    try {
+      await assert.rejects(() => client.ensureStarted(), AcpTimeoutError);
+      // Restart immediately while proc1 is still delaying its SIGTERM exit.
+      await client.ensureStarted();
+      await new Promise((resolve) => setTimeout(resolve, 350));
+      assert.deepEqual(exitCalls, []);
+      assert.equal(client.isAlive, true);
+    } finally {
+      await client.close();
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it("coalesces concurrent ensureStarted() calls into a single initialize request", async () => {
+    const script = `
+const readline = require("node:readline");
+let initCount = 0;
+const rl = readline.createInterface({ input: process.stdin });
+rl.on("line", (line) => {
+  const msg = JSON.parse(line);
+  if (msg.method === "initialize") {
+    initCount += 1;
+    setTimeout(() => {
+      process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { protocolVersion: 1 } }) + "\\n");
+    }, 150);
+  } else if (msg.method === "test/count") {
+    process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { initCount } }) + "\\n");
+  }
+});
+`;
+    const client = new AcpClient({
+      command: process.execPath,
+      args: ["-e", script],
+      requestTimeoutMs: 2_000,
+    });
+    try {
+      await Promise.all([client.ensureStarted(), client.ensureStarted(), client.ensureStarted()]);
+      const countRes = await client.request<{ initCount: number }>("test/count");
+      assert.equal(countRes.initCount, 1);
+    } finally {
+      await client.close();
+    }
+  });
+
+  it("ignores non-finite timeoutMs instead of overflowing setTimeout to 1ms", async () => {
+    const script = `
+const readline = require("node:readline");
+const rl = readline.createInterface({ input: process.stdin });
+rl.on("line", (line) => {
+  const msg = JSON.parse(line);
+  if (msg.method === "initialize") {
+    process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { protocolVersion: 1 } }) + "\\n");
+  } else if (msg.method === "session/new") {
+    setTimeout(() => {
+      process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { sessionId: "inf-ok" } }) + "\\n");
+    }, 80);
+  }
+});
+`;
+    const client = new AcpClient({
+      command: process.execPath,
+      args: ["-e", script],
+      requestTimeoutMs: 2_000,
+    });
+    try {
+      await client.ensureStarted();
+      const res = await client.newSession(
+        { cwd: process.cwd() },
+        { timeoutMs: Number.POSITIVE_INFINITY },
+      );
+      assert.equal(res.sessionId, "inf-ok");
+    } finally {
+      await client.close();
+    }
+  });
 });
 
 describe("resolveSpawnCommand", () => {

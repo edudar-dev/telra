@@ -181,13 +181,16 @@ export class WorkerManager extends EventEmitter {
       this.loopbackMcp = new LoopbackMcpServer({
         postMessage: (senderId, recipient, body) =>
           this.handlePostMessage(senderId, recipient, body),
-        spawnWorker: (callerId, input) => {
+        spawnWorker: (callerId, input, options) => {
           const caller = this.getBusCallerOrThrow(callerId);
-          return this.spawnWorker({
-            ...input,
-            conversation_id: caller.conversationId,
-            parent_worker_id: caller.workerId,
-          });
+          return this.spawnWorker(
+            {
+              ...input,
+              conversation_id: caller.conversationId,
+              parent_worker_id: caller.workerId,
+            },
+            options,
+          );
         },
         followUpWorker: (callerId, workerId, prompt, interrupt) => {
           const caller = this.getBusCallerOrThrow(callerId);

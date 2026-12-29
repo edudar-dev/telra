@@ -218,6 +218,15 @@ export async function startDaemon(options: DaemonServerOptions = {}): Promise<Ru
             signal: abortController.signal,
           });
           if (res.destroyed || res.writableEnded) {
+            if (!res.writableEnded) {
+              try {
+                await manager.closeWorker(result.worker_id, result.conversation_id);
+              } catch (closeErr) {
+                if (!(closeErr instanceof WorkerError && closeErr.code === "WORKER_NOT_FOUND")) {
+                  throw closeErr;
+                }
+              }
+            }
             return;
           }
           sendJson(res, 200, result);

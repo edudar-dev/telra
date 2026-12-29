@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { AcpTimeoutError } from "../src/acp-client.ts";
 import { startDaemon } from "../src/daemon.ts";
+import { LoopbackMcpServer } from "../src/loopback-mcp.ts";
 import { daemonHttpRequest } from "../src/runtime.ts";
 
 const SLOW_SPAWN_ACP_SCRIPT = `
@@ -303,6 +305,95 @@ describe("spawn_worker timeouts and disconnect cancellation", () => {
     } finally {
       await daemon.close();
       fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it("cancels loopback spawn_worker when the HTTP caller disconnects before completion", async () => {
+    let sawSignal: AbortSignal | undefined;
+    let aborted = false;
+    let closeWorkerCalls = 0;
+
+    const bus = new LoopbackMcpServer({
+      postMessage: () => ({ ok: true, delivered: "main_inbox", message_id: "m1" }),
+      spawnWorker: (_callerId, _input, options) =>
+        new Promise((resolve, reject) => {
+          sawSignal = options?.signal;
+          const timer = setTimeout(() => {
+            resolve({
+              worker_id: "w-late",
+              name: "late",
+              conversation_id: "conv-bus",
+              depth: 1,
+              status: "running",
+              warnings: [],
+            });
+          }, 400);
+          options?.signal?.addEventListener(
+            "abort",
+            () => {
+              aborted = true;
+              clearTimeout(timer);
+              reject(new Error("aborted"));
+            },
+            { once: true },
+          );
+        }),
+      followUpWorker: () => ({ worker_id: "w1", status: "running", mode: "steer", seq: 1 }),
+      getWorkerResult: () => {
+        throw new Error("unused");
+      },
+      listWorkers: () => ({ conversation_id: "conv-bus", workers: [] }),
+      closeWorker: () => {
+        closeWorkerCalls += 1;
+        return { worker_id: "w-late", status: "closed" };
+      },
+    });
+
+    const url = await bus.start();
+    const token = bus.registerWorker("w-parent");
+    try {
+      const payload = JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "tools/call",
+        params: {
+          name: "spawn_worker",
+          arguments: { prompt: "slow child task" },
+        },
+      });
+      await new Promise<void>((resolve) => {
+        const parsed = new URL(url);
+        const req = http.request(
+          {
+            host: parsed.hostname,
+            port: parsed.port,
+            path: parsed.pathname,
+            method: "POST",
+            headers: {
+              Authorization: `Bearer ${token}`,
+              "Content-Type": "application/json",
+              "Content-Length": String(Buffer.byteLength(payload)),
+            },
+          },
+          () => {},
+        );
+        req.on("error", () => {
+          // Expected when client destroys the socket.
+        });
+        req.write(payload);
+        req.end();
+        setTimeout(() => {
+          req.destroy();
+          resolve();
+        }, 120);
+      });
+
+      await delay(450);
+      assert.ok(sawSignal, "expected AbortSignal to be passed to loopback spawnWorker");
+      assert.equal(aborted, true);
+      assert.equal(closeWorkerCalls, 0);
+    } finally {
+      await bus.close();
     }
   });
 });

@@ -193,6 +193,7 @@ export class AcpClient {
     }
   >();
   private initialized = false;
+  private startPromise: Promise<void> | null = null;
   private options: AcpClientOptions;
   private closed = false;
 
@@ -205,6 +206,24 @@ export class AcpClient {
   }
 
   async ensureStarted(): Promise<void> {
+    if (this.isAlive && this.initialized) return;
+    if (this.startPromise) {
+      await this.startPromise;
+      return;
+    }
+
+    const promise = this.startInternal();
+    this.startPromise = promise;
+    try {
+      await promise;
+    } finally {
+      if (this.startPromise === promise) {
+        this.startPromise = null;
+      }
+    }
+  }
+
+  private async startInternal(): Promise<void> {
     if (this.isAlive && this.initialized) return;
     if (this.isAlive && !this.initialized) {
       await this.initialize();
@@ -252,11 +271,12 @@ export class AcpClient {
       this.rejectPendingForProcess(proc, err);
       if (this.proc === proc) {
         this.initialized = false;
+        this.startPromise = null;
         this.proc = null;
         this.rl?.close();
         this.rl = null;
+        this.options.onExit?.(code, signal);
       }
-      this.options.onExit?.(code, signal);
     });
 
     proc.on("error", (err) => {
@@ -279,6 +299,7 @@ export class AcpClient {
   private terminateProcess(proc: ChildProcessWithoutNullStreams): void {
     if (this.proc === proc) {
       this.initialized = false;
+      this.startPromise = null;
       this.proc = null;
       if (this.rl) {
         this.rl.close();
@@ -423,7 +444,9 @@ export class AcpClient {
     }
     const id = this.nextId++;
     const timeoutMs =
-      typeof options?.timeoutMs === "number" && options.timeoutMs > 0
+      typeof options?.timeoutMs === "number" &&
+      Number.isFinite(options.timeoutMs) &&
+      options.timeoutMs > 0
         ? options.timeoutMs
         : undefined;
     const signal = options?.signal;
@@ -588,6 +611,7 @@ export class AcpClient {
     const proc = this.proc;
     this.proc = null;
     this.initialized = false;
+    this.startPromise = null;
     if (this.rl) {
       this.rl.close();
       this.rl = null;
