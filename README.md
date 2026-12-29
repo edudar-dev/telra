@@ -107,7 +107,10 @@ hook injects.
   modified files, tool call summary, warnings, error and its pending messages to `main`.
   A result over 256 KiB is cut, with a `... [truncated ...]` marker.
 - **`close_worker`** (`worker_id`): cancels any active turn and open permission requests,
-  closes the worker and hides it from the sidebar.
+  closes the worker and hides it from the sidebar. Its event log is dropped;
+  `get_worker_result` still returns the end of its latest answer (up to 32 KiB) and its
+  last 100 tool calls and modified files. The daemon keeps the 100 most recently closed
+  workers.
 - **`open_workers_pane`**: opens or focuses the **Telra** sidebar without spawning.
 
 ### App-only (sidebar UI)
