@@ -1,6 +1,11 @@
 import crypto from "node:crypto";
 import { EventEmitter } from "node:events";
-import { AcpClient, pickPermissionOption, type AcpMcpServerHttp } from "./acp-client.ts";
+import {
+  AcpClient,
+  AcpTimeoutError,
+  pickPermissionOption,
+  type AcpMcpServerHttp,
+} from "./acp-client.ts";
 import { loadAgentRole } from "./agent-roles.ts";
 import { LoopbackMcpServer } from "./loopback-mcp.ts";
 import { applySessionUpdate } from "./session-updates.ts";
@@ -58,6 +63,43 @@ export interface WorkerManagerOptions {
   maxSpawnDepth?: number;
   agentsDir?: string;
   cancelSettleTimeoutMs?: number;
+  acpRequestTimeoutMs?: number;
+}
+
+function createSpawnCancelledError(signal?: AbortSignal): WorkerError {
+  const reason: unknown = signal?.reason;
+  const message =
+    reason instanceof Error
+      ? reason.message
+      : typeof reason === "string" && reason.trim()
+        ? reason.trim()
+        : "Spawn cancelled before completion";
+  return new WorkerError("SPAWN_CANCELLED", message, undefined, 499);
+}
+
+function raceWithAbort<T>(promise: Promise<T>, signal?: AbortSignal): Promise<T> {
+  if (!signal) return promise;
+  if (signal.aborted) {
+    void promise.catch(() => {});
+    return Promise.reject(createSpawnCancelledError(signal));
+  }
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => {
+      void promise.catch(() => {});
+      reject(createSpawnCancelledError(signal));
+    };
+    signal.addEventListener("abort", onAbort, { once: true });
+    void promise.then(
+      (value) => {
+        signal.removeEventListener("abort", onAbort);
+        resolve(value);
+      },
+      (err) => {
+        signal.removeEventListener("abort", onAbort);
+        reject(err);
+      },
+    );
+  });
 }
 
 const MODE_PERMISSIVENESS: Record<WorkerMode, number> = {
@@ -101,6 +143,7 @@ export class WorkerManager extends EventEmitter {
       env: options.acpEnv,
       sandbox: options.sandbox ?? true,
       processPerSession: options.processPerSession ?? false,
+      requestTimeoutMs: options.acpRequestTimeoutMs,
       onSessionUpdate: (params) => this.handleSessionUpdate(params),
       onPermissionRequest: (id, params) => this.handlePermissionRequest(id, params),
       onStderr: (line) => {
@@ -378,6 +421,7 @@ export class WorkerManager extends EventEmitter {
   private async applyOrderedConfig(
     worker: WorkerRecord,
     config: WorkerConfigInput,
+    signal?: AbortSignal,
   ): Promise<string[]> {
     const ordered = extractOrderedConfigEntries(config);
     const warnings: string[] = [];
@@ -386,14 +430,23 @@ export class WorkerManager extends EventEmitter {
       if (!this.isWorkerActive(worker)) {
         break;
       }
+      if (signal?.aborted) {
+        throw createSpawnCancelledError(signal);
+      }
       try {
-        await this.acp.setConfigOption({
-          sessionId: worker.sessionId,
-          configId: key,
-          value,
-        });
+        await this.acp.setConfigOption(
+          {
+            sessionId: worker.sessionId,
+            configId: key,
+            value,
+          },
+          signal ? { signal } : undefined,
+        );
         if (!this.isWorkerActive(worker)) {
           break;
+        }
+        if (signal?.aborted) {
+          throw createSpawnCancelledError(signal);
         }
         if (key === "model") worker.model = value;
         if (key === "thought_level") worker.thoughtLevel = value;
@@ -406,6 +459,12 @@ export class WorkerManager extends EventEmitter {
       } catch (err) {
         if (!this.isWorkerActive(worker)) {
           break;
+        }
+        if (signal?.aborted) {
+          throw createSpawnCancelledError(signal);
+        }
+        if (err instanceof AcpTimeoutError) {
+          throw err;
         }
         const msg = err instanceof Error ? err.message : String(err);
         const warning =
@@ -424,6 +483,20 @@ export class WorkerManager extends EventEmitter {
     }
 
     return warnings;
+  }
+
+  private rollbackSpawnedWorker(worker: WorkerRecord): void {
+    this.loopbackMcp?.unregisterWorker(worker.workerId);
+    if (this.workers.get(worker.workerId) === worker) {
+      this.workers.delete(worker.workerId);
+    }
+    if (this.sessionToWorker.get(worker.sessionId) === worker.workerId) {
+      this.sessionToWorker.delete(worker.sessionId);
+    }
+    worker.peerQueue.length = 0;
+    worker.inFlightPrompts = 0;
+    this.resolveAllWaiters(worker);
+    worker.status = "closed";
   }
 
   private dispatchPrompt(
@@ -550,7 +623,11 @@ export class WorkerManager extends EventEmitter {
     return `${baseName}-${suffix}`;
   }
 
-  async spawnWorker(input: SpawnWorkerInput): Promise<SpawnWorkerResult> {
+  async spawnWorker(
+    input: SpawnWorkerInput,
+    options?: { signal?: AbortSignal },
+  ): Promise<SpawnWorkerResult> {
+    const signal = options?.signal;
     let parentWorkerId: string | undefined;
     let depth = 0;
     let conversationId = normalizeConversationId(input.conversation_id);
@@ -612,8 +689,16 @@ export class WorkerManager extends EventEmitter {
       cwd = input.cwd?.trim() || parent.cwd || process.cwd();
     }
 
+    if (signal?.aborted) {
+      throw createSpawnCancelledError(signal);
+    }
+
     await this.start();
-    await this.acp.ensureStarted();
+    await raceWithAbort(this.acp.ensureStarted(), signal);
+
+    if (signal?.aborted) {
+      throw createSpawnCancelledError(signal);
+    }
 
     const workerId = `w-${crypto.randomUUID().slice(0, 8)}`;
     const mcpServers: AcpMcpServerHttp[] = [];
@@ -627,7 +712,16 @@ export class WorkerManager extends EventEmitter {
       });
     }
 
-    const sessionRes = await this.acp.newSession({ cwd, mcpServers });
+    let sessionRes: { sessionId: string; [key: string]: unknown };
+    try {
+      sessionRes = await this.acp.newSession({ cwd, mcpServers }, signal ? { signal } : undefined);
+    } catch (err) {
+      this.loopbackMcp?.unregisterWorker(workerId);
+      if (signal?.aborted) {
+        throw createSpawnCancelledError(signal);
+      }
+      throw err;
+    }
     if (parentWorkerId) {
       const currentParent = this.workers.get(parentWorkerId);
       if (!currentParent || currentParent.status === "closed") {
@@ -639,6 +733,10 @@ export class WorkerManager extends EventEmitter {
           409,
         );
       }
+    }
+    if (signal?.aborted) {
+      this.loopbackMcp?.unregisterWorker(workerId);
+      throw createSpawnCancelledError(signal);
     }
     const sessionId = sessionRes.sessionId;
     if (!sessionId) {
@@ -685,14 +783,25 @@ export class WorkerManager extends EventEmitter {
 
     this.workers.set(workerId, worker);
     this.sessionToWorker.set(sessionId, workerId);
-    this.activeWorkerByConversation.set(conversationId, workerId);
 
     // Strict ordering: model -> thought_level -> mode
-    const warnings = await this.applyOrderedConfig(worker, {
-      model: input.model,
-      thought_level: input.thought_level,
-      mode: effectiveMode,
-    });
+    let warnings: string[];
+    try {
+      warnings = await this.applyOrderedConfig(
+        worker,
+        {
+          model: input.model,
+          thought_level: input.thought_level,
+          mode: effectiveMode,
+        },
+        signal,
+      );
+    } catch (err) {
+      if (this.isWorkerActive(worker)) {
+        this.rollbackSpawnedWorker(worker);
+      }
+      throw err;
+    }
     if (!this.isWorkerActive(worker)) {
       throw new WorkerError(
         "WORKER_CLOSED",
@@ -701,6 +810,12 @@ export class WorkerManager extends EventEmitter {
         409,
       );
     }
+    if (signal?.aborted) {
+      this.rollbackSpawnedWorker(worker);
+      throw createSpawnCancelledError(signal);
+    }
+
+    this.activeWorkerByConversation.set(conversationId, workerId);
 
     const promptId = `p-${crypto.randomUUID().slice(0, 8)}`;
     this.appendEvent(worker, {

@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import http from "node:http";
+import { AcpTimeoutError } from "./acp-client.ts";
 import {
   VALID_MODES,
   WorkerError,
@@ -338,6 +339,10 @@ export class LoopbackMcpServer {
           content: [{ type: "text", text: JSON.stringify(payload) }],
           structuredContent: payload,
         });
+        return;
+      }
+      if (err instanceof AcpTimeoutError) {
+        sendStructuredToolError(res, id, err.code, err.message);
         return;
       }
       const message = err instanceof Error ? err.message : String(err);

@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import http from "node:http";
 import { fileURLToPath } from "node:url";
+import { AcpTimeoutError } from "./acp-client.ts";
 import { ConversationArchiveWatcher, normalizeLoopbackLsUrl } from "./archive-watcher.ts";
 import {
   ensurePrivateDir,
@@ -109,6 +110,7 @@ export async function startDaemon(options: DaemonServerOptions = {}): Promise<Ru
     maxSpawnDepth,
     agentsDir: options.agentsDir,
     cancelSettleTimeoutMs: options.cancelSettleTimeoutMs,
+    acpRequestTimeoutMs: options.acpRequestTimeoutMs,
   });
   await manager.start();
 
@@ -200,8 +202,27 @@ export async function startDaemon(options: DaemonServerOptions = {}): Promise<Ru
         if (typeof body.prompt !== "string" || !body.prompt.trim()) {
           throw new WorkerError("INVALID_INPUT", "prompt is required", undefined, 400);
         }
-        const result = await manager.spawnWorker(body as unknown as SpawnWorkerInput);
-        sendJson(res, 200, result);
+        if (res.destroyed || res.writableEnded) {
+          return;
+        }
+        const abortController = new AbortController();
+        const onClose = () => {
+          if (!res.writableEnded) {
+            abortController.abort(new Error("Client disconnected before spawn completed"));
+          }
+        };
+        res.on("close", onClose);
+        try {
+          const result = await manager.spawnWorker(body as unknown as SpawnWorkerInput, {
+            signal: abortController.signal,
+          });
+          if (res.destroyed || res.writableEnded) {
+            return;
+          }
+          sendJson(res, 200, result);
+        } finally {
+          res.off("close", onClose);
+        }
         return;
       }
 
@@ -421,8 +442,15 @@ export async function startDaemon(options: DaemonServerOptions = {}): Promise<Ru
         error: { code: "NOT_FOUND", message: `Unknown route: ${url.pathname}` },
       });
     } catch (err) {
+      if (res.headersSent || res.destroyed || res.writableEnded) {
+        return;
+      }
       if (err instanceof WorkerError) {
         sendJson(res, err.statusCode, err.toJSON());
+        return;
+      }
+      if (err instanceof AcpTimeoutError) {
+        sendJson(res, 504, { error: { code: err.code, message: err.message } });
         return;
       }
       const message = err instanceof Error ? err.message : String(err);

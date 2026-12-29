@@ -1,5 +1,6 @@
 import { daemonHttpRequest, ensureDaemonRunning } from "./runtime.ts";
 import {
+  DEFAULT_ACP_REQUEST_TIMEOUT_MS,
   normalizeConversationId,
   type PollEventsResult,
   type SpawnWorkerResult,
@@ -119,6 +120,7 @@ export async function handleToolCall(
         "POST",
         "/workers/spawn",
         externalSpawnArgs,
+        DEFAULT_ACP_REQUEST_TIMEOUT_MS + 5_000,
       );
       if (res.status >= 400) {
         return toolError(res.data);
