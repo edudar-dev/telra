@@ -1,4 +1,9 @@
-import { MAX_EVENT_FIELD_BYTES, type MainInboxMessage, type WorkerEvent } from "./types.ts";
+import {
+  MAX_EVENT_FIELD_BYTES,
+  MAX_TOOL_RESULT_BYTES,
+  type MainInboxMessage,
+  type WorkerEvent,
+} from "./types.ts";
 
 function formatTruncationMarker(omittedBytes: number): string {
   return `\n... [truncated ${omittedBytes} bytes]`;
@@ -263,4 +268,164 @@ export function sliceMessagesPage(
     page.push(next);
   }
   return page;
+}
+
+export function measureToolResultBytes(structuredContent: unknown, text?: string): number {
+  return jsonByteLength({
+    content: [
+      {
+        type: "text",
+        text: text ?? JSON.stringify(structuredContent),
+      },
+    ],
+    structuredContent,
+  });
+}
+
+function truncateStringArrayToFit<T>(
+  current: T,
+  items: readonly string[],
+  apply: (next: string[]) => T,
+  measure: (candidate: T) => number,
+  maxBytes: number,
+): T {
+  if (measure(current) <= maxBytes || items.length === 0) return current;
+  let lo = 0;
+  let hi = items.length;
+  let best = apply([`... [truncated ${items.length} entries]`]);
+  while (lo <= hi) {
+    const mid = Math.floor((lo + hi) / 2);
+    const omitted = items.length - mid;
+    const next =
+      omitted > 0 ? [...items.slice(0, mid), `... [truncated ${omitted} entries]`] : [...items];
+    const candidate = apply(next);
+    if (measure(candidate) <= maxBytes) {
+      best = candidate;
+      lo = mid + 1;
+    } else {
+      hi = mid - 1;
+    }
+  }
+  return best;
+}
+
+/**
+ * Bound a `get_worker_result` payload so the full MCP tool result (both
+ * JSON-stringified `content[0].text` and `structuredContent`) never exceeds
+ * `maxBytes`.
+ */
+export function boundWorkerResultPayload<
+  T extends {
+    final_message: string;
+    modified_files: string[];
+    tool_summary: { tool_call_id: string; title: string; status: string }[];
+    warnings: string[];
+    error?: string;
+    main_messages: unknown[];
+  },
+>(payload: T, maxBytes: number = MAX_TOOL_RESULT_BYTES, options?: { keepTail?: boolean }): T {
+  const measure = (candidate: T) => measureToolResultBytes(candidate);
+  if (measure(payload) <= maxBytes) return payload;
+
+  let current: T = { ...payload };
+  const keepTail = options?.keepTail === true;
+
+  // 1) Shrink final_message with a visible truncation marker first.
+  if (current.final_message) {
+    const withoutMsg = { ...current, final_message: "" };
+    const withoutMsgBytes = measure(withoutMsg);
+    if (withoutMsgBytes < maxBytes) {
+      // Because `content[0].text` double-encodes `final_message`, binary-search the byte cap.
+      let lo = 0;
+      let hi = utf8ByteLength(current.final_message);
+      let bestMsg = truncateUtf8String(current.final_message, 0, { keepTail });
+      while (lo <= hi) {
+        const mid = Math.floor((lo + hi) / 2);
+        const msg = truncateUtf8String(current.final_message, mid, { keepTail });
+        if (measure({ ...current, final_message: msg }) <= maxBytes) {
+          bestMsg = msg;
+          lo = mid + 1;
+        } else {
+          hi = mid - 1;
+        }
+      }
+      current = { ...current, final_message: bestMsg };
+      if (measure(current) <= maxBytes) return current;
+    } else {
+      current = {
+        ...current,
+        final_message: `... [truncated ${utf8ByteLength(current.final_message)} bytes]`,
+      };
+    }
+  }
+
+  // 2) Shrink secondary fields if the payload is still over budget.
+  if (typeof current.error === "string" && measure(current) > maxBytes) {
+    current = {
+      ...current,
+      error: truncateUtf8String(current.error, Math.max(0, Math.floor(maxBytes / 8)), {
+        jsonEncoded: true,
+      }),
+    };
+  }
+  if (measure(current) > maxBytes && current.tool_summary.length > 0) {
+    const items = current.tool_summary;
+    let lo = 0;
+    let hi = items.length;
+    let best = {
+      ...current,
+      tool_summary: [
+        {
+          tool_call_id: "_truncated",
+          title: `... [truncated ${items.length} tool calls]`,
+          status: "truncated",
+        },
+      ],
+    };
+    while (lo <= hi) {
+      const mid = Math.floor((lo + hi) / 2);
+      const omitted = items.length - mid;
+      const next =
+        omitted > 0
+          ? [
+              ...items.slice(0, mid),
+              {
+                tool_call_id: "_truncated",
+                title: `... [truncated ${omitted} tool calls]`,
+                status: "truncated",
+              },
+            ]
+          : [...items];
+      const candidate = { ...current, tool_summary: next };
+      if (measure(candidate) <= maxBytes) {
+        best = candidate;
+        lo = mid + 1;
+      } else {
+        hi = mid - 1;
+      }
+    }
+    current = best;
+  }
+  if (measure(current) > maxBytes && current.warnings.length > 0) {
+    current = truncateStringArrayToFit(
+      current,
+      current.warnings,
+      (warnings) => ({ ...current, warnings }),
+      measure,
+      maxBytes,
+    );
+  }
+  if (measure(current) > maxBytes && current.modified_files.length > 0) {
+    current = truncateStringArrayToFit(
+      current,
+      current.modified_files,
+      (modified_files) => ({ ...current, modified_files }),
+      measure,
+      maxBytes,
+    );
+  }
+  if (measure(current) > maxBytes && current.main_messages.length > 0) {
+    current = { ...current, main_messages: [] };
+  }
+  return current;
 }

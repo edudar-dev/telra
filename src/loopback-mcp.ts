@@ -1,9 +1,11 @@
 import crypto from "node:crypto";
 import http from "node:http";
 import { AcpTimeoutError } from "./acp-client.ts";
+import { boundWorkerResultPayload } from "./event-limits.ts";
 import { negotiateProtocolVersion, STREAMABLE_HTTP_PROTOCOL_VERSIONS } from "./mcp-protocol.ts";
 import { indexToolsByName, type ToolDefinition, validateToolArguments } from "./mcp-schema.ts";
 import {
+  MAX_TOOL_RESULT_BYTES,
   VALID_MODES,
   WorkerError,
   type CloseWorkerResult,
@@ -401,9 +403,12 @@ export class LoopbackMcpServer {
             tailLines,
             allTurns,
           );
+          const bounded = boundWorkerResultPayload(outcome, MAX_TOOL_RESULT_BYTES, {
+            keepTail: typeof tailLines === "number",
+          });
           sendJsonRpcResult(res, id, {
-            content: [{ type: "text", text: JSON.stringify(outcome) }],
-            structuredContent: outcome,
+            content: [{ type: "text", text: JSON.stringify(bounded) }],
+            structuredContent: bounded,
           });
           return;
         }

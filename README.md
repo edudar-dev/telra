@@ -105,6 +105,7 @@ hook injects.
   latest turn assistant text (in-progress text while running, or all turns joined with
   blank lines when `all_turns` is `true`; `tail_lines` keeps only the end), status,
   modified files, tool call summary, warnings, error and its pending messages to `main`.
+  A result over 256 KiB is cut, with a `... [truncated ...]` marker.
 - **`close_worker`** (`worker_id`): cancels any active turn and open permission requests,
   closes the worker and hides it from the sidebar.
 - **`open_workers_pane`**: opens or focuses the **Telra** sidebar without spawning.
