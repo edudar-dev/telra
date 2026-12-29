@@ -434,7 +434,15 @@ describe("About dialog version mismatch advice", () => {
     openAbout(h);
     const alert = String(h.getEl("aboutMismatchAlert").textContent);
     assert.match(alert, /telra-ctl stop-daemon/);
-    assert.ok(!alert.includes("Reload the panel"));
+    assert.doesNotMatch(alert, /side pane/);
     assert.equal(h.getEl("aboutServerVersionValue").textContent, "0.0.1");
+  });
+
+  it("tells the user to reopen the side pane for a newer MCP server", async () => {
+    const h = await openWithDiagnostics({ mcp_version: "9.9.9" });
+    openAbout(h);
+    const alert = String(h.getEl("aboutMismatchAlert").textContent);
+    assert.match(alert, /Close and reopen the Telra side pane to load updated assets/);
+    assert.doesNotMatch(alert, /reload/i);
   });
 });

@@ -234,7 +234,7 @@ function renderAboutDialog() {
       if (snap.mcpMismatch) parts.push(`MCP server is ${snap.mcpVersion}`);
       if (snap.daemonMismatch) parts.push(`daemon is ${snap.daemonVersion}`);
       const advice = [];
-      if (snap.mcpMismatch) advice.push("Reload the panel to load updated assets.");
+      if (snap.mcpMismatch) advice.push("Close and reopen the Telra side pane to load updated assets.");
       if (snap.daemonMismatch) {
         advice.push("Run telra-ctl stop-daemon to replace the old daemon; this ends its workers.");
       }
