@@ -11,8 +11,9 @@ const UI_EXTENSION_ID = "io.modelcontextprotocol/ui";
 export type ClientAccess = "sidebar-host" | "plain" | "worker";
 
 /**
- * Whether `initialize` params declare the MCP Apps UI extension. A host that renders
- * apps is the only one that honors `_meta.ui.visibility`.
+ * Whether a client's `capabilities`, from `initialize` or a stateless request, declare
+ * the MCP Apps UI extension. A host that renders apps is the only one that honors
+ * `_meta.ui.visibility`.
  */
 export function declaresUiSupport(params: Record<string, unknown>): boolean {
   const capabilities = params.capabilities as
