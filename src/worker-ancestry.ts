@@ -62,9 +62,10 @@ async function findWorkerRootPid(): Promise<number | null> {
 }
 
 /**
- * Whether this process was started, directly or not, by the daemon's `agy acp`. Ancestry
- * is used because a worker can change its environment but not who started this process.
- * Answers yes when it cannot tell.
+ * Whether this process descends from the daemon's `agy acp`, as the server a worker's agy
+ * starts does. Ancestry rather than an environment variable, which a worker can unset. A
+ * worker's shell can still detach a process from this tree. Answers yes when it cannot
+ * tell.
  */
 export async function isServedToWorker(): Promise<boolean> {
   try {

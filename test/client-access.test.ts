@@ -1,10 +1,13 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import http from "node:http";
+import type { AddressInfo } from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { declaresUiSupport } from "../src/client-access.ts";
 import { startDaemon } from "../src/daemon.ts";
+import { writeRuntimeInfo } from "../src/runtime.ts";
 import {
   MOCK_ACP,
   runMcpSession,
@@ -124,7 +127,7 @@ describe("other conversations", () => {
 
       const plain = await open({});
       assert.doesNotMatch(plain.content?.[0]?.text ?? "", /conv-other/);
-      assert.equal(plain.structuredContent?.available_conversations, undefined);
+      assert.doesNotMatch(JSON.stringify(plain), /conv-other/);
 
       // structuredContent reaches only the sidebar in a host that renders it.
       const host = await open({ capabilities: UI_CAPABILITIES });
@@ -159,5 +162,48 @@ describe("a telra_workers server started by a worker", () => {
       }
       assert.equal(daemon.manager.listWorkers().length, 1);
     });
+  });
+});
+
+describe("a telra_workers server that cannot read acp_pid", () => {
+  /** A live "daemon" above this test run, answering every health check the same way. */
+  async function toolNamesAgainst(status: number): Promise<string[]> {
+    const runtimeDir = fs.mkdtempSync(path.join(os.tmpdir(), "agy-ca-"));
+    const server = http.createServer((_req, res) => {
+      res.writeHead(status, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ ok: status === 200 }));
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    try {
+      writeRuntimeInfo(
+        {
+          transport: "tcp",
+          host: "127.0.0.1",
+          port: (server.address() as AddressInfo).port,
+          token: "stub",
+          pid: process.pid,
+          startedAt: new Date().toISOString(),
+          processPerSession: false,
+        },
+        runtimeDir,
+      );
+      const replies = (await runMcpSession([initialize(), LIST_TOOLS], {
+        TELRA_RUNTIME_DIR: runtimeDir,
+      })) as Reply[];
+      const tools = replies.find((r) => r.id === 2)?.result?.tools;
+      assert.ok(tools);
+      return tools.map((t) => t.name);
+    } finally {
+      server.close();
+      fs.rmSync(runtimeDir, { recursive: true, force: true });
+    }
+  }
+
+  it("checks the whole of a daemon from before acp_pid", async () => {
+    assert.deepEqual(await toolNamesAgainst(200), []);
+  });
+
+  it("serves nothing when the health check fails", async () => {
+    assert.deepEqual(await toolNamesAgainst(500), []);
   });
 });

@@ -22,7 +22,7 @@ const sidebarSnapshot: { html: string } | { error: unknown } = (() => {
   }
 })();
 
-// Checked once, at startup: a process's ancestry does not change.
+// Checked once, at startup, while whoever started this server is still running.
 const servedToWorker = isServedToWorker();
 let uiSupported = false;
 
