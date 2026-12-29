@@ -1,4 +1,10 @@
+// Focus must not be left inside a menu that is about to be hidden.
+function returnFocus(popover, button) {
+  if (popover.contains?.(document.activeElement)) button.focus();
+}
+
 function closePicker() {
+  returnFocus(els.modelPopover, els.modelPickerBtn);
   state.pickerOpen = false;
   state.pickerModelId = null;
   state.lastModelPopoverKey = "";
@@ -7,9 +13,73 @@ function closePicker() {
 }
 
 function closePermPicker() {
+  returnFocus(els.permPopover, els.permPickerBtn);
   state.permOpen = false;
+  state.lastPermPopoverKey = "";
   els.permPopover.classList.remove("open");
   els.permPickerBtn.setAttribute("aria-expanded", "false");
+}
+
+// The items of a menu itself, not of a submenu nested in it.
+function menuItems(menu) {
+  return Array.from(menu.children || []).filter((el) =>
+    el.getAttribute?.("role")?.startsWith("menuitem"),
+  );
+}
+
+function focusMenuItem(menu, which) {
+  const items = menuItems(menu);
+  const target =
+    which === "last"
+      ? items[items.length - 1]
+      : items.find((el) => el.getAttribute("aria-checked") === "true") || items[0];
+  target?.focus?.();
+}
+
+function handleMenuKeys(e) {
+  const menu = e.target.closest?.('[role="menu"]');
+  if (!menu) return;
+  const items = menuItems(menu);
+  const index = items.indexOf(e.target);
+  if (index < 0) return;
+  const nextIndex = {
+    ArrowDown: index + 1,
+    ArrowUp: index - 1,
+    Home: 0,
+    End: items.length - 1,
+  }[e.key];
+  if (nextIndex === undefined) return;
+  e.preventDefault();
+  items[(nextIndex + items.length) % items.length].focus();
+}
+
+function wirePickerKeys() {
+  const pickers = [
+    { popover: els.modelPopover, button: els.modelPickerBtn, close: closePicker },
+    { popover: els.permPopover, button: els.permPickerBtn, close: closePermPicker },
+  ];
+  for (const { popover, button, close } of pickers) {
+    popover.addEventListener("keydown", (e) => {
+      // Focus returns to the button first, so Tab moves on from there.
+      if (e.key === "Tab") close();
+      else handleMenuKeys(e);
+    });
+    button.addEventListener("keydown", (e) => {
+      if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+      e.preventDefault();
+      if (button.getAttribute("aria-expanded") !== "true") button.click();
+      focusMenuItem(popover, e.key === "ArrowUp" ? "last" : "checked");
+    });
+  }
+}
+
+const popoverHeader = (title) =>
+  `<div class="popover-header" aria-hidden="true"><span>${title}</span></div>`;
+
+function markMenuItem(row, checked) {
+  row.setAttribute("role", "menuitemradio");
+  row.setAttribute("aria-checked", checked ? "true" : "false");
+  row.setAttribute("tabindex", "-1");
 }
 
 function parseContextUsage(worker) {
@@ -132,7 +202,11 @@ function renderPermPopover(worker) {
   els.permPopover.classList.add("open");
   els.permPickerBtn.setAttribute("aria-expanded", "true");
   const currentMode = worker.mode || "auto";
-  els.permPopover.innerHTML = `<div class="popover-header"><span>Local Permissions</span></div>`;
+  // Rebuilding on every poll would drop keyboard focus.
+  if (state.lastPermPopoverKey === currentMode) return;
+  state.lastPermPopoverKey = currentMode;
+  const hadFocus = els.permPopover.contains?.(document.activeElement);
+  els.permPopover.innerHTML = popoverHeader("Local Permissions");
   for (const opt of PERMISSION_MODES) {
     const isSelected = currentMode === opt.mode;
     const row = document.createElement("button");
@@ -153,8 +227,10 @@ function renderPermPopover(worker) {
       closePermPicker();
       void applyConfig({ mode: opt.mode });
     };
+    markMenuItem(row, isSelected);
     els.permPopover.appendChild(row);
   }
+  if (hadFocus) focusMenuItem(els.permPopover, "checked");
 }
 
 function renderModelPopover(worker, force = false) {
@@ -174,15 +250,18 @@ function renderModelPopover(worker, force = false) {
   }
   state.lastModelPopoverKey = popoverKey;
 
-  els.modelPopover.innerHTML = `<div class="popover-header"><span>Model</span></div>`;
+  const hadFocus = els.modelPopover.contains?.(document.activeElement);
+  els.modelPopover.innerHTML = popoverHeader("Model");
 
   const flyout = document.createElement("div");
   flyout.className = "effort-flyout";
+  flyout.setAttribute("role", "menu");
   const rowByModelId = new Map();
 
   const updateEffortFlyout = (modelId, anchorRow) => {
     for (const [id, r] of rowByModelId.entries()) {
       r.classList.toggle("hovered", id === modelId);
+      r.setAttribute("aria-expanded", id === modelId ? "true" : "false");
     }
     const flyoutModel = modelId ? GEMINI_MODELS.find((m) => m.id === modelId) : null;
     if (!flyoutModel) {
@@ -192,7 +271,8 @@ function renderModelPopover(worker, force = false) {
     }
     const checkedEffort =
       flyoutModel.id === activeMeta.id ? activeEffort : flyoutModel.defaultEffort;
-    flyout.innerHTML = `<div class="popover-header"><span>Thinking effort</span></div>`;
+    flyout.setAttribute("aria-label", `Thinking effort for ${flyoutModel.name}`);
+    flyout.innerHTML = popoverHeader("Thinking effort");
     let firstEffRow = null;
     for (const eff of flyoutModel.efforts) {
       const isChecked = eff === checkedEffort;
@@ -209,14 +289,17 @@ function renderModelPopover(worker, force = false) {
         void applyConfig({ model: flyoutModel.id, thought_level: eff });
       };
       effRow.onkeydown = (e) => {
-        if (e.key === "ArrowLeft") {
+        if (e.key === "ArrowLeft" || e.key === "Escape") {
           e.preventDefault();
           e.stopPropagation();
           if (anchorRow && typeof anchorRow.focus === "function") {
             anchorRow.focus();
           }
+          // Focusing the model row opens its submenu again.
+          updateEffortFlyout(null, null);
         }
       };
+      markMenuItem(effRow, isChecked);
       if (!firstEffRow) firstEffRow = effRow;
       flyout.appendChild(effRow);
     }
@@ -262,7 +345,11 @@ function renderModelPopover(worker, force = false) {
       </span>
       <span class="popover-row-right">${isActive ? CHECK_SVG : CHEVRON_SVG}</span>
     `;
+    markMenuItem(row, isActive);
+    row.setAttribute("aria-haspopup", "menu");
+    row.setAttribute("aria-expanded", "false");
     row.onmouseenter = () => {
+      if (flyout.contains?.(document.activeElement)) return;
       state.pickerModelId = m.id;
       updateEffortFlyout(m.id, row);
     };
@@ -292,12 +379,14 @@ function renderModelPopover(worker, force = false) {
 
   els.modelPopover.appendChild(flyout);
   els.modelPopover.onmouseleave = () => {
+    if (flyout.contains?.(document.activeElement)) return;
     state.pickerModelId = null;
     updateEffortFlyout(null, null);
   };
   if (state.pickerModelId && rowByModelId.has(state.pickerModelId)) {
     updateEffortFlyout(state.pickerModelId, rowByModelId.get(state.pickerModelId));
   }
+  if (hadFocus) focusMenuItem(els.modelPopover, "checked");
 }
 
 function closeMention() {

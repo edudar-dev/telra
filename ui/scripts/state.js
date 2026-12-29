@@ -10,6 +10,7 @@ export const state = {
   cursorByWorker: new Map(),
   pendingPermissions: [],
   permissionSelections: new Map(),
+  announcedPermissions: new Set(),
   pollInFlight: false,
   pendingRepoll: false,
   pollTimer: null,
@@ -23,6 +24,7 @@ export const state = {
   lastConfigWorkerId: null,
   lastStreamKey: "",
   lastModelPopoverKey: "",
+  lastPermPopoverKey: "",
   lastContextPopoverKey: "",
   pickerOpen: false,
   pickerModelId: null,
@@ -109,6 +111,8 @@ export function clearConversationCache() {
   state.cursorByWorker.clear();
   state.pendingPermissions = [];
   state.permissionSelections.clear();
+  state.announcedPermissions.clear();
+  if (typeof dismissError === "function" && typeof els !== "undefined") dismissError();
   state.lastConfigWorkerId = null;
   state.lastStreamKey = "";
   if (typeof els !== "undefined" && els.promptInput) {

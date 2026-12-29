@@ -500,7 +500,7 @@ test.describe("Telra sidebar behavior", () => {
     await expect(harness.frame.locator(".perm-card")).toBeVisible();
     await expect(harness.frame.locator(".perm-card")).toHaveAttribute(
       "aria-labelledby",
-      "perm-title-0",
+      "perm-title-0 perm-detail-0",
     );
     await expect(harness.frame.locator(".perm-card .perm-title")).toHaveText("Allow command?");
     await expect(harness.frame.locator(".perm-card .perm-detail")).toHaveText(
@@ -863,7 +863,7 @@ test.describe("Telra sidebar behavior", () => {
     await expect(modelBtn).toHaveAttribute("aria-expanded", "true");
 
     // Hover Gemini Neon to open the effort flyout and pick Extra High effort
-    await modelPopover.getByRole("button", { name: /Gemini Neon/ }).hover();
+    await modelPopover.getByRole("menuitemradio", { name: /Gemini Neon/ }).hover();
     const flyout = modelPopover.locator(".effort-flyout.open");
     await expect(flyout).toBeVisible();
     const flyoutBox = await flyout.boundingBox();
@@ -873,7 +873,7 @@ test.describe("Telra sidebar behavior", () => {
       expect(flyoutBox.x + flyoutBox.width).toBeLessThanOrEqual(400);
     }
 
-    await flyout.getByRole("button", { name: /Extra High/ }).click();
+    await flyout.getByRole("menuitemradio", { name: /Extra High/ }).click();
     await expect(modelPopover).toBeHidden();
     await expect(harness.frame.locator("#toast")).toContainText("Config updated");
 
@@ -888,7 +888,7 @@ test.describe("Telra sidebar behavior", () => {
       expect(permBox.x).toBeGreaterThanOrEqual(0);
       expect(permBox.x + permBox.width).toBeLessThanOrEqual(400);
     }
-    await permPopover.getByRole("button", { name: /Request Review/ }).click();
+    await permPopover.getByRole("menuitemradio", { name: /Request Review/ }).click();
     await expect(permPopover).toBeHidden();
 
     await expect.poll(async () => (await harness.getToolCalls("set_worker_config")).length).toBe(2);
@@ -924,7 +924,7 @@ test.describe("Telra sidebar behavior", () => {
 
     const flyout = modelPopover.locator(".effort-flyout.open");
     for (const modelName of ["Gemini Neon", "Gemini Carbon", "Gemini Helium", "Gemini Hydrogen"]) {
-      await modelPopover.getByRole("button", { name: new RegExp(modelName) }).hover();
+      await modelPopover.getByRole("menuitemradio", { name: new RegExp(modelName) }).hover();
       await expect(flyout).toBeVisible();
       const flyoutBox = await flyout.boundingBox();
       expect(flyoutBox, `${modelName} flyout bounding box`).not.toBeNull();
@@ -943,7 +943,7 @@ test.describe("Telra sidebar behavior", () => {
     }
 
     // Bottom-most row flyout remains clickable to select an effort level
-    await flyout.getByRole("button", { name: /Extra High/ }).click();
+    await flyout.getByRole("menuitemradio", { name: /Extra High/ }).click();
     await expect(modelPopover).toBeHidden();
     await expect.poll(async () => (await harness.getToolCalls("set_worker_config")).length).toBe(1);
     const cfgCalls = await harness.getToolCalls("set_worker_config");
@@ -957,7 +957,7 @@ test.describe("Telra sidebar behavior", () => {
     await page.setViewportSize({ width: 480, height: 260 });
     await harness.frame.locator("#modelPickerBtn").click();
     await expect(modelPopover).toBeVisible();
-    await modelPopover.getByRole("button", { name: /Gemini Hydrogen/ }).hover();
+    await modelPopover.getByRole("menuitemradio", { name: /Gemini Hydrogen/ }).hover();
     await expect(flyout).toBeVisible();
     const shortBox = await flyout.boundingBox();
     expect(shortBox).not.toBeNull();
@@ -1372,8 +1372,10 @@ test.describe("Telra sidebar behavior", () => {
     await harness.frame.locator("#modelPickerBtn").click();
     const modelPopover = harness.frame.locator("#modelPopover.open");
     await expect(modelPopover).toBeVisible();
-    await expect(modelPopover.getByRole("button", { name: /Gemini Hydrogen/ })).toBeVisible();
-    await expect(modelPopover.getByRole("button", { name: /Gemini Neon/ })).toBeVisible();
+    await expect(
+      modelPopover.getByRole("menuitemradio", { name: /Gemini Hydrogen/ }),
+    ).toBeVisible();
+    await expect(modelPopover.getByRole("menuitemradio", { name: /Gemini Neon/ })).toBeVisible();
     const popBox = await modelPopover.boundingBox();
     const actionsBox = await harness.frame.locator(".composer-actions").boundingBox();
     expect(popBox).not.toBeNull();

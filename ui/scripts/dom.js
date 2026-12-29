@@ -20,6 +20,10 @@ const els = {
   contextUsageFill: document.getElementById("contextUsageFill"),
   contextPopover: document.getElementById("contextPopover"),
   toast: document.getElementById("toast"),
+  announcer: document.getElementById("announcer"),
+  errorNotice: document.getElementById("errorNotice"),
+  errorNoticeText: document.getElementById("errorNoticeText"),
+  errorDismissBtn: document.getElementById("errorDismissBtn"),
   aboutBtn: document.getElementById("aboutBtn"),
   aboutDialog: document.getElementById("aboutDialog"),
   aboutVersionPill: document.getElementById("aboutVersionPill"),
@@ -47,4 +51,18 @@ function showToast(text) {
   els.toast.classList.add("show");
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => els.toast.classList.remove("show"), 2200);
+}
+
+// A failure stays on screen after being announced, so the toast itself is not shown for it.
+function showError(text) {
+  clearTimeout(toastTimer);
+  els.toast.classList.remove("show");
+  els.toast.textContent = text;
+  els.errorNoticeText.textContent = text;
+  els.errorNotice.hidden = false;
+}
+
+function dismissError() {
+  els.errorNotice.hidden = true;
+  els.errorNoticeText.textContent = "";
 }
