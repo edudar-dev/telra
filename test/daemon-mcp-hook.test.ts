@@ -524,6 +524,28 @@ describe("daemon + telra-ctl wait", () => {
   });
 });
 
+describe("MCP protocol version negotiation", () => {
+  for (const [requested, expected] of [
+    ["2024-11-05", "2024-11-05"],
+    ["2025-03-26", "2025-03-26"],
+    ["2025-06-18", "2025-06-18"],
+    ["2025-11-25", "2025-11-25"],
+    ["1900-01-01", "2025-11-25"],
+    ["2026-07-28", "2025-11-25"],
+    [123, "2025-11-25"],
+    [undefined, "2025-11-25"],
+  ] as const) {
+    it(`negotiates ${expected} for ${String(requested)}`, async () => {
+      const params = requested === undefined ? {} : { protocolVersion: requested };
+      const [response] = await runMcpSession([
+        { jsonrpc: "2.0", id: 1, method: "initialize", params },
+      ]);
+      const result = response?.result as { protocolVersion?: string } | undefined;
+      assert.equal(result?.protocolVersion, expected);
+    });
+  }
+});
+
 describe("MCP server metadata & visibility split", () => {
   it("exposes aux_pane entrypoints without global and splits app-only tools", async () => {
     const responses = await runMcpSession([

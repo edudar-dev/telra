@@ -1,5 +1,6 @@
 import readline from "node:readline";
 import { handleToolCall, toolError } from "./mcp-handlers.ts";
+import { negotiateProtocolVersion, STDIO_PROTOCOL_VERSIONS } from "./mcp-protocol.ts";
 import { SIDEBAR_RESOURCE_META, TOOLS, TOOLS_BY_NAME } from "./mcp-tools.ts";
 import { readSidebarHtml } from "./sidebar-html.ts";
 import { UI_MIME_TYPE, UI_RESOURCE_URI } from "./types.ts";
@@ -37,13 +38,15 @@ async function handleRequest(msg: {
   }
 
   if (method === "initialize") {
-    const clientVersion =
-      typeof params.protocolVersion === "string" ? params.protocolVersion : "2024-11-05";
+    const protocolVersion = negotiateProtocolVersion(
+      params.protocolVersion,
+      STDIO_PROTOCOL_VERSIONS,
+    );
     send({
       jsonrpc: "2.0",
       id,
       result: {
-        protocolVersion: clientVersion,
+        protocolVersion,
         capabilities: {
           tools: {},
           resources: {},
