@@ -423,6 +423,110 @@ describe("sidebar stream rendering, file refs, permissions & fonts", () => {
     assert.equal(setCfgReq?.params.arguments.mode, "always-proceed");
   });
 
+  it("keeps the previously applied mode selected and shows an error toast when the sidebar mode change is rejected", async () => {
+    const harness = createSidebarHarness();
+    const initReq = harness.postedMessages.find(
+      (m): m is { id: number; method: string } =>
+        typeof m === "object" &&
+        m !== null &&
+        (m as { method?: string }).method === "ui/initialize",
+    );
+    assert.ok(initReq);
+    harness.sendFromHost({
+      jsonrpc: "2.0",
+      id: initReq.id,
+      result: { hostContext: {} },
+    });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    harness.sendFromHost({
+      jsonrpc: "2.0",
+      method: "ui/notifications/tool-result",
+      params: {
+        structuredContent: {
+          conversation_id: "conv-mode-reject",
+          workers: [
+            {
+              worker_id: "w-1",
+              name: "worker-1",
+              status: "idle",
+              model: "gemini-neon",
+              thought_level: "medium",
+              mode: "auto",
+              last_seq: 1,
+            },
+          ],
+          active_worker_id: "w-1",
+          events: [],
+          pending_permissions: [],
+          next_seq: 1,
+        },
+      },
+    });
+
+    const permPickerBtn = harness.elementsById.get("permPickerBtn") as {
+      title: string;
+      listeners: Map<string, Array<(...args: unknown[]) => void>>;
+    };
+    const permPopover = harness.elementsById.get("permPopover") as {
+      children: Array<{
+        className: string;
+        onclick?: (e: { stopPropagation: () => void }) => void;
+      }>;
+    };
+    const toast = harness.elementsById.get("toast") as { textContent: string };
+
+    const openPermPopover = () => {
+      permPopover.children.length = 0;
+      for (const fn of permPickerBtn.listeners.get("click") ?? []) {
+        fn({ stopPropagation() {} });
+      }
+    };
+
+    // Initial applied mode is Auto
+    assert.equal(permPickerBtn.title, "Local Permissions: Auto");
+    openPermPopover();
+    assert.equal(permPopover.children[2]?.className, "perm-opt selected");
+
+    // Attempt to switch to Turbo (always-proceed) and reject it from the backend
+    permPopover.children[3]?.onclick?.({ stopPropagation() {} });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    const setCfgReq = harness.postedMessages.find(
+      (
+        m,
+      ): m is {
+        id: number;
+        method: string;
+        params: { name: string; arguments: { mode?: string } };
+      } =>
+        typeof m === "object" &&
+        m !== null &&
+        (m as { method?: string }).method === "tools/call" &&
+        (m as { params?: { name?: string } }).params?.name === "set_worker_config",
+    );
+    assert.ok(setCfgReq);
+    assert.equal(setCfgReq.params.arguments.mode, "always-proceed");
+
+    const errorText = JSON.stringify({
+      error: { code: "MODE_SET_FAILED", message: 'Failed to set mode="always-proceed": rejected' },
+    });
+    harness.sendFromHost({
+      jsonrpc: "2.0",
+      id: setCfgReq.id,
+      result: {
+        isError: true,
+        content: [{ type: "text", text: errorText }],
+      },
+    });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    assert.equal(toast.textContent, errorText);
+    assert.equal(permPickerBtn.title, "Local Permissions: Auto");
+    openPermPopover();
+    assert.equal(permPopover.children[2]?.className, "perm-opt selected");
+    assert.notEqual(permPopover.children[3]?.className, "perm-opt selected");
+  });
+
   it("derives inline code accent and file-ref color from host SEP-1865 tokens and binds typography variables", () => {
     const html = assembleSidebarHtml();
     assert.match(

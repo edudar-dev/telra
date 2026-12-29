@@ -470,6 +470,17 @@ export class WorkerManager extends EventEmitter {
           throw err;
         }
         const msg = err instanceof Error ? err.message : String(err);
+        if (key === "mode") {
+          throw new WorkerError(
+            "MODE_SET_FAILED",
+            `Failed to set mode="${value}": ${msg}`,
+            {
+              worker_id: worker.workerId,
+              mode: value,
+            },
+            502,
+          );
+        }
         const warning =
           key === "thought_level"
             ? `Unsupported thought_level "${value}": ${msg}`
@@ -663,7 +674,15 @@ export class WorkerManager extends EventEmitter {
           409,
         );
       }
-      const parentMode = parent.mode || "auto";
+      if (!parent.mode) {
+        throw new WorkerError(
+          "MODE_NOT_APPLIED",
+          `Cannot spawn child worker: parent worker ${parent.workerId} has no applied mode`,
+          { parent_worker_id: parent.workerId },
+          409,
+        );
+      }
+      const parentMode = parent.mode;
       effectiveMode = input.mode?.trim() || parentMode;
       const requestedRank = getModePermissiveness(effectiveMode);
       if (requestedRank === undefined) {
@@ -764,7 +783,7 @@ export class WorkerManager extends EventEmitter {
       sessionId,
       model: "",
       thoughtLevel: "",
-      mode: effectiveMode,
+      mode: "",
       status: "starting",
       inFlightPrompts: 0,
       nextSeq: 1,
@@ -800,7 +819,7 @@ export class WorkerManager extends EventEmitter {
         signal,
       );
     } catch (err) {
-      if (this.isWorkerActive(worker)) {
+      if (this.workers.get(workerId) === worker) {
         this.rollbackSpawnedWorker(worker);
       }
       throw err;
