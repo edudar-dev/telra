@@ -258,27 +258,27 @@ jobs:
             New-Item -ItemType Directory -Force -Path $shimDir | Out-Null
             $shimPath = Join-Path $shimDir "fake-agy.cmd"
             $echoScript = Join-Path $shimDir "echo.cjs"
-            @'
-            const readline = require("node:readline");
-            const rl = readline.createInterface({ input: process.stdin });
-            rl.on("line", (line) => {
-              const msg = JSON.parse(line);
-              if (msg.method === "initialize") {
-                process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { protocolVersion: 1 } }) + "\n");
-              }
-            });
-            '@ | Set-Content -Path $echoScript -Encoding UTF8
+            @(
+              'const readline = require("node:readline");',
+              'const rl = readline.createInterface({ input: process.stdin });',
+              'rl.on("line", (line) => {',
+              '  const msg = JSON.parse(line);',
+              '  if (msg.method === "initialize") {',
+              '    process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { protocolVersion: 1 } }) + "\n");',
+              '  }',
+              '});'
+            ) | Set-Content -Path $echoScript -Encoding UTF8
             "@echo off`r`nnode `"%~dp0echo.cjs`" %*`r`n" | Set-Content -Path $shimPath -Encoding ASCII
             $env:PATH = "$shimDir;$env:PATH"
             $acpScript = Join-Path $work "check-acp.mjs"
             $acpModuleUrl = ([Uri](Join-Path $plugin "src\acp-client.ts")).AbsoluteUri
-            @"
-            import { AcpClient } from "$acpModuleUrl";
-            const client = new AcpClient({ command: "fake-agy", args: ["acp"] });
-            await client.ensureStarted();
-            await client.close();
-            console.log("acp-cmd-ok");
-            "@ | Set-Content -Path $acpScript -Encoding UTF8
+            @(
+              "import { AcpClient } from `"$acpModuleUrl`";",
+              'const client = new AcpClient({ command: "fake-agy", args: ["acp"] });',
+              'await client.ensureStarted();',
+              'await client.close();',
+              'console.log("acp-cmd-ok");'
+            ) | Set-Content -Path $acpScript -Encoding UTF8
             $acpOut = node $acpScript
             if ($LASTEXITCODE -ne 0 -or ($acpOut -join "") -notmatch "acp-cmd-ok") {
               throw "AcpClient .cmd shim spawn failed: $acpOut"
