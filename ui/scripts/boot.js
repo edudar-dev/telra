@@ -210,7 +210,13 @@ handlers.onhostcontextchanged = (ctx) => {
     return;
   }
   render();
+  retryPollNowIfStale();
 };
+
+window.addEventListener("focus", () => retryPollNowIfStale());
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible") retryPollNowIfStale();
+});
 
 async function boot() {
   let stage = "init";

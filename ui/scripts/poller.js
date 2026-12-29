@@ -266,18 +266,38 @@ function extractPollErrorMessage(errOrRes) {
 }
 
 function recordPollFailure(message) {
-  const prevStale = state.pollStale;
-  const prevError = state.pollError;
   state.pollFailureCount += 1;
   state.pollError = message || null;
   if (state.pollFailureCount >= POLL_ERROR_THRESHOLD) {
     state.pollStale = true;
   }
-  if (state.pollStale !== prevStale || (state.pollStale && state.pollError !== prevError)) {
-    render();
-  } else {
-    renderAboutDialog();
-  }
+  // While stale, a failure can change the error or attempt number in the warning.
+  if (state.pollStale) render();
+  else renderAboutDialog();
+}
+
+function getPollRetryAttempt() {
+  return state.pollRetryStep + 1;
+}
+
+function getPollRetryDelayMs() {
+  const delay = POLL_RETRY_BASE_DELAY_MS * 2 ** state.pollRetryStep;
+  return Math.min(delay, POLL_RETRY_MAX_DELAY_MS);
+}
+
+// Hosts can fire several triggers at once, so they share one cooldown.
+function retryPollNowIfStale() {
+  if (!connected || !state.pollStale) return;
+  const now = Date.now();
+  const last = state.lastImmediateRetryAt;
+  if (last !== null && now - last < POLL_IMMEDIATE_RETRY_COOLDOWN_MS) return;
+  state.lastImmediateRetryAt = now;
+  void pollOnce(true);
+}
+
+function runScheduledPoll() {
+  if (state.pollStale && !state.pollInFlight) state.pollRetryStep += 1;
+  void pollOnce(false);
 }
 
 function resetPollFailures() {
@@ -285,6 +305,8 @@ function resetPollFailures() {
   state.pollFailureCount = 0;
   state.pollError = null;
   state.pollStale = false;
+  state.pollRetryStep = 0;
+  state.lastImmediateRetryAt = null;
   state.lastPollSuccessAt = Date.now();
   return wasStale;
 }
@@ -298,8 +320,9 @@ function scheduleNextPoll() {
       w.status === "needs_permission" ||
       w.status === "starting",
   );
-  const delay = hasActive && !state.pollStale ? 400 : 1500;
-  state.pollTimer = setTimeout(() => void pollOnce(false), delay);
+  const healthyDelay = hasActive ? POLL_ACTIVE_DELAY_MS : POLL_IDLE_DELAY_MS;
+  const delay = state.pollStale ? getPollRetryDelayMs() : healthyDelay;
+  state.pollTimer = setTimeout(runScheduledPoll, delay);
 }
 
 async function pollOnce(force) {
