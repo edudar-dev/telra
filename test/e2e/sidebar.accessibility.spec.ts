@@ -6,6 +6,7 @@ import {
   PERMISSION_EVENTS,
   WORKER_AUTH,
   WORKER_DB,
+  WORKER_UI,
 } from "./fixtures.ts";
 import { mountSidebar } from "./host.ts";
 
@@ -61,6 +62,30 @@ test.describe("Telra sidebar accessibility", () => {
     await expect(announcer).toContainText("npm run db:seed");
     await expect(announcer).not.toContainText("db:migrate");
     expect(await announced()).toHaveLength(2);
+    harness.assertHealthy();
+  });
+
+  test("does not announce a request again under another worker after a tab switch", async ({
+    page,
+  }) => {
+    const harness = await mountSidebar(page, {
+      initialPoll: (args) => {
+        const onUi = args.worker_id === WORKER_UI.worker_id;
+        return makePollPayload({
+          workers: [WORKER_DB, WORKER_UI],
+          active_worker_id: onUi ? WORKER_UI.worker_id : WORKER_DB.worker_id,
+          pending_permissions: onUi ? [] : PENDING_PERMISSIONS,
+        });
+      },
+    });
+    const announcer = harness.frame.locator("#announcer");
+    await expect(announcer).toContainText("db-migrator needs permission");
+
+    await harness.frame.getByText("ui-polisher").click();
+    await expect(harness.frame.locator(".perm-card")).toHaveCount(0);
+    await harness.frame.getByText("db-migrator").first().click();
+    await expect(harness.frame.locator(".perm-card")).toHaveCount(1);
+    await expect(announcer).not.toContainText("ui-polisher");
     harness.assertHealthy();
   });
 

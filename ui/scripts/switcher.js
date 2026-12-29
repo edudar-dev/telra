@@ -37,6 +37,8 @@ function renderSwitcher() {
     selectBtn.onclick = () => {
       state.activeWorkerId = w.worker_id;
       state.lastConfigWorkerId = null;
+      // Requests belong to the worker being left; the next poll brings this one's.
+      state.pendingPermissions = [];
       closeContextPopover();
       render();
       void pollOnce(true);
