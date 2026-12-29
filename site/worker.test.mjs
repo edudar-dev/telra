@@ -237,3 +237,9 @@ test("the example calls match the demo workers' settings and prompts", async () 
     rmSync(directory, { recursive: true, force: true });
   }
 });
+
+test("each row has decorative artwork in both margins", async () => {
+  const body = await page();
+  const rows = body.match(/<div class="row"/g).length;
+  assert.equal(body.match(/<div class="gutter (?:left|right)" aria-hidden="true">/g).length, rows * 2);
+});

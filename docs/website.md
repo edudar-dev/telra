@@ -15,6 +15,8 @@ One zero-dependency Cloudflare Worker, `telra-site`, serves <https://telra.eduda
 - `site/sidebar.js`: the sidebar's place in the page. See [the demo](#sidebar-demo).
 - `site/how.js`: How it works, with the example `spawn_worker` calls and waiting modes.
   Tests keep them in step with `src/` and the demo workers.
+- `site/gutters.js`: artwork in both margins from 80rem, in CSS and SVG alone. Its `ROWS`
+  needs one entry for each page row.
 - `site/wrangler.json`: Worker name, custom domain and preview settings.
 
 The masthead shows the latest release tag. The Worker reads it from the redirect of

@@ -16,6 +16,7 @@ export function edition({
   version = "",
   styles = "",
   rows,
+  gutter,
   footer,
 }) {
   const contents = index
@@ -51,7 +52,8 @@ ${contents}
 </div>
 ${rows
   .map(
-    ({ id, content }) => `<div class="row"${id ? ` id="${id}"` : ""}>
+    ({ id, content }, position) => `<div class="row"${id ? ` id="${id}"` : ""}>
+${gutter(position, rows.length)}
 ${content}
 </div>`,
   )

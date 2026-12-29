@@ -1,6 +1,7 @@
 // The landing page's own copy, laid out by the shared edition.
 import { banner, bannerStyles } from "./banner.js";
 import { edition } from "./edition.js";
+import { gutter, gutterStyles } from "./gutters.js";
 import { howItWorks, howStyles } from "./how.js";
 import { sidebar, sidebarStyles } from "./sidebar.js";
 
@@ -117,7 +118,7 @@ export const landingPage = (tag) =>
     description:
       "An Antigravity plugin that starts agy acp workers with their own model and effort, and lets you watch, approve and steer them from one sidebar.",
     banner,
-    styles: bannerStyles + howStyles + sidebarStyles + STYLES,
+    styles: bannerStyles + howStyles + sidebarStyles + gutterStyles + STYLES,
     links: LINKS,
     index: [
       ["how", "How it works"],
@@ -127,6 +128,7 @@ export const landingPage = (tag) =>
       ["requirements", "Requirements"],
     ],
     version: tag ? `<a class="version" href="${REPOSITORY}/releases/tag/${tag}">${tag}</a>` : "",
+    gutter,
     rows: [
       { content: `${howItWorks}\n${sidebar}` },
       { content: `${INSTALL}\n${QUICK_START}` },
