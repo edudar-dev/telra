@@ -24,6 +24,7 @@ export const state = {
   lastConfigWorkerId: null,
   lastStreamKey: "",
   lastModelPopoverKey: "",
+  lastPermPopoverKey: "",
   lastContextPopoverKey: "",
   pickerOpen: false,
   pickerModelId: null,

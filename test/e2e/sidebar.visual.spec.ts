@@ -209,7 +209,7 @@ test.describe("Telra sidebar visuals", () => {
     await harness.frame.locator("#modelPickerBtn").click();
     await harness.frame
       .locator("#modelPopover")
-      .getByRole("button", { name: /Gemini Helium/ })
+      .getByRole("menuitemradio", { name: /Gemini Helium/ })
       .hover();
     await expect(harness.frame.locator(".effort-flyout.open")).toBeVisible();
     await expect(page).toHaveScreenshot("model-popover-open.png");

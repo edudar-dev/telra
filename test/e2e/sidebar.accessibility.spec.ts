@@ -103,4 +103,84 @@ test.describe("Telra sidebar accessibility", () => {
     await expect(input).toHaveAccessibleName("Prompt");
     harness.assertHealthy();
   });
+
+  test("operates the permission mode menu with the keyboard", async ({ page }) => {
+    const harness = await mountSidebar(page, { initialPoll: authPoll() });
+    const button = harness.frame.locator("#permPickerBtn");
+    const menu = harness.frame.getByRole("menu", { name: "Local Permissions" });
+    const items = menu.getByRole("menuitemradio");
+
+    await button.press("Enter");
+    await expect(items).toHaveCount(4);
+    await expect(menu.getByRole("menuitemradio", { checked: true })).toBeFocused();
+    await page.keyboard.press("Home");
+    await expect(items.first()).toBeFocused();
+    await page.keyboard.press("ArrowUp");
+    await expect(items.last()).toBeFocused();
+    await page.keyboard.press("ArrowDown");
+    await expect(items.first()).toBeFocused();
+    await page.keyboard.press("End");
+    await expect(items.last()).toBeFocused();
+
+    const polls = (await harness.getToolCalls("poll_events")).length;
+    await harness.waitForPollCount(polls + 2);
+    await expect(items.last()).toBeFocused();
+
+    await page.keyboard.press("Escape");
+    await expect(menu).toBeHidden();
+    await expect(button).toBeFocused();
+
+    await button.press("ArrowDown");
+    await page.keyboard.press("Home");
+    await page.keyboard.press("Enter");
+    await expect(menu).toBeHidden();
+    await expect(button).toBeFocused();
+    await expect.poll(async () => (await harness.getToolCalls("set_worker_config")).length).toBe(1);
+
+    await button.press("ArrowUp");
+    await expect(items.last()).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(menu).toBeHidden();
+    harness.assertHealthy();
+  });
+
+  test("operates the model menu and effort submenu with the keyboard", async ({ page }) => {
+    const harness = await mountSidebar(page, { initialPoll: authPoll() });
+    const button = harness.frame.locator("#modelPickerBtn");
+    const menu = harness.frame.getByRole("menu", { name: "Model selector" });
+    const efforts = harness.frame.getByRole("menu", { name: /Thinking effort/ });
+
+    await button.press("Enter");
+    const checked = menu.getByRole("menuitemradio", { name: /Gemini Helium/ });
+    await expect(checked).toBeFocused();
+    await expect(checked).toHaveAttribute("aria-checked", "true");
+    await page.keyboard.press("Home");
+    const first = menu.getByRole("menuitemradio").first();
+    await expect(first).toBeFocused();
+    await expect(first).toHaveAttribute("aria-expanded", "true");
+
+    await page.keyboard.press("ArrowRight");
+    await expect(efforts.getByRole("menuitemradio").first()).toBeFocused();
+    await page.keyboard.press("ArrowDown");
+    await expect(efforts.getByRole("menuitemradio").nth(1)).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(efforts).toBeHidden();
+    await expect(first).toBeFocused();
+    await expect(first).toHaveAttribute("aria-expanded", "false");
+
+    await page.keyboard.press("ArrowRight");
+    await page.keyboard.press("ArrowLeft");
+    await expect(first).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(menu).toBeHidden();
+    await expect(button).toBeFocused();
+
+    await button.press("Enter");
+    await page.keyboard.press("ArrowRight");
+    await page.keyboard.press("Enter");
+    await expect(menu).toBeHidden();
+    await expect(button).toBeFocused();
+    await expect.poll(async () => (await harness.getToolCalls("set_worker_config")).length).toBe(1);
+    harness.assertHealthy();
+  });
 });

@@ -20,6 +20,8 @@ els.modelPickerBtn.addEventListener("click", (e) => {
   state.pickerOpen = !state.pickerOpen;
   state.pickerModelId = null;
   renderModelPopover(getActiveWorker(), true);
+  // A click with no pointer comes from the keyboard or a screen reader.
+  if (state.pickerOpen && e.detail === 0) focusMenuItem(els.modelPopover, "checked");
 });
 els.permPickerBtn.addEventListener("click", (e) => {
   e.stopPropagation();
@@ -28,6 +30,7 @@ els.permPickerBtn.addEventListener("click", (e) => {
   closeMention();
   state.permOpen = !state.permOpen;
   renderPermPopover(getActiveWorker());
+  if (state.permOpen && e.detail === 0) focusMenuItem(els.permPopover, "checked");
 });
 els.contextUsage.addEventListener("click", (e) => {
   e.stopPropagation();
@@ -71,6 +74,7 @@ els.errorDismissBtn.addEventListener("click", () => {
   dismissError();
   if (!els.promptInput.disabled) els.promptInput.focus();
 });
+wirePickerKeys();
 wireAboutDialog();
 
 els.promptInput.addEventListener("input", () => {
