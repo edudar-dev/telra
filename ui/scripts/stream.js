@@ -633,7 +633,7 @@ function renderStream(worker) {
     frag.appendChild(card);
   });
 
-  patchChildren(els.stream, frag);
+  showInStream(frag);
   watchPromptCards(els.stream);
   if (stickToBottom) {
     els.stream.scrollTop = els.stream.scrollHeight;
