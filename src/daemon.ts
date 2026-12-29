@@ -4,6 +4,7 @@ import http from "node:http";
 import net from "node:net";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { AcpTimeoutError } from "./acp-client.ts";
 import { ConversationArchiveWatcher, normalizeLoopbackLsUrl } from "./archive-watcher.ts";
 import {
   DaemonAlreadyRunningError,
@@ -318,6 +319,7 @@ async function startDaemonWithLock(
     maxSpawnDepth,
     agentsDir: options.agentsDir,
     cancelSettleTimeoutMs: options.cancelSettleTimeoutMs,
+    acpRequestTimeoutMs: options.acpRequestTimeoutMs,
   });
   state.manager = manager;
   await manager.start();
@@ -414,8 +416,36 @@ async function startDaemonWithLock(
         if (typeof body.prompt !== "string" || !body.prompt.trim()) {
           throw new WorkerError("INVALID_INPUT", "prompt is required", undefined, 400);
         }
-        const result = await manager.spawnWorker(body as unknown as SpawnWorkerInput);
-        sendJson(res, 200, result);
+        if (res.destroyed || res.writableEnded) {
+          return;
+        }
+        const abortController = new AbortController();
+        const onClose = () => {
+          if (!res.writableEnded) {
+            abortController.abort(new Error("Client disconnected before spawn completed"));
+          }
+        };
+        res.on("close", onClose);
+        try {
+          const result = await manager.spawnWorker(body as unknown as SpawnWorkerInput, {
+            signal: abortController.signal,
+          });
+          if (res.destroyed || res.writableEnded) {
+            if (!res.writableEnded) {
+              try {
+                await manager.closeWorker(result.worker_id, result.conversation_id);
+              } catch (closeErr) {
+                if (!(closeErr instanceof WorkerError && closeErr.code === "WORKER_NOT_FOUND")) {
+                  throw closeErr;
+                }
+              }
+            }
+            return;
+          }
+          sendJson(res, 200, result);
+        } finally {
+          res.off("close", onClose);
+        }
         return;
       }
 
@@ -635,8 +665,15 @@ async function startDaemonWithLock(
         error: { code: "NOT_FOUND", message: `Unknown route: ${url.pathname}` },
       });
     } catch (err) {
+      if (res.headersSent || res.destroyed || res.writableEnded) {
+        return;
+      }
       if (err instanceof WorkerError) {
         sendJson(res, err.statusCode, err.toJSON());
+        return;
+      }
+      if (err instanceof AcpTimeoutError) {
+        sendJson(res, 504, { error: { code: err.code, message: err.message } });
         return;
       }
       const message = err instanceof Error ? err.message : String(err);

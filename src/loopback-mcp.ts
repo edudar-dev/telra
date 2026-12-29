@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import http from "node:http";
+import { AcpTimeoutError } from "./acp-client.ts";
 import {
   VALID_MODES,
   WorkerError,
@@ -24,6 +25,7 @@ export interface LoopbackMcpHandlers {
   spawnWorker: (
     callerWorkerId: string,
     input: BusSpawnWorkerInput,
+    options?: { signal?: AbortSignal },
   ) => Promise<SpawnWorkerResult> | SpawnWorkerResult;
   followUpWorker: (
     callerWorkerId: string,
@@ -158,6 +160,9 @@ function sendJsonRpcResult(
   id: string | number | null,
   result: unknown,
 ): void {
+  if (res.headersSent || res.destroyed || res.writableEnded) {
+    return;
+  }
   res.writeHead(200, { "Content-Type": "application/json" });
   res.end(JSON.stringify({ jsonrpc: "2.0", id, result }));
 }
@@ -242,6 +247,9 @@ export class LoopbackMcpServer {
             sendStructuredToolError(res, id, "INVALID_INPUT", "prompt is required");
             return;
           }
+          if (res.destroyed || res.writableEnded) {
+            return;
+          }
           const input: BusSpawnWorkerInput = {
             prompt,
             ...(typeof args.agent === "string" ? { agent: args.agent } : {}),
@@ -253,11 +261,36 @@ export class LoopbackMcpServer {
               : {}),
             ...(typeof args.mode === "string" ? { mode: args.mode } : {}),
           };
-          const outcome = await this.handlers.spawnWorker(callerWorkerId, input);
-          sendJsonRpcResult(res, id, {
-            content: [{ type: "text", text: JSON.stringify(outcome) }],
-            structuredContent: outcome,
-          });
+          const abortController = new AbortController();
+          const onClose = () => {
+            if (!res.writableEnded) {
+              abortController.abort(new Error("Client disconnected before spawn completed"));
+            }
+          };
+          res.on("close", onClose);
+          try {
+            const outcome = await this.handlers.spawnWorker(callerWorkerId, input, {
+              signal: abortController.signal,
+            });
+            if (res.destroyed || res.writableEnded) {
+              if (!res.writableEnded) {
+                try {
+                  await this.handlers.closeWorker(callerWorkerId, outcome.worker_id);
+                } catch (closeErr) {
+                  if (!(closeErr instanceof WorkerError && closeErr.code === "WORKER_NOT_FOUND")) {
+                    throw closeErr;
+                  }
+                }
+              }
+              return;
+            }
+            sendJsonRpcResult(res, id, {
+              content: [{ type: "text", text: JSON.stringify(outcome) }],
+              structuredContent: outcome,
+            });
+          } finally {
+            res.off("close", onClose);
+          }
           return;
         }
 
@@ -331,6 +364,9 @@ export class LoopbackMcpServer {
         }
       }
     } catch (err) {
+      if (res.headersSent || res.destroyed || res.writableEnded) {
+        return;
+      }
       if (err instanceof WorkerError) {
         const payload = err.toJSON();
         sendJsonRpcResult(res, id, {
@@ -338,6 +374,10 @@ export class LoopbackMcpServer {
           content: [{ type: "text", text: JSON.stringify(payload) }],
           structuredContent: payload,
         });
+        return;
+      }
+      if (err instanceof AcpTimeoutError) {
+        sendStructuredToolError(res, id, err.code, err.message);
         return;
       }
       const message = err instanceof Error ? err.message : String(err);
