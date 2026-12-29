@@ -168,6 +168,11 @@ export const bannerStyles = `${crewStyles}
   .spread em { color: oklch(85% .08 var(--hue)); }
   .stars { opacity: 1; }
 }
+@media screen {
+  ${WORKERS.map(({ id }) => `main:has(#worker-${id}:not(:checked)) [data-sign="${id}"] { display: none; }
+  main:has(#worker-${id}:checked) [data-tether="${id}"] { fill: currentColor; }`).join("\n  ")}
+  main:has(#db-answered:checked) :is([data-flyer="db"], [data-tether="db"]) { color: var(--ok); }
+}
 @media (prefers-reduced-motion: no-preference) {
   .hover { animation: hover 4.5s steps(3) infinite; }
   [data-flyer="ui"] .hover { animation-delay: -1.5s; }

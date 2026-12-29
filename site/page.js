@@ -1,6 +1,7 @@
 // The landing page's own copy, laid out by the shared edition.
 import { banner, bannerStyles } from "./banner.js";
 import { edition } from "./edition.js";
+import { sidebar, sidebarStyles } from "./sidebar.js";
 
 const REPOSITORY = "https://github.com/edudar-dev/telra";
 const HUE = 95;
@@ -35,19 +36,6 @@ const HOW_IT_WORKS = `<section id="how">
 <p>Telra is a plugin for Antigravity Desktop. The main agent starts workers, each an isolated
 <code>agy acp</code> session with its own model, effort and mode. You follow and steer all of
 them from one sidebar.</p>
-</section>`;
-
-const WHAT_IT_DOES = `<section>
-<h2>What it does</h2>
-<ul>
-<li><b>Per-worker settings:</b> model, thought level and mode, set at spawn or changed live.</li>
-<li><b>One sidebar:</b> streaming thoughts, tool calls and diffs, context usage, permission cards
-and interruption.</li>
-<li><b>Handoffs:</b> workers message each other and the main agent by <code>@name</code>.</li>
-<li><b>Scoped to the conversation:</b> workers stay with the conversation that started them.</li>
-<li><b>Quiet waiting:</b> <code>telra-ctl wait</code> blocks without spending main-agent
-tokens.</li>
-</ul>
 </section>`;
 
 const INSTALL = `<section id="install">
@@ -135,17 +123,18 @@ export const landingPage = (tag) =>
     description:
       "An Antigravity plugin that starts agy acp workers with their own model and effort, and lets you watch, approve and steer them from one sidebar.",
     banner,
-    styles: bannerStyles + STYLES,
+    styles: bannerStyles + sidebarStyles + STYLES,
     links: LINKS,
     index: [
       ["how", "How it works"],
+      ["sidebar", "Sidebar"],
       ["install", "Install"],
       ["quick-start", "Quick start"],
       ["requirements", "Requirements"],
     ],
     version: tag ? `<a class="version" href="${REPOSITORY}/releases/tag/${tag}">${tag}</a>` : "",
     rows: [
-      { content: `${HOW_IT_WORKS}\n${WHAT_IT_DOES}` },
+      { content: `${HOW_IT_WORKS}\n${sidebar}` },
       { content: `${INSTALL}\n${QUICK_START}` },
       { id: "requirements", content: REQUIREMENTS },
     ],

@@ -1,6 +1,6 @@
 // Run with: node --test site/worker.test.mjs
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
@@ -137,8 +137,14 @@ test("every index link reaches an ID", async () => {
   for (const id of targets) assert.ok(body.includes(` id="${id}"`), id);
 });
 
-test("the page works without scripts", async () => {
-  assert.doesNotMatch(await page(), /<script\b/);
+test("the page's only script is the demo host, and it works without it", async () => {
+  const body = await page();
+  assert.deepEqual(body.match(/<script\b[^>]*>/g), ['<script src="demo/host.js" defer>']);
+  const screenshots = [...body.matchAll(/(?:src|srcset)="(demo\/[^"]+\.png)"/g)];
+  assert.equal(screenshots.length, 2);
+  for (const [, path] of screenshots) {
+    assert.ok(existsSync(new URL(`./public/${path}`, import.meta.url)), path);
+  }
 });
 
 test("sprites turn each letter's runs into one path, and skip the rest", () => {

@@ -62,7 +62,7 @@ export function skyline(points, step) {
   return corners;
 }
 
-/** Ground from a skyline down to `floor`; a band of it when `floor` is another skyline's depth. */
+/** Ground from a skyline down to `floor`. */
 export function ground(corners, floor) {
   const [[startX, startY]] = corners;
   const top = corners
