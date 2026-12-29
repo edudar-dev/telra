@@ -1,3 +1,4 @@
+import type { ClientAccess } from "./client-access.ts";
 import { indexToolsByName, type JsonSchemaProperty, type ToolDefinition } from "./mcp-schema.ts";
 import { AUX_PANE_TAB_KEY, AUX_PANE_TITLE, UI_RESOURCE_URI, VALID_MODES } from "./types.ts";
 
@@ -270,4 +271,15 @@ export const TOOLS: ToolDefinition[] = [
   },
 ];
 
+const MODEL_TOOLS = TOOLS.filter((tool) => tool._meta !== APP_ONLY_META);
+
 export const TOOLS_BY_NAME = indexToolsByName(TOOLS);
+
+export function toolsFor(access: ClientAccess): ToolDefinition[] {
+  switch (access) {
+    case "sidebar-host":
+      return TOOLS;
+    case "plain":
+      return MODEL_TOOLS;
+  }
+}

@@ -67,7 +67,9 @@ Inline permission request, model and thinking-effort picker, and the About dialo
 2. **Thin Stdio MCP Server (`src/mcp-server.ts`):** Stateless JSON-RPC 2.0 proxy over the
    daemon socket exposing model-visible orchestration tools, app-only
    (`_meta.ui.visibility: ["app"]`) sidebar tools, and the `ui://telra/sidebar.html`
-   resource.
+   resource. It offers and accepts the app-only tools only when the client's `initialize`
+   declares the `io.modelcontextprotocol/ui` extension, so hosts that ignore visibility
+   do not hand them to the model.
 3. **Conversation-Scoping Hook & Rule (`hooks.json`, `src/hook.ts`, `rules/AGENTS.md`):**
    Injects the active Antigravity `conversation_id` into `telra_workers` tool calls so
    workers stay isolated per conversation.
@@ -121,7 +123,8 @@ hook injects.
 
 ### App-only (sidebar UI)
 
-Called by the sidebar and hidden from the main agent.
+Called by the sidebar and hidden from the main agent. Clients without MCP Apps support
+are not offered them.
 
 - **`poll_events`**: fetches worker summaries, new events for the selected worker,
   pending permissions and messages to `main`. Events and messages come in pages that keep

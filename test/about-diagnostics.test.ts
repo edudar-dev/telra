@@ -10,7 +10,7 @@ import { assembleSidebarHtml } from "../src/sidebar-html.ts";
 import type { PollEventsResult } from "../src/types.ts";
 import { resolveBuildInfo, VERSION } from "../src/version.ts";
 import { createSidebarHarness } from "./helpers/sidebar-harness.ts";
-import { MOCK_ACP, runMcpSession } from "./helpers/worker-test-utils.ts";
+import { MOCK_ACP, runMcpSession, UI_CAPABILITIES } from "./helpers/worker-test-utils.ts";
 
 async function loadAboutModule() {
   const url = new URL("../ui/scripts/about.js", import.meta.url).href;
@@ -325,7 +325,12 @@ describe("daemon and MCP diagnostics metadata", () => {
 
       const mcpReplies = await runMcpSession(
         [
-          { jsonrpc: "2.0", id: 1, method: "initialize", params: {} },
+          {
+            jsonrpc: "2.0",
+            id: 1,
+            method: "initialize",
+            params: { capabilities: UI_CAPABILITIES },
+          },
           {
             jsonrpc: "2.0",
             id: 2,

@@ -1,0 +1,128 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { describe, it } from "node:test";
+import { declaresUiSupport } from "../src/client-access.ts";
+import { startDaemon } from "../src/daemon.ts";
+import { MOCK_ACP, runMcpSession, UI_CAPABILITIES } from "./helpers/worker-test-utils.ts";
+
+const APP_ONLY = [
+  "poll_events",
+  "steer_worker",
+  "interrupt_worker",
+  "resolve_permission",
+  "set_worker_config",
+  "ack_main_messages",
+];
+const UNKNOWN_TOOL_CODE = -32602;
+
+interface Reply {
+  id?: number;
+  error?: { code: number };
+  result?: {
+    tools?: Array<{ name: string }>;
+    content?: Array<{ text: string }>;
+    structuredContent?: { available_conversations?: unknown[] };
+  };
+}
+
+function initialize(params: Record<string, unknown> = {}) {
+  return { jsonrpc: "2.0", id: 1, method: "initialize", params };
+}
+
+function call(id: number, name: string, args: Record<string, unknown> = {}) {
+  return { jsonrpc: "2.0", id, method: "tools/call", params: { name, arguments: args } };
+}
+
+const LIST_TOOLS = { jsonrpc: "2.0", id: 2, method: "tools/list", params: {} };
+
+async function withDaemon(
+  run: (daemon: Awaited<ReturnType<typeof startDaemon>>, runtimeDir: string) => Promise<void>,
+): Promise<void> {
+  const runtimeDir = fs.mkdtempSync(path.join(os.tmpdir(), "agy-ca-"));
+  const daemon = await startDaemon({
+    runtimeDir,
+    acpCommand: process.execPath,
+    acpArgs: [MOCK_ACP],
+    acpEnv: { ...process.env, TELRA_RUNTIME_DIR: runtimeDir },
+    sandbox: false,
+  });
+  try {
+    await run(daemon, runtimeDir);
+  } finally {
+    await daemon.close();
+    fs.rmSync(runtimeDir, { recursive: true, force: true });
+  }
+}
+
+describe("UI support declaration", () => {
+  it("requires the MCP Apps extension with the app MIME type", () => {
+    assert.equal(declaresUiSupport({ capabilities: UI_CAPABILITIES }), true);
+    for (const params of [
+      {},
+      { capabilities: { elicitation: {} } },
+      { capabilities: { extensions: { "io.modelcontextprotocol/ui": {} } } },
+      {
+        capabilities: {
+          extensions: { "io.modelcontextprotocol/ui": { mimeTypes: ["text/html"] } },
+        },
+      },
+    ]) {
+      assert.equal(declaresUiSupport(params), false, JSON.stringify(params));
+    }
+  });
+});
+
+describe("app-only tools", () => {
+  it("are neither listed nor callable without UI support", async () => {
+    const replies = (await runMcpSession([
+      initialize(),
+      LIST_TOOLS,
+      ...APP_ONLY.map((name, i) => call(10 + i, name)),
+    ])) as Reply[];
+    const names = replies.find((r) => r.id === 2)?.result?.tools?.map((t) => t.name) ?? [];
+    assert.ok(names.includes("spawn_worker"));
+    assert.deepEqual(
+      names.filter((n) => APP_ONLY.includes(n)),
+      [],
+    );
+    for (const [i, name] of APP_ONLY.entries()) {
+      assert.equal(replies.find((r) => r.id === 10 + i)?.error?.code, UNKNOWN_TOOL_CODE, name);
+    }
+  });
+
+  it("are listed for a client with UI support", async () => {
+    const replies = (await runMcpSession([
+      initialize({ capabilities: UI_CAPABILITIES }),
+      LIST_TOOLS,
+    ])) as Reply[];
+    const names = replies.find((r) => r.id === 2)?.result?.tools?.map((t) => t.name) ?? [];
+    for (const name of APP_ONLY) assert.ok(names.includes(name), name);
+  });
+});
+
+describe("other conversations", () => {
+  it("are kept out of model-visible results", async () => {
+    await withDaemon(async (daemon, runtimeDir) => {
+      await daemon.manager.spawnWorker({ conversation_id: "conv-other", prompt: "quick" });
+      const open = async (params: Record<string, unknown>) => {
+        const replies = (await runMcpSession([initialize(params), call(2, "open_workers_pane")], {
+          TELRA_RUNTIME_DIR: runtimeDir,
+        })) as Reply[];
+        const result = replies.find((r) => r.id === 2)?.result;
+        assert.ok(result);
+        return result;
+      };
+
+      const plain = await open({});
+      assert.doesNotMatch(plain.content?.[0]?.text ?? "", /conv-other/);
+      assert.equal(plain.structuredContent?.available_conversations, undefined);
+
+      // structuredContent reaches only the sidebar in a host that renders it.
+      const host = await open({ capabilities: UI_CAPABILITIES });
+      assert.doesNotMatch(host.content?.[0]?.text ?? "", /conv-other/);
+      assert.equal(host.structuredContent?.available_conversations?.length, 1);
+    });
+  });
+});

@@ -8,6 +8,11 @@ export const MOCK_ACP = path.resolve(__dirname, "..", "mock-acp-server.ts");
 export const WORKER_CTL = path.resolve(__dirname, "..", "..", "bin", "telra-ctl");
 export const MCP_BIN = path.resolve(__dirname, "..", "..", "bin", "telra-mcp");
 
+/** `initialize` capabilities of a host that renders MCP Apps, like the Desktop App. */
+export const UI_CAPABILITIES = {
+  extensions: { "io.modelcontextprotocol/ui": { mimeTypes: ["text/html;profile=mcp-app"] } },
+};
+
 export function createManager(
   overrides: Partial<ConstructorParameters<typeof WorkerManager>[0]> = {},
 ): WorkerManager {

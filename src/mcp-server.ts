@@ -1,7 +1,8 @@
 import readline from "node:readline";
+import { type ClientAccess, declaresUiSupport } from "./client-access.ts";
 import { handleToolCall, toolError } from "./mcp-handlers.ts";
 import { negotiateProtocolVersion, STDIO_PROTOCOL_VERSIONS } from "./mcp-protocol.ts";
-import { SIDEBAR_RESOURCE_META, TOOLS, TOOLS_BY_NAME } from "./mcp-tools.ts";
+import { SIDEBAR_RESOURCE_META, toolsFor } from "./mcp-tools.ts";
 import { readSidebarHtml } from "./sidebar-html.ts";
 import { UI_MIME_TYPE, UI_RESOURCE_URI } from "./types.ts";
 import { VERSION } from "./version.ts";
@@ -19,6 +20,12 @@ const sidebarSnapshot: { html: string } | { error: unknown } = (() => {
     return { error };
   }
 })();
+
+let uiSupported = false;
+
+function clientAccess(): ClientAccess {
+  return uiSupported ? "sidebar-host" : "plain";
+}
 
 async function handleRequest(msg: {
   id?: string | number;
@@ -38,6 +45,7 @@ async function handleRequest(msg: {
   }
 
   if (method === "initialize") {
+    uiSupported = declaresUiSupport(params);
     const protocolVersion = negotiateProtocolVersion(
       params.protocolVersion,
       STDIO_PROTOCOL_VERSIONS,
@@ -69,7 +77,7 @@ async function handleRequest(msg: {
     send({
       jsonrpc: "2.0",
       id,
-      result: { tools: TOOLS },
+      result: { tools: toolsFor(clientAccess()) },
     });
     return;
   }
@@ -135,7 +143,8 @@ async function handleRequest(msg: {
 
   if (method === "tools/call") {
     const rawName = params.name;
-    if (typeof rawName !== "string" || !TOOLS_BY_NAME.has(rawName)) {
+    const access = clientAccess();
+    if (typeof rawName !== "string" || !toolsFor(access).some((tool) => tool.name === rawName)) {
       const displayName = typeof rawName === "string" ? rawName : String(rawName ?? "");
       send({
         jsonrpc: "2.0",
@@ -149,7 +158,7 @@ async function handleRequest(msg: {
         ? (params._meta as Record<string, unknown>)
         : undefined;
     try {
-      const result = await handleToolCall(rawName, params.arguments, meta);
+      const result = await handleToolCall(rawName, params.arguments, meta, access);
       send({ jsonrpc: "2.0", id, result });
     } catch (err) {
       send({
