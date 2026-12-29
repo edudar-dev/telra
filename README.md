@@ -63,7 +63,10 @@ Inline permission request, model and thinking-effort picker, and the About dialo
    worker (a finished one counts until it is closed), no message to `main` still
    undelivered, and no request, including a `telra-ctl wait` in progress. An open sidebar
    polls, so it keeps the daemon running. What the daemon still holds of closed workers
-   goes with it.
+   goes with it. `agy acp` gets the daemon's environment without
+   `ANTIGRAVITY_CSRF_TOKEN`, `ANTIGRAVITY_LS_ADDRESS` and
+   `ANTIGRAVITY_CONVERSATION_ID`, which describe the app and conversation that started
+   the daemon.
 2. **Thin Stdio MCP Server (`src/mcp-server.ts`):** Stateless JSON-RPC 2.0 proxy over the
    daemon socket exposing model-visible orchestration tools, app-only
    (`_meta.ui.visibility: ["app"]`) sidebar tools, and the `ui://telra/sidebar.html`
