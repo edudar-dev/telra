@@ -596,10 +596,20 @@ async function startDaemonWithLock(
         }
         const tailRaw = url.searchParams.get("tail_lines");
         const tailLines = tailRaw ? Number(tailRaw) : undefined;
+        const allTurnsRaw = url.searchParams.get("all_turns");
+        if (allTurnsRaw !== null && allTurnsRaw !== "true" && allTurnsRaw !== "false") {
+          throw new WorkerError(
+            "INVALID_INPUT",
+            'Invalid query parameter "all_turns": expected "true" or "false"',
+            undefined,
+            400,
+          );
+        }
+        const allTurns = allTurnsRaw === "true";
         const conversationId = url.searchParams.has("conversation_id")
           ? (url.searchParams.get("conversation_id") ?? "")
           : undefined;
-        sendJson(res, 200, manager.getWorkerResult(workerId, tailLines, conversationId));
+        sendJson(res, 200, manager.getWorkerResult(workerId, tailLines, conversationId, allTurns));
         return;
       }
 

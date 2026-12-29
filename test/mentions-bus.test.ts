@@ -142,8 +142,8 @@ describe("telra_bus name resolution and @mention auto-handoff", () => {
       assert.equal(toMain.resolved_worker_id, "main");
       assert.equal(toMain.resolved_name, "main");
 
-      // Prompt delivered to reviewer includes friendly sender name and worker id
-      const revResult = manager.getWorkerResult(rev.worker_id, undefined, "conv-bus");
+      // Prompt delivered to reviewer in the earlier turn includes friendly sender name and worker id
+      const revResult = manager.getWorkerResult(rev.worker_id, undefined, "conv-bus", true);
       assert.match(revResult.final_message, new RegExp(`implementer \\(${impl.worker_id}\\)`));
     } finally {
       await manager.shutdown();

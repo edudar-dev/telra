@@ -38,6 +38,7 @@ export interface LoopbackMcpHandlers {
     callerWorkerId: string,
     workerId: string,
     tailLines?: number,
+    allTurns?: boolean,
   ) => Promise<WorkerResultPayload> | WorkerResultPayload;
   listWorkers: (
     callerWorkerId: string,
@@ -129,7 +130,7 @@ export const TELRA_BUS_TOOLS: ToolDefinition[] = [
   {
     name: "get_worker_result",
     description:
-      "Fetch a worker's final assistant message, modified files/tool summary, and error/warning state without dumping raw streaming logs.",
+      "Fetch a worker's latest turn assistant text (in-progress text while running, or all turns joined with blank lines when all_turns is true), modified files/tool summary, and error/warning state without dumping raw streaming logs.",
     inputSchema: {
       type: "object",
       properties: {
@@ -138,6 +139,12 @@ export const TELRA_BUS_TOOLS: ToolDefinition[] = [
           type: "integer",
           minimum: 1,
           description: "Optional maximum trailing lines of final_message to return.",
+        },
+        all_turns: {
+          type: "boolean",
+          default: false,
+          description:
+            "Optional. When true, return assistant text from all turns joined with blank lines instead of only the latest turn.",
         },
       },
       required: ["worker_id"],
@@ -386,7 +393,13 @@ export class LoopbackMcpServer {
             return;
           }
           const tailLines = args.tail_lines as number | undefined;
-          const outcome = await this.handlers.getWorkerResult(callerWorkerId, workerId, tailLines);
+          const allTurns = (args.all_turns as boolean | undefined) ?? false;
+          const outcome = await this.handlers.getWorkerResult(
+            callerWorkerId,
+            workerId,
+            tailLines,
+            allTurns,
+          );
           sendJsonRpcResult(res, id, {
             content: [{ type: "text", text: JSON.stringify(outcome) }],
             structuredContent: outcome,

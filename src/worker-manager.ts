@@ -228,9 +228,9 @@ export class WorkerManager extends EventEmitter {
           }
           return this.followUpWorker(workerId, prompt, Boolean(interrupt), caller.conversationId);
         },
-        getWorkerResult: (callerId, workerId, tailLines) => {
+        getWorkerResult: (callerId, workerId, tailLines, allTurns) => {
           const caller = this.getBusCallerOrThrow(callerId);
-          return this.getWorkerResult(workerId, tailLines, caller.conversationId);
+          return this.getWorkerResult(workerId, tailLines, caller.conversationId, allTurns);
         },
         listWorkers: (callerId) => {
           const caller = this.getBusCallerOrThrow(callerId);
@@ -1218,9 +1218,10 @@ export class WorkerManager extends EventEmitter {
     workerId: string,
     tailLines?: number,
     conversationId?: string,
+    allTurns = false,
   ): WorkerResultPayload {
     const worker = this.getWorkerOrThrow(workerId, conversationId);
-    return buildWorkerResult(worker, this.mainInbox, tailLines, this.waiterDeliveredIds);
+    return buildWorkerResult(worker, this.mainInbox, tailLines, this.waiterDeliveredIds, allTurns);
   }
 
   async handlePostMessage(

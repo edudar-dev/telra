@@ -302,6 +302,12 @@ describe("MCP tool schema validation", () => {
           method: "tools/call",
           params: { name: "close_worker", arguments: { worker_id: "" } },
         },
+        {
+          jsonrpc: "2.0",
+          id: 20,
+          method: "tools/call",
+          params: { name: "get_worker_result", arguments: { worker_id: "w-1", all_turns: "true" } },
+        },
       ];
 
       // Also verify every single tool rejects unknown arguments
@@ -347,6 +353,7 @@ describe("MCP tool schema validation", () => {
         [17, /Unknown argument "conversationId"/],
         [18, /Invalid "arguments": expected object/],
         [19, /worker_id.*non-empty string/],
+        [20, /all_turns.*boolean/],
       ];
 
       for (const [id, pattern] of expectedMatches) {
@@ -387,8 +394,8 @@ describe("MCP tool schema validation", () => {
         seen.push(`follow_up_worker:${workerId}:${String(interrupt)}`);
         return { worker_id: workerId, status: "running", mode: "steer", seq: 1 };
       },
-      getWorkerResult: async (_caller, workerId, tailLines) => {
-        seen.push(`get_worker_result:${workerId}:${String(tailLines)}`);
+      getWorkerResult: async (_caller, workerId, tailLines, allTurns) => {
+        seen.push(`get_worker_result:${workerId}:${String(tailLines)}:${String(allTurns)}`);
         return {
           worker_id: workerId,
           conversation_id: "conv-1",
@@ -470,6 +477,11 @@ describe("MCP tool schema validation", () => {
         [12, { name: "list_workers", arguments: { extra: true } }, /Unknown argument "extra"/],
         [13, { name: "close_worker", arguments: { worker_id: 99 } }, /worker_id.*string/],
         [14, { name: "list_workers", arguments: null }, /Invalid "arguments": expected object/],
+        [
+          15,
+          { name: "get_worker_result", arguments: { worker_id: "w-1", all_turns: "true" } },
+          /all_turns.*boolean/,
+        ],
       ];
 
       for (const [id, params, pattern] of cases) {
@@ -492,7 +504,16 @@ describe("MCP tool schema validation", () => {
         arguments: { worker_id: "w-1", tail_lines: 2 },
       });
       assert.equal(okResult.result?.isError, undefined);
-      assert.deepEqual(seen, ["follow_up_worker:w-1:false", "get_worker_result:w-1:2"]);
+      const okAllTurns = await call(22, {
+        name: "get_worker_result",
+        arguments: { worker_id: "w-1", all_turns: true },
+      });
+      assert.equal(okAllTurns.result?.isError, undefined);
+      assert.deepEqual(seen, [
+        "follow_up_worker:w-1:false",
+        "get_worker_result:w-1:2:false",
+        "get_worker_result:w-1:undefined:true",
+      ]);
     } finally {
       await bus.close();
     }
