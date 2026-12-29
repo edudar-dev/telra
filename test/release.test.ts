@@ -8,6 +8,7 @@ import { after, before, describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import { buildRelease, type Release } from "../scripts/build-release.ts";
 import { smokeRelease } from "../scripts/smoke-release.ts";
+import { resolveBuildInfo } from "../src/version.ts";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 // The build packages HEAD, so expectations come from HEAD, not an edited working tree.
@@ -77,6 +78,21 @@ describe("release build", () => {
       url: `https://github.com/edudar-dev/telra/releases/download/v${VERSION}/telra-${VERSION}.zip`,
       sha256,
     });
+  });
+
+  it("reports the released commit and its date once unpacked", () => {
+    const pluginDir = path.join(outDir, "unpacked");
+    execFileSync("unzip", ["-q", release.archive, "-d", pluginDir]);
+    const [commit, date] = execFileSync("git", ["log", "-1", "--format=%H %cI"], {
+      cwd: ROOT,
+      encoding: "utf8",
+    })
+      .trim()
+      .split(" ") as [string, string];
+
+    const info = resolveBuildInfo({ cwd: pluginDir, env: {}, fallbackDate: "fallback" });
+    assert.equal(info.buildId, commit.slice(0, 7));
+    assert.equal(info.buildDate, date);
   });
 
   it("runs once unpacked outside the repository", () => {

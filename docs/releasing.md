@@ -10,6 +10,9 @@ Release with these assets:
 | `SHA256SUMS.txt`      | Checksum of the zip                                              |
 | `marketplace.json`    | Catalog users add to Antigravity; pins the zip by URL and SHA256 |
 
+`git archive` writes the released commit and its date into `src/build-stamp.json`
+(`export-subst` in `.gitattributes`), which the About dialog shows.
+
 ## Distribution channels
 
 - **Own marketplace:** the `marketplace.json` asset, served from

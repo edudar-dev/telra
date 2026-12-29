@@ -267,7 +267,7 @@ requests are not scanned. Dependabot proposes Actions and npm updates weekly.
   `ConversationService/GetConversation` to automatically close and remove sub-agents
   when their conversation is archived (defaults to `5000`; set `0` to disable).
 - `TELRA_BUILD_ID`, `TELRA_BUILD_DATE`: Override the build identifier and date shown in
-  the About dialog. By default they come from the plugin's own git checkout, or `dev` and
-  the start time without one.
+  the About dialog. By default they come from the release archive's stamp or the plugin's
+  own git checkout, or `dev` and the start time without either.
 - `AGY_ACP_BIN`: Override the `agy` binary path.
 - `TELRA_DEBUG=1`: Forward `agy acp` stderr lines to daemon stderr.
