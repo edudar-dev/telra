@@ -8,6 +8,9 @@ One zero-dependency Cloudflare Worker, `telra-site`, serves <https://telra.eduda
 - `site/page.js`: the page's copy, with `assets/logo.svg` inlined.
 - `site/edition.js`: the newspaper layout shared with rolane.edudar.dev and
   covane.edudar.dev.
+- `site/banner.js`: the headline's scenery. `site/crew.js` holds the agent sprites and the
+  demo workers, and `site/pixels.js` turns rows of letters into SVG paths. All artwork is
+  inline and decorative, and its motion stops under `prefers-reduced-motion`.
 - `site/wrangler.json`: Worker name, custom domain and preview settings.
 
 The masthead shows the latest release tag. The Worker reads it from the redirect of

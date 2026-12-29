@@ -2,6 +2,8 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, test } from "node:test";
+import { WORKERS } from "./crew.js";
+import { disc, mirrored, skyline, sprite, strand } from "./pixels.js";
 import worker from "./worker.js";
 
 const ORIGIN = "https://telra.edudar.dev";
@@ -133,4 +135,32 @@ test("every index link reaches an ID", async () => {
 
 test("the page works without scripts", async () => {
   assert.doesNotMatch(await page(), /<script\b/);
+});
+
+test("sprites turn each letter's runs into one path, and skip the rest", () => {
+  assert.equal(
+    sprite(["aa.a", ".bb."], { a: 'fill="red"' }),
+    '<path fill="red" d="M0 0h2v1h-2zM3 0h1v1h-1z"/>',
+  );
+  assert.deepEqual(mirrored(["ab.", ".cd"]), [".ba", "dc."]);
+});
+
+test("pixel shapes stay on the grid", () => {
+  assert.equal(disc(1), "M-1 -1h2v1h-2zM-1 0h2v1h-2z");
+  assert.equal(strand([0, 0], [2, 0], 0), "M0 0h1v1h-1zM1 0h1v1h-1zM2 0h1v1h-1z");
+  assert.deepEqual(skyline([[0, 0], [10, 4]], 2), [[0, 0], [5, 2], [10, 4]]);
+});
+
+test("the banner holds the headline, decorative art and the three demo workers", async () => {
+  const body = await page();
+  assert.ok(body.includes("Send agents to work.<br><em>Steer them mid-turn.</em>"));
+  assert.match(body, /<div class="panorama" aria-hidden="true">/);
+  assert.match(body, /<svg class="streams"[^>]* aria-hidden="true">/);
+  for (const { id } of WORKERS) assert.ok(body.includes(`data-flyer="${id}"`), id);
+});
+
+test("the demo workers are the ones in the sidebar fixtures", async () => {
+  const fixtures = await import("../test/e2e/fixtures.ts");
+  const names = [fixtures.WORKER_AUTH, fixtures.WORKER_UI, fixtures.WORKER_DB].map(({ name }) => name);
+  assert.deepEqual(WORKERS.map(({ name }) => name), names);
 });
