@@ -1,6 +1,7 @@
-import { jsonByteLength, sliceEventsPage } from "./event-limits.ts";
+import { jsonByteLength, sliceEventsPage, sliceMessagesPage } from "./event-limits.ts";
 import {
   MAX_POLL_EVENTS_BYTES,
+  MAX_POLL_MESSAGES_BYTES,
   MAX_TOOL_RESULT_BYTES,
   normalizeConversationId,
   type CompactWorkerSummary,
@@ -154,9 +155,12 @@ export function buildPollEventsResult(ctx: PollEventsContext): PollEventsResult 
   const workers = Array.from(ctx.workers.values())
     .filter((w) => w.conversationId === scope)
     .map((w) => toWorkerSummary(w, ctx.mainInbox));
-  const scopedMessages = ctx.mainInbox
-    .filter((m) => m.conversation_id === scope)
-    .map((m) => projectMainMessage(m, ctx.waiterDeliveredIds));
+  const scopedMessages = sliceMessagesPage(
+    ctx.mainInbox
+      .filter((m) => m.conversation_id === scope)
+      .map((m) => projectMainMessage(m, ctx.waiterDeliveredIds)),
+    MAX_POLL_MESSAGES_BYTES,
+  );
   const requested = ctx.workerId ? ctx.workers.get(ctx.workerId) : undefined;
   const rememberedId = ctx.activeWorkerByConversation.get(scope);
   const remembered = rememberedId ? ctx.workers.get(rememberedId) : undefined;

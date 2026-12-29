@@ -7,12 +7,13 @@ import {
   type AcpMcpServerHttp,
 } from "./acp-client.ts";
 import { loadAgentRole } from "./agent-roles.ts";
-import { truncateEventFields } from "./event-limits.ts";
+import { truncateEventFields, truncateUtf8String } from "./event-limits.ts";
 import { LoopbackMcpServer } from "./loopback-mcp.ts";
 import { applySessionUpdate } from "./session-updates.ts";
 import {
   DEFAULT_MAX_AUTO_MENTION_HOPS,
   DEFAULT_MAX_SPAWN_DEPTH,
+  MAX_PERMISSION_TITLE_BYTES,
   extractOrderedConfigEntries,
   normalizeConversationId,
   WorkerError,
@@ -414,7 +415,11 @@ export class WorkerManager extends EventEmitter {
 
     const toolCall = (params.toolCall ?? {}) as Record<string, unknown>;
     const toolCallId = typeof toolCall.toolCallId === "string" ? toolCall.toolCallId : undefined;
-    const title = typeof toolCall.title === "string" ? toolCall.title : "Permission requested";
+    const title = truncateUtf8String(
+      typeof toolCall.title === "string" ? toolCall.title : "Permission requested",
+      MAX_PERMISSION_TITLE_BYTES,
+      { jsonEncoded: true },
+    );
     const options: PermissionOption[] = Array.isArray(params.options)
       ? (params.options as PermissionOption[])
       : [];

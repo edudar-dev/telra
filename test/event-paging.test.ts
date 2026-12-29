@@ -8,6 +8,12 @@ import { createSidebarHarness } from "./helpers/sidebar-harness.ts";
 import { createManager, waitForStatus } from "./helpers/worker-test-utils.ts";
 
 const CONVERSATION = "conv-paging";
+const OVERSIZED_BYTES = 2 * 1024 * 1024;
+
+interface BusAccess {
+  handlePostMessage: (sender: string, recipient: string, body: string) => unknown;
+  handlePermissionRequest: (id: number, params: Record<string, unknown>) => Promise<unknown>;
+}
 
 async function withIdleWorker(
   run: (manager: WorkerManager, workerId: string, sessionId: string) => void,
@@ -72,6 +78,47 @@ describe("size-bounded poll_events (#151)", () => {
     assert.equal(fitted.seq, 42);
     assert.ok(jsonByteLength(fitted) <= 4096);
     assert.match(JSON.stringify(fitted), /\.\.\. \[truncated \d+ bytes\]/);
+  });
+
+  it("delivers a large main inbox over several polls, truncating oversized bodies", async () => {
+    await withIdleWorker((manager, workerId) => {
+      const bus = manager as unknown as BusAccess;
+      bus.handlePostMessage(workerId, "main", "y".repeat(OVERSIZED_BYTES));
+      for (let i = 0; i < 20; i += 1) {
+        bus.handlePostMessage(workerId, "main", `${i}:${"z".repeat(30 * 1024)}`);
+      }
+      const delivered: string[] = [];
+      for (;;) {
+        const poll = manager.pollEvents(workerId, 0, CONVERSATION);
+        assert.ok(jsonByteLength(poll) <= MAX_TOOL_RESULT_BYTES);
+        if (poll.main_messages.length === 0) break;
+        delivered.push(...poll.main_messages.map((m) => m.body));
+        manager.ackMainMessages(
+          poll.main_messages.map((m) => m.id),
+          CONVERSATION,
+        );
+      }
+      assert.equal(delivered.length, 21);
+      assert.match(delivered[0] ?? "", /\.\.\. \[truncated \d+ bytes\]$/);
+      assert.ok(delivered[1]?.startsWith("0:"));
+    });
+  });
+
+  it("caps the command text of pending permissions", async () => {
+    await withIdleWorker((manager, workerId, sessionId) => {
+      const bus = manager as unknown as BusAccess;
+      for (let i = 0; i < 4; i += 1) {
+        void bus.handlePermissionRequest(i, {
+          sessionId,
+          toolCall: { toolCallId: `tc-${i}`, title: "c".repeat(OVERSIZED_BYTES) },
+          options: [],
+        });
+      }
+      const poll = manager.pollEvents(workerId, 0, CONVERSATION);
+      assert.ok(jsonByteLength(poll) <= MAX_TOOL_RESULT_BYTES);
+      assert.equal(poll.pending_permissions.length, 4);
+      assert.match(poll.pending_permissions[0]?.title ?? "", /\.\.\. \[truncated \d+ bytes\]$/);
+    });
   });
 });
 

@@ -18,6 +18,9 @@ export const MAX_EVENT_FIELD_BYTES = 32 * 1024;
 // Stay well below Antigravity's 1 MiB limit on persisted MCP tool results.
 export const MAX_TOOL_RESULT_BYTES = 256 * 1024;
 export const MAX_POLL_EVENTS_BYTES = 192 * 1024;
+export const MAX_POLL_MESSAGES_BYTES = 48 * 1024;
+// Smaller than an event field because several requests can be open in one poll.
+export const MAX_PERMISSION_TITLE_BYTES = 8 * 1024;
 
 export const VALID_WAIT_MODES = ["any", "until_message", "all_idle"] as const;
 export type WaitMode = (typeof VALID_WAIT_MODES)[number];

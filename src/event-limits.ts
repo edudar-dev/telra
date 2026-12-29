@@ -1,4 +1,4 @@
-import { MAX_EVENT_FIELD_BYTES, type WorkerEvent } from "./types.ts";
+import { MAX_EVENT_FIELD_BYTES, type MainInboxMessage, type WorkerEvent } from "./types.ts";
 
 function formatTruncationMarker(omittedBytes: number): string {
   return `\n... [truncated ${omittedBytes} bytes]`;
@@ -243,4 +243,24 @@ export function sliceEventsPage(
     usedBytes += commaBytes + evBytes;
   }
   return { page, hasMore: false };
+}
+
+/**
+ * Take the oldest messages that fit in `maxBytes`, so the rest follow once these
+ * are acknowledged. Always returns at least one, to make progress.
+ */
+export function sliceMessagesPage(
+  messages: readonly MainInboxMessage[],
+  maxBytes: number,
+): MainInboxMessage[] {
+  const page: MainInboxMessage[] = [];
+  let usedBytes = 0;
+  for (const message of messages) {
+    const body = truncateUtf8String(message.body, MAX_EVENT_FIELD_BYTES, { jsonEncoded: true });
+    const next = body === message.body ? message : { ...message, body };
+    usedBytes += jsonByteLength(next);
+    if (page.length > 0 && usedBytes > maxBytes) break;
+    page.push(next);
+  }
+  return page;
 }
