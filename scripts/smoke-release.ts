@@ -94,7 +94,8 @@ export function smokeRelease(archive: string, version: string): void {
       run("telra-ctl", ["stop-daemon"]);
     }
   } finally {
-    fs.rmSync(workDir, { recursive: true, force: true });
+    // On Windows the stopping daemon can briefly hold daemon.log open after replying to /shutdown.
+    fs.rmSync(workDir, { recursive: true, force: true, maxRetries: 30, retryDelay: 100 });
   }
 }
 

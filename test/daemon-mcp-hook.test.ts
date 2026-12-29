@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -691,20 +691,22 @@ describe("MCP server metadata & visibility split", () => {
       const ctlBin = path.resolve("bin", "telra-ctl");
       if (process.platform === "win32") {
         const ctlCmd = path.resolve("bin", "telra-ctl.cmd");
-        const out = execFileSync(
+        const runEnv = { ...process.env, TELRA_RUNTIME_DIR: path.join(tmp, "run") };
+        const result = spawnSync(
           process.env.ComSpec ?? "cmd.exe",
           ["/d", "/s", "/c", `"${ctlCmd}" status`],
           {
-            env: { ...process.env, TELRA_RUNTIME_DIR: path.join(tmp, "run") },
+            env: runEnv,
             encoding: "utf8",
             windowsVerbatimArguments: true,
           },
         );
         try {
-          assert.equal((JSON.parse(out) as { ok?: boolean }).ok, true);
+          assert.equal(result.status, 0, result.stderr || result.error?.message);
+          assert.equal((JSON.parse(result.stdout) as { ok?: boolean }).ok, true);
         } finally {
           execFileSync(process.execPath, [ctlBin, "stop-daemon"], {
-            env: { ...process.env, TELRA_RUNTIME_DIR: path.join(tmp, "run") },
+            env: runEnv,
             encoding: "utf8",
           });
         }
@@ -726,7 +728,7 @@ describe("MCP server metadata & visibility split", () => {
         }
       }
     } finally {
-      fs.rmSync(tmp, { recursive: true, force: true });
+      fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 30, retryDelay: 100 });
     }
   });
 });
