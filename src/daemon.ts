@@ -574,17 +574,26 @@ async function startDaemonWithLock(
         const sinceSeqRaw = Number(url.searchParams.get("since_seq") ?? "0");
         const sinceSeq = Number.isFinite(sinceSeqRaw) ? sinceSeqRaw : 0;
         const conversationId = url.searchParams.get("conversation_id") ?? "";
+        const includeEvents = url.searchParams.get("include_events") !== "0";
         if (url.searchParams.get("focus") === "1" && conversationId.trim()) {
           manager.recordPaneFocus(conversationId);
         }
+        const diagnostics = {
+          daemon_ok: true,
+          daemon_version: VERSION,
+          daemon_pid: process.pid,
+          daemon_started_at: startedAt,
+        };
+        if (!includeEvents) {
+          sendJson(res, 200, {
+            ...manager.getPaneSummary(workerId, conversationId),
+            diagnostics,
+          });
+          return;
+        }
         sendJson(res, 200, {
           ...manager.pollEvents(workerId, sinceSeq, conversationId),
-          diagnostics: {
-            daemon_ok: true,
-            daemon_version: VERSION,
-            daemon_pid: process.pid,
-            daemon_started_at: startedAt,
-          },
+          diagnostics,
         });
         return;
       }

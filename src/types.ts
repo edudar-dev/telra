@@ -219,6 +219,16 @@ export interface DiagnosticsMeta {
   daemon_started_at?: string;
 }
 
+export interface PaneSummaryResult {
+  conversation_id: string | null;
+  workers: WorkerSummary[];
+  active_worker_id: string | null;
+  available_conversations?: ConversationSummary[];
+  focus_seq?: number;
+  focus_conversation_id?: string | null;
+  diagnostics?: DiagnosticsMeta;
+}
+
 export interface PollEventsResult {
   conversation_id: string | null;
   workers: WorkerSummary[];
