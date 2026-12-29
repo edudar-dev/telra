@@ -576,8 +576,11 @@ describe("sidebar unscoped conversation discovery & host lock-in", () => {
     assert.equal(steerBtn.disabled, true);
     assert.equal(interruptBtn.disabled, true);
     assert.equal(mentionPopover.classList.contains("open"), false);
-    const emptyScopedStream = harness.getEl("stream") as { innerHTML: string };
-    assert.match(emptyScopedStream.innerHTML, /No workers in this conversation yet/);
+    const emptyScopedStream = harness.getEl("stream") as { children: Array<{ innerHTML: string }> };
+    assert.match(
+      emptyScopedStream.children.at(-1)?.innerHTML ?? "",
+      /No workers in this conversation yet/,
+    );
 
     // Spawning another worker restores composer; host-detaching back to waiting hides it and closes mention popover
     harness.sendFromHost({

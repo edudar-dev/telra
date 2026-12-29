@@ -18,6 +18,21 @@ function updateLiveTimers() {
   renderAboutDialog();
 }
 
+// Every render goes through here, so that nodes present in the previous one are kept.
+function showInStream(node) {
+  const content = document.createDocumentFragment();
+  content.appendChild(node);
+  patchChildren(els.stream, content);
+}
+
+function createEmptyMessage(key, html) {
+  const message = document.createElement("div");
+  message.className = "empty";
+  message.setAttribute("data-key", key);
+  message.innerHTML = html;
+  return message;
+}
+
 function renderStream(worker) {
   if (!worker) {
     if (isConversationPickerVisible(worker)) {
@@ -64,6 +79,7 @@ function renderStream(worker) {
         const btn = document.createElement("button");
         btn.type = "button";
         btn.className = "conv-item";
+        btn.setAttribute("data-key", conv.conversation_id);
         const dotClass =
           conv.pending_permissions > 0
             ? "needs_permission"
@@ -106,8 +122,7 @@ function renderStream(worker) {
         list.appendChild(btn);
       }
       wrap.appendChild(list);
-      els.stream.innerHTML = "";
-      els.stream.appendChild(wrap);
+      showInStream(wrap);
       return;
     }
 
@@ -119,7 +134,7 @@ function renderStream(worker) {
       if (state.lastStreamKey === connKey) return;
       state.lastStreamKey = connKey;
       if (!initErr) {
-        els.stream.innerHTML = `<div class="empty">Connecting…</div>`;
+        showInStream(createEmptyMessage(connKey, "Connecting…"));
         return;
       }
       const wrap = document.createElement("div");
@@ -133,8 +148,7 @@ function renderStream(worker) {
       desc.textContent = initErr.guidance;
       wrap.appendChild(title);
       wrap.appendChild(desc);
-      els.stream.innerHTML = "";
-      els.stream.appendChild(wrap);
+      showInStream(wrap);
       return;
     }
 
@@ -149,10 +163,10 @@ function renderStream(worker) {
     state.lastStreamKey = emptyKey;
 
     if (!state.conversationId) {
-      const wrap = document.createElement("div");
-      wrap.className = "empty";
-      wrap.innerHTML =
-        "Waiting for sub-agents in this conversation. Ask the main agent to call <code>spawn_worker</code>, and workers will stream live here.";
+      const wrap = createEmptyMessage(
+        "__empty_waiting__",
+        "Waiting for sub-agents in this conversation. Ask the main agent to call <code>spawn_worker</code>, and workers will stream live here.",
+      );
       if (showBrowseFallback) {
         const actions = document.createElement("div");
         actions.className = "empty-actions";
@@ -167,12 +181,16 @@ function renderStream(worker) {
         actions.appendChild(browseBtn);
         wrap.appendChild(actions);
       }
-      els.stream.innerHTML = "";
-      els.stream.appendChild(wrap);
+      showInStream(wrap);
       return;
     }
 
-    els.stream.innerHTML = `<div class="empty">No workers in this conversation yet. Ask the main agent to call <code>spawn_worker</code>, and workers will stream live here.</div>`;
+    showInStream(
+      createEmptyMessage(
+        emptyKey,
+        "No workers in this conversation yet. Ask the main agent to call <code>spawn_worker</code>, and workers will stream live here.",
+      ),
+    );
     return;
   }
 
@@ -214,13 +232,18 @@ function renderStream(worker) {
   const frag = document.createDocumentFragment();
   let assistantBuf = "";
   let thoughtBuf = "";
+  let thoughtSeq = 0;
+  let assistantSeq = 0;
   let workGroup = null;
+  const entryKey = (kind, seq) => `${worker.worker_id}:${kind}:${seq}`;
 
   const flushThought = () => {
     if (!thoughtBuf) return;
     if (!workGroup) startWorkGroup(0);
     const details = document.createElement("details");
     details.className = "thought";
+    const thoughtKey = entryKey("h", thoughtSeq);
+    details.setAttribute("data-key", thoughtKey);
     details.innerHTML = `<summary>${CHEVRON_SVG}<span>Thought</span></summary><div class="thought-body">${escapeHtml(thoughtBuf)}</div>`;
     workGroup.body.appendChild(details);
     thoughtBuf = "";
@@ -231,7 +254,7 @@ function renderStream(worker) {
     const body = document.createElement("div");
     body.className = "work-group-body";
     workGroup = {
-      key: `${worker.worker_id}:g:${seq}`,
+      key: entryKey("g", seq),
       startMs: parseTs(ts),
       endMs: parseTs(ts),
       body,
@@ -292,6 +315,7 @@ function renderStream(worker) {
     workGroup = null;
     const details = document.createElement("details");
     details.className = "work-group";
+    details.setAttribute("data-key", grp.key);
     if (state.openGroups.has(grp.key)) details.open = true;
     details.addEventListener("toggle", () => {
       if (details.open) state.openGroups.add(grp.key);
@@ -325,6 +349,7 @@ function renderStream(worker) {
     flushWorkGroup(false);
     const div = document.createElement("div");
     div.className = "msg-assistant md";
+    div.setAttribute("data-key", entryKey("a", assistantSeq));
     div.innerHTML = renderMarkdown(assistantBuf, worker.cwd);
     frag.appendChild(div);
     assistantBuf = "";
@@ -334,12 +359,14 @@ function renderStream(worker) {
     if (ev.type === "assistant_chunk") {
       flushThought();
       flushWorkGroup(false);
+      if (!assistantBuf) assistantSeq = ev.seq;
       assistantBuf += ev.text || "";
       continue;
     }
     if (ev.type === "thought_chunk") {
       flushAssistant();
       touchWorkGroup(ev);
+      if (!thoughtBuf) thoughtSeq = ev.seq;
       thoughtBuf += ev.text || "";
       continue;
     }
@@ -360,19 +387,24 @@ function renderStream(worker) {
 
     if (ev.type === "user_prompt") {
       flushWorkGroup(false);
-      frag.appendChild(createPromptCard(`${worker.worker_id}:p:${ev.seq}`, ev.text || ""));
+      const promptKey = entryKey("p", ev.seq);
+      const card = createPromptCard(promptKey, ev.text || "");
+      card.setAttribute("data-key", promptKey);
+      frag.appendChild(card);
     } else if (ev.type === "user_steer") {
       flushWorkGroup(false);
       const div = document.createElement("div");
       const applied = ev.status === "applied";
       div.className = "steer-divider" + (applied ? " applied" : "");
+      div.setAttribute("data-key", entryKey("s", ev.seq));
       div.innerHTML = `<span class="steer-tag">${applied ? "applied" : "pending"}</span><span class="steer-text">${escapeHtml(ev.text || "")}</span>`;
       frag.appendChild(div);
     } else if (ev.type === "tool_call" || ev.type === "tool_call_update") {
       const group = touchWorkGroup(ev);
       const details = document.createElement("details");
       details.className = "tool";
-      const toolKey = `${worker.worker_id}:t:${ev.tool_call_id || ev.seq}`;
+      const toolKey = entryKey("t", ev.tool_call_id || ev.seq);
+      details.setAttribute("data-key", toolKey);
       if (state.openTools.has(toolKey)) details.open = true;
       details.addEventListener("toggle", () => {
         if (details.open) state.openTools.add(toolKey);
@@ -394,6 +426,7 @@ function renderStream(worker) {
       touchWorkGroup(ev);
       const details = document.createElement("details");
       details.className = "tool";
+      details.setAttribute("data-key", entryKey("d", ev.seq));
       details.open = true;
       const delLines = (ev.old_text || "")
         .split("\n")
@@ -435,12 +468,14 @@ function renderStream(worker) {
               : "sent";
       const div = document.createElement("div");
       div.className = `msg-card peer peer-${statusClass}`;
+      div.setAttribute("data-key", entryKey("m", ev.seq));
       div.innerHTML = `<div class="peer-header"><span class="peer-route">${escapeHtml(formatAgentLabel(ev.sender))} → ${escapeHtml(formatAgentLabel(ev.recipient))}</span><span class="peer-status">${escapeHtml(ev.status || "sent")}</span></div><div class="peer-body">${escapeHtml(ev.text || "")}</div>`;
       frag.appendChild(div);
     } else if (ev.type === "error") {
       flushWorkGroup(false);
       const div = document.createElement("div");
       div.className = "msg-card error";
+      div.setAttribute("data-key", entryKey("e", ev.seq));
       div.textContent = ev.text || "Error";
       frag.appendChild(div);
     } else if (ev.type === "status") {
@@ -472,6 +507,8 @@ function renderStream(worker) {
     const titleId = `perm-title-${permIdx}`;
     const card = document.createElement("article");
     card.className = "perm-card";
+    // The listeners below close over the choices, so a change to them needs a new card.
+    card.setAttribute("data-key", `${reqKey}|${choices.map((c) => c.key).join(",")}`);
     card.setAttribute("aria-labelledby", titleId);
 
     const actions = document.createElement("footer");
@@ -596,11 +633,8 @@ function renderStream(worker) {
     frag.appendChild(card);
   });
 
-  const focusedPromptKey = getFocusedPromptKey();
-  els.stream.innerHTML = "";
-  els.stream.appendChild(frag);
+  patchChildren(els.stream, frag);
   watchPromptCards(els.stream);
-  if (focusedPromptKey) focusPrompt(els.stream, focusedPromptKey);
   if (stickToBottom) {
     els.stream.scrollTop = els.stream.scrollHeight;
   }

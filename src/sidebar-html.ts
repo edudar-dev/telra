@@ -30,6 +30,7 @@ export const SCRIPT_FILES = [
   "scripts/switcher.js",
   "scripts/popovers.js",
   "scripts/prompt.js",
+  "scripts/dom-patch.js",
   "scripts/stream.js",
   "scripts/composer.js",
   "scripts/poller.js",
