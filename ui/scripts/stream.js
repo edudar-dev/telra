@@ -33,6 +33,20 @@ function createEmptyMessage(key, html) {
   return message;
 }
 
+// Writes only requests not announced before, so that a re-render or a tab switch stays silent.
+function announcePermissions(worker) {
+  const messages = [];
+  for (const perm of state.pendingPermissions) {
+    const key = `${worker.worker_id}:${perm.request_id}:${perm.tool_call_id}`;
+    if (state.announcedPermissions.has(key)) continue;
+    state.announcedPermissions.add(key);
+    const display = parsePermissionDisplay(perm);
+    const name = (worker.name || "").trim() || worker.worker_id;
+    messages.push(`${name} needs permission. ${display.heading} ${display.detail}`);
+  }
+  if (messages.length > 0) els.announcer.textContent = messages.join(" ");
+}
+
 function renderStream(worker) {
   if (!worker) {
     if (isConversationPickerVisible(worker)) {
@@ -634,6 +648,7 @@ function renderStream(worker) {
   });
 
   showInStream(frag);
+  announcePermissions(worker);
   watchPromptCards(els.stream);
   if (stickToBottom) {
     els.stream.scrollTop = els.stream.scrollHeight;

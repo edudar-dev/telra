@@ -20,6 +20,7 @@ const els = {
   contextUsageFill: document.getElementById("contextUsageFill"),
   contextPopover: document.getElementById("contextPopover"),
   toast: document.getElementById("toast"),
+  announcer: document.getElementById("announcer"),
   aboutBtn: document.getElementById("aboutBtn"),
   aboutDialog: document.getElementById("aboutDialog"),
   aboutVersionPill: document.getElementById("aboutVersionPill"),
