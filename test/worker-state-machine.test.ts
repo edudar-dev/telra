@@ -164,8 +164,30 @@ describe("telra state machine", () => {
       assert.equal(full.final_message, "turn:one\nline-1b\n\nturn:two\nline-2b");
 
       // While a third turn is actively streaming text, default shows only the in-progress turn
-      await manager.followUpWorker(spawned.worker_id, "[SLOW_TASK]");
-      await delay(80);
+      let onEvent: ((id: string, ev: { type: string; text?: string }) => void) | undefined;
+      let timer: NodeJS.Timeout | undefined;
+      const workingChunk = new Promise<void>((resolve, reject) => {
+        timer = setTimeout(() => {
+          reject(new Error("Timed out waiting for mid-turn assistant_chunk"));
+        }, 3_000);
+        onEvent = (id: string, ev: { type: string; text?: string }) => {
+          if (
+            id === spawned.worker_id &&
+            ev.type === "assistant_chunk" &&
+            ev.text === "working..."
+          ) {
+            resolve();
+          }
+        };
+        manager.on("worker_event", onEvent);
+      });
+      try {
+        await manager.followUpWorker(spawned.worker_id, "[SLOW_TASK]");
+        await workingChunk;
+      } finally {
+        if (timer) clearTimeout(timer);
+        if (onEvent) manager.off("worker_event", onEvent);
+      }
       const midLatest = manager.getWorkerResult(spawned.worker_id);
       assert.equal(midLatest.status, "running");
       assert.equal(midLatest.final_message, "working...");
