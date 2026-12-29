@@ -7,7 +7,12 @@ import {
   makePollPayload,
 } from "./fixtures.ts";
 
-const SIDEBAR_HTML = assembleSidebarHtml();
+const SIDEBAR_HTML = assembleSidebarHtml(undefined, {
+  buildInfo: {
+    buildId: "f0b953c",
+    buildDate: "2026-12-27T11:30:00.000Z",
+  },
+});
 
 export const HOST_URL = "http://telra.test/host";
 export const SIDEBAR_URL = "http://telra.test/sidebar.html";

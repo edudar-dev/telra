@@ -61,6 +61,14 @@ export interface MockConversation {
   last_activity_at: string;
 }
 
+export interface MockDiagnostics {
+  mcp_version?: string;
+  daemon_version?: string;
+  daemon_ok?: boolean;
+  daemon_pid?: number;
+  daemon_started_at?: string;
+}
+
 export interface MockPollPayload {
   conversation_id: string | null;
   workers: MockWorker[];
@@ -72,6 +80,7 @@ export interface MockPollPayload {
   available_conversations?: MockConversation[];
   focus_seq?: number;
   focus_conversation_id?: string | null;
+  diagnostics?: MockDiagnostics;
 }
 
 export const WORKER_AUTH: MockWorker = {
