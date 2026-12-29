@@ -2,7 +2,7 @@ import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import readline from "node:readline";
-import type { PermissionOption } from "./types.ts";
+import { DEFAULT_ACP_REQUEST_TIMEOUT_MS, type PermissionOption } from "./types.ts";
 import { VERSION } from "./version.ts";
 
 export interface ResolvedSpawnCommand {
@@ -113,6 +113,11 @@ export interface JsonRpcResponse {
   error?: { code: number; message: string; data?: unknown };
 }
 
+export interface AcpRequestOptions {
+  timeoutMs?: number;
+  signal?: AbortSignal;
+}
+
 export interface AcpClientOptions {
   command?: string;
   args?: string[];
@@ -120,6 +125,7 @@ export interface AcpClientOptions {
   cwd?: string;
   sandbox?: boolean;
   processPerSession?: boolean;
+  requestTimeoutMs?: number;
   onSessionUpdate?: (params: Record<string, unknown>) => void;
   onPermissionRequest?: (
     id: string | number,
@@ -153,15 +159,41 @@ export class AcpJsonRpcError extends Error {
   }
 }
 
+export class AcpTimeoutError extends Error {
+  code = "ACP_TIMEOUT";
+  method: string;
+  timeoutMs: number;
+
+  constructor(method: string, timeoutMs: number) {
+    super(`ACP request timed out after ${timeoutMs}ms: ${method}`);
+    this.name = "AcpTimeoutError";
+    this.method = method;
+    this.timeoutMs = timeoutMs;
+  }
+}
+
+function toAbortError(signal: AbortSignal, method: string): Error {
+  const reason: unknown = signal.reason;
+  if (reason instanceof Error) return reason;
+  if (typeof reason === "string" && reason.trim()) return new Error(reason.trim());
+  return new Error(`ACP request aborted: ${method}`);
+}
+
 export class AcpClient {
   private proc: ChildProcessWithoutNullStreams | null = null;
   private rl: readline.Interface | null = null;
   private nextId = 1;
   private pending = new Map<
     string | number,
-    { resolve: (value: unknown) => void; reject: (err: Error) => void }
+    {
+      resolve: (value: unknown) => void;
+      reject: (err: Error) => void;
+      cleanup: () => void;
+      proc: ChildProcessWithoutNullStreams;
+    }
   >();
   private initialized = false;
+  private startPromise: Promise<void> | null = null;
   private options: AcpClientOptions;
   private closed = false;
 
@@ -174,6 +206,24 @@ export class AcpClient {
   }
 
   async ensureStarted(): Promise<void> {
+    if (this.isAlive && this.initialized) return;
+    if (this.startPromise !== null) {
+      await this.startPromise;
+      return;
+    }
+
+    const promise = this.startInternal();
+    this.startPromise = promise;
+    try {
+      await promise;
+    } finally {
+      if (this.startPromise === promise) {
+        this.startPromise = null;
+      }
+    }
+  }
+
+  private async startInternal(): Promise<void> {
     if (this.isAlive && this.initialized) return;
     if (this.isAlive && !this.initialized) {
       await this.initialize();
@@ -217,26 +267,65 @@ export class AcpClient {
     });
 
     proc.on("exit", (code, signal) => {
-      this.initialized = false;
       const err = new Error(`ACP process exited (code=${code}, signal=${signal})`);
-      for (const [, entry] of this.pending) {
-        entry.reject(err);
+      this.rejectPendingForProcess(proc, err);
+      if (this.proc === proc) {
+        this.initialized = false;
+        this.startPromise = null;
+        this.proc = null;
+        this.rl?.close();
+        this.rl = null;
+        this.options.onExit?.(code, signal);
       }
-      this.pending.clear();
-      this.proc = null;
-      this.rl?.close();
-      this.rl = null;
-      this.options.onExit?.(code, signal);
     });
 
     proc.on("error", (err) => {
-      for (const [, entry] of this.pending) {
-        entry.reject(err);
-      }
-      this.pending.clear();
+      this.rejectPendingForProcess(proc, err);
     });
 
     await this.initialize();
+  }
+
+  private rejectPendingForProcess(proc: ChildProcessWithoutNullStreams, err: Error): void {
+    for (const [id, entry] of Array.from(this.pending.entries())) {
+      if (entry.proc === proc) {
+        this.pending.delete(id);
+        entry.cleanup();
+        entry.reject(err);
+      }
+    }
+  }
+
+  private terminateProcess(proc: ChildProcessWithoutNullStreams): void {
+    if (this.proc === proc) {
+      this.initialized = false;
+      this.startPromise = null;
+      this.proc = null;
+      if (this.rl) {
+        this.rl.close();
+        this.rl = null;
+      }
+    }
+    if (proc.exitCode === null) {
+      try {
+        proc.stdin.end();
+      } catch {
+        // Ignore.
+      }
+      try {
+        proc.kill("SIGTERM");
+      } catch {
+        // Ignore.
+      }
+    }
+  }
+
+  private withDefaultTimeout(options?: AcpRequestOptions): AcpRequestOptions {
+    return {
+      ...options,
+      timeoutMs:
+        options?.timeoutMs ?? this.options.requestTimeoutMs ?? DEFAULT_ACP_REQUEST_TIMEOUT_MS,
+    };
   }
 
   private handleLine(line: string, sourceProc: ChildProcessWithoutNullStreams): void {
@@ -251,8 +340,9 @@ export class AcpClient {
     // Response to our outgoing request
     if (msg.id !== undefined && msg.method === undefined) {
       const pending = this.pending.get(msg.id);
-      if (!pending) return;
+      if (!pending || pending.proc !== sourceProc) return;
       this.pending.delete(msg.id);
+      pending.cleanup();
       if (msg.error) {
         pending.reject(new AcpJsonRpcError(msg.error.code, msg.error.message, msg.error.data));
       } else {
@@ -340,15 +430,64 @@ export class AcpClient {
     }
   }
 
-  request<T = unknown>(method: string, params?: Record<string, unknown>): Promise<T> {
-    if (!this.proc?.stdin.writable) {
+  request<T = unknown>(
+    method: string,
+    params?: Record<string, unknown>,
+    options?: AcpRequestOptions,
+  ): Promise<T> {
+    if (options?.signal?.aborted) {
+      return Promise.reject(toAbortError(options.signal, method));
+    }
+    const proc = this.proc;
+    if (!proc?.stdin.writable) {
       return Promise.reject(new Error("ACP process is not running"));
     }
     const id = this.nextId++;
+    const timeoutMs =
+      typeof options?.timeoutMs === "number" &&
+      Number.isFinite(options.timeoutMs) &&
+      options.timeoutMs > 0
+        ? options.timeoutMs
+        : undefined;
+    const signal = options?.signal;
+
     return new Promise<T>((resolve, reject) => {
+      let timer: NodeJS.Timeout | undefined;
+      const onAbort = () => {
+        const entry = this.pending.get(id);
+        if (!entry) return;
+        this.pending.delete(id);
+        entry.cleanup();
+        entry.reject(toAbortError(signal as AbortSignal, method));
+      };
+      const cleanup = () => {
+        if (timer) {
+          clearTimeout(timer);
+          timer = undefined;
+        }
+        if (signal) {
+          signal.removeEventListener("abort", onAbort);
+        }
+      };
+
+      if (timeoutMs !== undefined) {
+        timer = setTimeout(() => {
+          const entry = this.pending.get(id);
+          if (!entry) return;
+          this.pending.delete(id);
+          entry.cleanup();
+          entry.reject(new AcpTimeoutError(method, timeoutMs));
+        }, timeoutMs);
+      }
+      if (signal) {
+        signal.addEventListener("abort", onAbort, { once: true });
+      }
+
       this.pending.set(id, {
         resolve: resolve as (value: unknown) => void,
         reject,
+        cleanup,
+        proc,
       });
       try {
         this.sendRaw({
@@ -359,6 +498,7 @@ export class AcpClient {
         });
       } catch (err) {
         this.pending.delete(id);
+        cleanup();
         reject(err instanceof Error ? err : new Error(String(err)));
       }
     });
@@ -373,52 +513,86 @@ export class AcpClient {
     });
   }
 
-  async initialize(): Promise<unknown> {
-    const result = await this.request("initialize", {
-      protocolVersion: 1,
-      clientCapabilities: {},
-      clientInfo: {
-        name: "telra",
-        version: VERSION,
-      },
-    });
-    this.initialized = true;
-    return result;
+  async initialize(options?: AcpRequestOptions): Promise<unknown> {
+    const proc = this.proc;
+    try {
+      const result = await this.request(
+        "initialize",
+        {
+          protocolVersion: 1,
+          clientCapabilities: {},
+          clientInfo: {
+            name: "telra",
+            version: VERSION,
+          },
+        },
+        this.withDefaultTimeout(options),
+      );
+      this.initialized = true;
+      return result;
+    } catch (err) {
+      if (err instanceof AcpTimeoutError && proc && this.proc === proc && !this.initialized) {
+        this.rejectPendingForProcess(proc, err);
+        this.terminateProcess(proc);
+      }
+      throw err;
+    }
   }
 
-  async newSession(params: {
-    cwd: string;
-    mcpServers?: AcpMcpServerHttp[];
-  }): Promise<{ sessionId: string; [key: string]: unknown }> {
-    const res = await this.request<{ sessionId: string; [key: string]: unknown }>("session/new", {
-      cwd: params.cwd,
-      mcpServers: params.mcpServers ?? [],
-    });
+  async newSession(
+    params: {
+      cwd: string;
+      mcpServers?: AcpMcpServerHttp[];
+    },
+    options?: AcpRequestOptions,
+  ): Promise<{ sessionId: string; [key: string]: unknown }> {
+    const res = await this.request<{ sessionId: string; [key: string]: unknown }>(
+      "session/new",
+      {
+        cwd: params.cwd,
+        mcpServers: params.mcpServers ?? [],
+      },
+      this.withDefaultTimeout(options),
+    );
     return res;
   }
 
-  async loadSession(params: {
-    sessionId: string;
-    cwd: string;
-    mcpServers?: AcpMcpServerHttp[];
-  }): Promise<unknown> {
-    return this.request("session/load", {
-      sessionId: params.sessionId,
-      cwd: params.cwd,
-      mcpServers: params.mcpServers ?? [],
-    });
+  async loadSession(
+    params: {
+      sessionId: string;
+      cwd: string;
+      mcpServers?: AcpMcpServerHttp[];
+    },
+    options?: AcpRequestOptions,
+  ): Promise<unknown> {
+    return this.request(
+      "session/load",
+      {
+        sessionId: params.sessionId,
+        cwd: params.cwd,
+        mcpServers: params.mcpServers ?? [],
+      },
+      this.withDefaultTimeout(options),
+    );
   }
 
-  async setConfigOption(params: {
-    sessionId: string;
-    configId: string;
-    value: string;
-  }): Promise<unknown> {
-    return this.request("session/set_config_option", {
-      sessionId: params.sessionId,
-      configId: params.configId,
-      value: params.value,
-    });
+  async setConfigOption(
+    params: {
+      sessionId: string;
+      configId: string;
+      value: string;
+    },
+    options?: AcpRequestOptions,
+  ): Promise<unknown> {
+    return this.request(
+      "session/set_config_option",
+      {
+        sessionId: params.sessionId,
+        configId: params.configId,
+        value: params.value,
+      },
+      this.withDefaultTimeout(options),
+    );
   }
 
   prompt(params: { sessionId: string; text: string }): Promise<AcpPromptResult> {
@@ -437,9 +611,13 @@ export class AcpClient {
     const proc = this.proc;
     this.proc = null;
     this.initialized = false;
+    this.startPromise = null;
     if (this.rl) {
       this.rl.close();
       this.rl = null;
+    }
+    if (proc) {
+      this.rejectPendingForProcess(proc, new Error("ACP client closed"));
     }
     if (proc && proc.exitCode === null) {
       proc.stdin.end();
