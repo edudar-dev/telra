@@ -114,6 +114,28 @@ function getModePermissiveness(mode: string): number | undefined {
   return MODE_PERMISSIVENESS[mode as WorkerMode];
 }
 
+function validateWorkerMode(mode: unknown): WorkerMode | undefined {
+  if (mode === undefined) return undefined;
+  if (typeof mode !== "string") {
+    throw new WorkerError(
+      "INVALID_INPUT",
+      `Invalid argument "mode": expected one of ${Object.keys(MODE_PERMISSIVENESS).join(", ")}, got ${mode === null ? "null" : typeof mode}`,
+      { argument: "mode", reason: "invalid_type" },
+      400,
+    );
+  }
+  const trimmed = mode.trim();
+  if (getModePermissiveness(trimmed) === undefined) {
+    throw new WorkerError(
+      "INVALID_INPUT",
+      `Invalid argument "mode": expected one of ${Object.keys(MODE_PERMISSIVENESS).join(", ")}, got ${JSON.stringify(trimmed)}`,
+      { argument: "mode", reason: "invalid_enum" },
+      400,
+    );
+  }
+  return trimmed as WorkerMode;
+}
+
 function resolveMaxSpawnDepth(value: number | undefined): number {
   if (typeof value === "number" && Number.isInteger(value) && value >= 0) {
     return value;
@@ -645,8 +667,9 @@ export class WorkerManager extends EventEmitter {
     let parentWorkerId: string | undefined;
     let depth = 0;
     let conversationId = normalizeConversationId(input.conversation_id);
+    const requestedMode = validateWorkerMode(input.mode);
     let cwd = input.cwd?.trim() || process.cwd();
-    let effectiveMode = input.mode?.trim() || "auto";
+    let effectiveMode: WorkerMode = requestedMode ?? "auto";
 
     const rawAgent = typeof input.agent === "string" ? input.agent.trim() : "";
     const loadedRole = rawAgent ? loadAgentRole(rawAgent, this.options.agentsDir) : null;
@@ -683,18 +706,10 @@ export class WorkerManager extends EventEmitter {
         );
       }
       const parentMode = parent.mode;
-      effectiveMode = input.mode?.trim() || parentMode;
+      effectiveMode = requestedMode ?? (parentMode as WorkerMode);
       const requestedRank = getModePermissiveness(effectiveMode);
-      if (requestedRank === undefined) {
-        throw new WorkerError(
-          "INVALID_INPUT",
-          `Invalid worker mode: ${effectiveMode}`,
-          undefined,
-          400,
-        );
-      }
       const parentRank = getModePermissiveness(parentMode);
-      if (parentRank !== undefined && requestedRank > parentRank) {
+      if (parentRank !== undefined && requestedRank !== undefined && requestedRank > parentRank) {
         throw new WorkerError(
           "MODE_ESCALATION_DENIED",
           `Cannot spawn child worker with mode "${effectiveMode}": exceeds parent mode "${parentMode}"`,
@@ -865,6 +880,7 @@ export class WorkerManager extends EventEmitter {
   ): Promise<{ worker: WorkerSummary; warnings: string[] }> {
     const worker = this.getWorkerOrThrow(workerId, conversationId);
     this.assertWorkerOpen(worker);
+    validateWorkerMode(config.mode);
     const warnings = await this.applyOrderedConfig(worker, config);
     return {
       worker: toWorkerSummary(worker, this.mainInbox),

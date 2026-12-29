@@ -1,6 +1,6 @@
 import readline from "node:readline";
 import { handleToolCall, toolError } from "./mcp-handlers.ts";
-import { SIDEBAR_RESOURCE_META, TOOLS } from "./mcp-tools.ts";
+import { SIDEBAR_RESOURCE_META, TOOLS, TOOLS_BY_NAME } from "./mcp-tools.ts";
 import { readSidebarHtml } from "./sidebar-html.ts";
 import { UI_MIME_TYPE, UI_RESOURCE_URI } from "./types.ts";
 import { VERSION } from "./version.ts";
@@ -131,14 +131,22 @@ async function handleRequest(msg: {
   }
 
   if (method === "tools/call") {
-    const name = String(params.name ?? "");
-    const args = (params.arguments ?? {}) as Record<string, unknown>;
+    const rawName = params.name;
+    if (typeof rawName !== "string" || !TOOLS_BY_NAME.has(rawName)) {
+      const displayName = typeof rawName === "string" ? rawName : String(rawName ?? "");
+      send({
+        jsonrpc: "2.0",
+        id,
+        error: { code: -32602, message: `Unknown tool: ${displayName}` },
+      });
+      return;
+    }
     const meta =
       params._meta && typeof params._meta === "object"
         ? (params._meta as Record<string, unknown>)
         : undefined;
     try {
-      const result = await handleToolCall(name, args, meta);
+      const result = await handleToolCall(rawName, params.arguments, meta);
       send({ jsonrpc: "2.0", id, result });
     } catch (err) {
       send({

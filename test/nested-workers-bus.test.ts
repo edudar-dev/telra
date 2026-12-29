@@ -15,6 +15,10 @@ interface BusToolRpcResponse {
     structuredContent?: Record<string, unknown>;
     tools?: Array<{ name: string }>;
   };
+  error?: {
+    code?: number;
+    message?: string;
+  };
 }
 
 async function runBusCall(
@@ -115,18 +119,16 @@ describe("LoopbackMcpServer unit tests", () => {
         "MAX_SPAWN_DEPTH_EXCEEDED",
       );
 
-      // Unknown tool -> structured UNKNOWN_TOOL error
+      // Unknown tool -> JSON-RPC -32602 Invalid params protocol error
       const unknown = await post({
         jsonrpc: "2.0",
         id: 5,
         method: "tools/call",
         params: { name: "does_not_exist", arguments: {} },
       });
-      assert.equal(unknown.json.result?.isError, true);
-      assert.equal(
-        (unknown.json.result?.structuredContent?.error as { code?: string })?.code,
-        "UNKNOWN_TOOL",
-      );
+      assert.equal(unknown.json.result, undefined);
+      assert.equal(unknown.json.error?.code, -32602);
+      assert.match(unknown.json.error?.message ?? "", /does_not_exist/);
     } finally {
       await bus.close();
     }
@@ -163,11 +165,27 @@ describe("Nested worker spawning and management via telra_bus", () => {
         ],
       );
 
-      // Spawn a child worker via telra_bus (even if caller tries to spoof conversation_id)
+      // Reject attempts to pass conversation_id on telra_bus spawn_worker (not in schema)
+      const spoofRpc = await runBusCall(manager, parent.worker_id, "conv-nested", "spawn_worker", {
+        name: "visual-inspector",
+        prompt: "[REPLY:should-not-spawn]",
+        conversation_id: "conv-spoofed",
+      });
+      assert.equal(spoofRpc.result?.isError, true);
+      assert.equal(
+        (spoofRpc.result?.structuredContent?.error as { code?: string })?.code,
+        "INVALID_INPUT",
+      );
+      assert.match(
+        (spoofRpc.result?.structuredContent?.error as { message?: string })?.message ?? "",
+        /conversation_id/,
+      );
+      assert.equal(manager.listWorkers("conv-nested").length, 1);
+
+      // Spawn a child worker via telra_bus
       const spawnRpc = await runBusCall(manager, parent.worker_id, "conv-nested", "spawn_worker", {
         name: "visual-inspector",
         prompt: "[REPLY:line-1\nline-2\nscreenshot-ok]",
-        conversation_id: "conv-spoofed",
       });
       assert.equal(spawnRpc.result?.isError, undefined);
       const childSpawn = spawnRpc.result?.structuredContent as {
