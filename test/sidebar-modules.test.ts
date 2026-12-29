@@ -189,6 +189,8 @@ describe("ui/scripts/format.js", () => {
       }) => Array<{
         key: string;
         decision: string;
+        kind: string;
+        permanent?: boolean;
         label: string;
         emphasis?: string;
         hint?: string;
@@ -236,10 +238,14 @@ describe("ui/scripts/format.js", () => {
       detail: "Tool approval",
     });
 
-    assert.deepEqual(fmt.buildPermissionChoices({ title: "Run shell command: npm test" }), [
-      { key: "allow", decision: "allow", label: "Yes, allow this time" },
-      { key: "deny", decision: "deny", label: "No", hint: "(tell the agent what to do instead)" },
-    ]);
+    // No options -> no fabricated choices
+    assert.deepEqual(fmt.buildPermissionChoices({ title: "Run shell command: npm test" }), []);
+    assert.deepEqual(
+      fmt.buildPermissionChoices({ title: "Run shell command: npm test", options: [] }),
+      [],
+    );
+
+    // Both allow_once and allow_always (+ reject_once)
     assert.deepEqual(
       fmt.buildPermissionChoices({
         title: "Run shell command: printf hi",
@@ -250,16 +256,75 @@ describe("ui/scripts/format.js", () => {
         ],
       }),
       [
-        { key: "allow", decision: "allow", label: "Yes, allow this time" },
         {
-          key: "always:allow_always",
+          key: "opt:allow_once",
+          decision: "allow_once",
+          kind: "allow_once",
+          label: "Yes, allow this time",
+        },
+        {
+          key: "opt:allow_always",
           decision: "allow_always",
+          kind: "allow_always",
+          permanent: true,
           label: "Yes, and always allow ",
           emphasis: "'printf'",
         },
-        { key: "deny", decision: "deny", label: "No", hint: "(tell the agent what to do instead)" },
+        {
+          key: "opt:reject_once",
+          decision: "reject_once",
+          kind: "reject_once",
+          label: "No",
+          hint: "(tell the agent what to do instead)",
+        },
       ],
     );
+
+    // Only allow_always (+ reject_once) -> no allow_once choice synthesized
+    assert.deepEqual(
+      fmt.buildPermissionChoices({
+        title: "Edit file",
+        options: [
+          { optionId: "perm_1", kind: "allow_always", name: "Allow for this repo" },
+          { optionId: "no", kind: "reject_once", name: "Deny" },
+        ],
+      }),
+      [
+        {
+          key: "opt:perm_1",
+          decision: "perm_1",
+          kind: "allow_always",
+          permanent: true,
+          label: "Allow for this repo (always)",
+        },
+        {
+          key: "opt:no",
+          decision: "no",
+          kind: "reject_once",
+          label: "No",
+          hint: "(tell the agent what to do instead)",
+        },
+      ],
+    );
+
+    // Only allow_always with generic name -> labelled as permanent
+    assert.deepEqual(
+      fmt.buildPermissionChoices({
+        title: "Edit file",
+        options: [{ optionId: "always_id", kind: "allow_always", name: "Allow" }],
+      }),
+      [
+        {
+          key: "opt:always_id",
+          decision: "always_id",
+          kind: "allow_always",
+          permanent: true,
+          label: "Yes, and always allow",
+        },
+      ],
+    );
+
+    // reject_always is rendered and marked permanent alongside reject_once
     assert.deepEqual(
       fmt.buildPermissionChoices({
         title: "Run shell command: rm -rf /tmp/demo",
@@ -270,10 +335,30 @@ describe("ui/scripts/format.js", () => {
         ],
       }),
       [
-        { key: "allow", decision: "allow", label: "Yes, allow this time" },
-        { key: "deny", decision: "deny", label: "No", hint: "(tell the agent what to do instead)" },
+        {
+          key: "opt:allow_once",
+          decision: "allow_once",
+          kind: "allow_once",
+          label: "Yes, allow this time",
+        },
+        {
+          key: "opt:reject_once",
+          decision: "reject_once",
+          kind: "reject_once",
+          label: "No",
+          hint: "(tell the agent what to do instead)",
+        },
+        {
+          key: "opt:reject_always",
+          decision: "reject_always",
+          kind: "reject_always",
+          permanent: true,
+          label: "Never allow",
+        },
       ],
     );
+
+    // Kindless permanent reject options are preserved with their exact optionIds
     assert.deepEqual(
       fmt.buildPermissionChoices({
         title: "Run shell command: echo hi",
@@ -284,12 +369,45 @@ describe("ui/scripts/format.js", () => {
         ],
       }),
       [
-        { key: "allow", decision: "allow", label: "Yes, allow this time" },
         {
-          key: "deny",
+          key: "opt:allow_once",
+          decision: "allow_once",
+          kind: "allow_once",
+          label: "Yes, allow this time",
+        },
+        {
+          key: "opt:reject_always_custom",
           decision: "reject_always_custom",
-          label: "No",
-          hint: "(tell the agent what to do instead)",
+          kind: "reject_always",
+          permanent: true,
+          label: "Always deny",
+        },
+        {
+          key: "opt:never_allow_custom",
+          decision: "never_allow_custom",
+          kind: "reject_always",
+          permanent: true,
+          label: "Never allow",
+        },
+      ],
+    );
+
+    // Deduplicates optionIds, skips empty optionIds, and preserves custom options
+    assert.deepEqual(
+      fmt.buildPermissionChoices({
+        title: "Custom prompt",
+        options: [
+          { optionId: "", kind: "allow_once", name: "Empty" },
+          { optionId: "ask_later", name: "Ask again later" },
+          { optionId: "ask_later", name: "Duplicate" },
+        ],
+      }),
+      [
+        {
+          key: "opt:ask_later",
+          decision: "ask_later",
+          kind: "other",
+          label: "Ask again later",
         },
       ],
     );

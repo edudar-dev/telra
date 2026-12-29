@@ -347,7 +347,10 @@ describe("sidebar @mention routing", () => {
             request_id: "req-1",
             tool_call_id: "tc-1",
             title: "Run command",
-            options: [],
+            options: [
+              { optionId: "allow_once", kind: "allow_once", name: "Allow" },
+              { optionId: "reject_once", kind: "reject_once", name: "Deny" },
+            ],
             ts: new Date().toISOString(),
           },
         ],
@@ -422,7 +425,7 @@ describe("sidebar @mention routing", () => {
     assert.ok(secondPerm?.id);
     harness.respond(secondPerm.id, { isError: true, content: [] });
     await harness.flush();
-    assert.equal(toast.textContent, "Permission deny failed");
+    assert.equal(toast.textContent, "Permission reject_once failed");
 
     selectAllowClick();
     submitClick();
@@ -433,7 +436,7 @@ describe("sidebar @mention routing", () => {
     assert.ok(thirdPerm?.id);
     harness.respond(thirdPerm.id, { content: [{ type: "text", text: "ok" }] });
     await harness.flush();
-    assert.equal(toast.textContent, "Permission allow");
+    assert.equal(toast.textContent, "Permission allow_once");
 
     // 2) applyConfig: error text, fallback, and success (with warnings cleared)
     const triggerPermOption = () => {

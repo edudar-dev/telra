@@ -14,7 +14,7 @@
     text: "Stopped before the dry run. The migration file is ready to review.",
   };
   // Deny and Skip end the same way here.
-  const ANSWERS = { allow: ALLOWED, deny: STOPPED, cancel: STOPPED };
+  const ANSWERS = { allow_once: ALLOWED, reject_once: STOPPED, cancel: STOPPED };
   // System fonts, so that the sidebar does not fetch its web fonts.
   const FONTS = {
     "--font-sans": 'system-ui, -apple-system, "Segoe UI", sans-serif',
@@ -73,7 +73,7 @@
   const answer = (worker, decision) => {
     const [permission] = worker.permissions.splice(0);
     if (!permission) return;
-    const { status, text } = ANSWERS[decision];
+    const { status, text } = ANSWERS[decision] ?? STOPPED;
     record(worker, { type: "tool_call", ...permission, status });
     worker.status = "running";
     later(APPLY_DELAY_MS, () => finishTurn(worker, text));

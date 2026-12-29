@@ -528,18 +528,18 @@ test.describe("Telra sidebar behavior", () => {
     await expect(harness.frame.locator("#steerBtn")).toHaveAttribute("aria-label", "Deny & Steer");
     await expect(harness.frame.locator("#steerBtn")).toHaveClass(/btn-warn/);
 
-    // Default choice (1: Yes, allow this time) -> Submit sends allow
+    // Default choice (1: Yes, allow this time) -> Submit sends allow_once
     await harness.frame.locator(".perm-card .perm-submit-btn").click();
-    await expect(harness.frame.locator("#toast")).toContainText("Permission allow");
+    await expect(harness.frame.locator("#toast")).toContainText("Permission allow_once");
     await expect
       .poll(async () => (await harness.getToolCalls("resolve_permission")).length)
       .toBe(1);
 
-    // Select row 2 (No) -> Submit sends deny
+    // Select row 2 (No) -> Submit sends reject_once
     await choices.nth(1).click();
     await expect(choices.nth(1)).toHaveAttribute("aria-checked", "true");
     await harness.frame.locator(".perm-card .perm-submit-btn").click();
-    await expect(harness.frame.locator("#toast")).toContainText("Permission deny");
+    await expect(harness.frame.locator("#toast")).toContainText("Permission reject_once");
     await expect
       .poll(async () => (await harness.getToolCalls("resolve_permission")).length)
       .toBe(2);
@@ -555,12 +555,12 @@ test.describe("Telra sidebar behavior", () => {
     expect(permCalls[0]?.args).toMatchObject({
       worker_id: WORKER_DB.worker_id,
       request_id: "perm-req-1",
-      decision: "allow",
+      decision: "allow_once",
     });
     expect(permCalls[1]?.args).toMatchObject({
       worker_id: WORKER_DB.worker_id,
       request_id: "perm-req-1",
-      decision: "deny",
+      decision: "reject_once",
     });
     expect(permCalls[2]?.args).toMatchObject({
       worker_id: WORKER_DB.worker_id,
@@ -627,6 +627,90 @@ test.describe("Telra sidebar behavior", () => {
     harness.assertHealthy();
   });
 
+  test("does not offer one-time allow or default to permanent grant when only allow_always is offered", async ({
+    page,
+  }) => {
+    const harness = await mountSidebar(page, {
+      initialPoll: makePollPayload({
+        workers: [WORKER_DB],
+        active_worker_id: WORKER_DB.worker_id,
+        events: PERMISSION_EVENTS,
+        pending_permissions: [
+          {
+            request_id: "perm-only-always-1",
+            tool_call_id: "tc-only-always-1",
+            title: "Write production config",
+            options: [
+              { optionId: "perm_forever", kind: "allow_always", name: "Allow" },
+              { optionId: "reject_id", kind: "reject_once", name: "Deny" },
+            ],
+          },
+        ],
+        next_seq: 7,
+      }),
+    });
+
+    const choices = harness.frame.locator(".perm-card .perm-choice");
+    await expect(choices).toHaveCount(2);
+    await expect(choices.nth(0)).toContainText("Yes, and always allow");
+    await expect(choices.nth(0)).toHaveAttribute("data-perm-permanent", "true");
+    await expect(choices.nth(0)).toHaveAttribute("aria-checked", "false");
+    await expect(choices.nth(1)).toContainText("No");
+    await expect(choices.nth(1)).toHaveAttribute("aria-checked", "true");
+
+    await choices.nth(0).click();
+    await harness.frame.locator(".perm-card .perm-submit-btn").click();
+    await expect
+      .poll(async () => (await harness.getToolCalls("resolve_permission")).length)
+      .toBe(1);
+    const permCalls = await harness.getToolCalls("resolve_permission");
+    expect(permCalls[0]?.args).toMatchObject({
+      worker_id: WORKER_DB.worker_id,
+      request_id: "perm-only-always-1",
+      decision: "perm_forever",
+    });
+    harness.assertHealthy();
+  });
+
+  test("shows cancel-only empty state when permission request offers no options", async ({
+    page,
+  }) => {
+    const harness = await mountSidebar(page, {
+      initialPoll: makePollPayload({
+        workers: [WORKER_DB],
+        active_worker_id: WORKER_DB.worker_id,
+        events: PERMISSION_EVENTS,
+        pending_permissions: [
+          {
+            request_id: "perm-empty-1",
+            tool_call_id: "tc-empty-1",
+            title: "Run shell command: npm test",
+            options: [],
+          },
+        ],
+        next_seq: 7,
+      }),
+    });
+
+    await expect(harness.frame.locator(".perm-card")).toBeVisible();
+    await expect(harness.frame.locator(".perm-card .perm-choice")).toHaveCount(0);
+    await expect(harness.frame.locator(".perm-card .perm-submit-btn")).toHaveCount(0);
+    await expect(harness.frame.locator(".perm-card .perm-empty")).toContainText(
+      "No options were offered",
+    );
+    await harness.frame.locator(".perm-card .perm-skip-btn").click();
+    await expect
+      .poll(async () => (await harness.getToolCalls("resolve_permission")).length)
+      .toBe(1);
+    const permCalls = await harness.getToolCalls("resolve_permission");
+    expect(permCalls[0]?.args).toMatchObject({
+      worker_id: WORKER_DB.worker_id,
+      request_id: "perm-empty-1",
+      decision: "cancel",
+    });
+    harness.assertHealthy();
+  });
+
   test("scopes permission choice selection per worker when request IDs collide", async ({
     page,
   }) => {
@@ -634,6 +718,10 @@ test.describe("Telra sidebar behavior", () => {
       request_id: "1",
       tool_call_id: "tc-shared-1",
       title: "Run shell command: npm test",
+      options: [
+        { optionId: "allow_once", kind: "allow_once", name: "Allow" },
+        { optionId: "reject_once", kind: "reject_once", name: "Deny" },
+      ],
     };
     const harness = await mountSidebar(page, {
       initialPoll: makePollPayload({
@@ -687,6 +775,10 @@ test.describe("Telra sidebar behavior", () => {
             request_id: "perm-long-1",
             tool_call_id: "tc-long-1",
             title: `Run shell command: ${longCommand}`,
+            options: [
+              { optionId: "allow_once", kind: "allow_once", name: "Allow" },
+              { optionId: "reject_once", kind: "reject_once", name: "Deny" },
+            ],
           },
         ],
         next_seq: 7,
