@@ -1779,4 +1779,30 @@ test.describe("Telra sidebar behavior", () => {
     await harness.assertNoHorizontalOverflow();
     harness.assertHealthy();
   });
+
+  test("answers host requests and stops polling on teardown", async ({ page }) => {
+    const harness = await mountSidebar(page);
+    await page.evaluate(() => {
+      const replies: unknown[] = [];
+      Object.assign(window, { __replies: replies });
+      window.addEventListener("message", (event) => {
+        if (event.data?.method === undefined) replies.push(event.data);
+      });
+      window.__sendToSidebar({ jsonrpc: "2.0", method: "ui/notifications/unknown" });
+      window.__sendToSidebar({ jsonrpc: "2.0", id: "u", method: "ui/unknown" });
+      window.__sendToSidebar({ jsonrpc: "2.0", id: "t", method: "ui/resource-teardown" });
+    });
+
+    await expect
+      .poll(() => page.evaluate(() => (window as unknown as { __replies: unknown[] }).__replies))
+      .toEqual([
+        {
+          jsonrpc: "2.0",
+          id: "u",
+          error: { code: -32601, message: "Method not found: ui/unknown" },
+        },
+        { jsonrpc: "2.0", id: "t", result: {} },
+      ]);
+    harness.assertHealthy();
+  });
 });

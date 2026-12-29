@@ -4,12 +4,16 @@ const pendingRpc = new Map();
 let hostCapabilities = {};
 let hostContext = {};
 let connected = false;
+// Set once the host announces it is removing the view; nothing may restart afterwards.
+let tornDown = false;
+const METHOD_NOT_FOUND = -32601;
 
 const handlers = {
   ontoolinput: null,
   ontoolresult: null,
   ontoolcancelled: null,
   onhostcontextchanged: null,
+  onteardown: null,
 };
 
 function postMessageRaw(payload) {
@@ -19,9 +23,11 @@ function postMessageRaw(payload) {
 function rpcRequest(method, params) {
   const id = nextRpcId++;
   return new Promise((resolve, reject) => {
-    pendingRpc.set(id, { resolve, reject });
+    const entry = { resolve, reject, timeout: null };
+    pendingRpc.set(id, entry);
     postMessageRaw({ jsonrpc: "2.0", id, method, params });
-    setTimeout(() => {
+    if (tornDown) return;
+    entry.timeout = setTimeout(() => {
       if (pendingRpc.has(id)) {
         pendingRpc.delete(id);
         reject(new Error(`RPC timeout: ${method}`));
@@ -44,6 +50,7 @@ window.addEventListener("message", (event) => {
     const entry = pendingRpc.get(msg.id);
     if (!entry) return;
     pendingRpc.delete(msg.id);
+    clearTimeout(entry.timeout);
     if (msg.error) {
       entry.reject(new Error(msg.error.message || JSON.stringify(msg.error)));
     } else {
@@ -66,8 +73,21 @@ window.addEventListener("message", (event) => {
   } else if (msg.method === "ui/notifications/host-context-changed") {
     applyHostContext(msg.params || {});
     handlers.onhostcontextchanged?.(msg.params || {});
+  } else if (msg.method === "ui/resource-teardown" && msg.id !== undefined) {
+    tearDown();
+    postMessageRaw({ jsonrpc: "2.0", id: msg.id, result: {} });
+  } else if (msg.method !== undefined && msg.id !== undefined) {
+    const error = { code: METHOD_NOT_FOUND, message: `Method not found: ${msg.method}` };
+    postMessageRaw({ jsonrpc: "2.0", id: msg.id, error });
   }
 });
+
+// In-flight requests stay pending so that a late reply can still be acted on.
+function tearDown() {
+  tornDown = true;
+  for (const entry of pendingRpc.values()) clearTimeout(entry.timeout);
+  handlers.onteardown?.();
+}
 
 async function callServerTool(name, args) {
   const payload = args ? { ...args } : {};
