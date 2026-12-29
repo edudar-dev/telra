@@ -7,6 +7,7 @@ import {
   AcpClient,
   AcpJsonRpcError,
   AcpTimeoutError,
+  agentEnvironment,
   pickPermissionOption,
   resolveSpawnCommand,
 } from "../src/acp-client.ts";
@@ -36,6 +37,89 @@ rl.on("line", (line) => {
   }
 });
 `;
+
+// Answers session/new with the environment the process was started with.
+const ENV_REPORT_SERVER_SCRIPT = `
+const readline = require("node:readline");
+const rl = readline.createInterface({ input: process.stdin });
+rl.on("line", (line) => {
+  const msg = JSON.parse(line);
+  const result = msg.method === "session/new"
+    ? { sessionId: "env", env: process.env }
+    : { protocolVersion: 1 };
+  process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result }) + "\\n");
+});
+`;
+
+const DAEMON_ONLY_VARIABLES = {
+  ANTIGRAVITY_CSRF_TOKEN: "csrf-secret",
+  ANTIGRAVITY_LS_ADDRESS: "127.0.0.1:5999",
+  ANTIGRAVITY_CONVERSATION_ID: "conv-that-started-the-daemon",
+};
+
+const USER_VARIABLES = {
+  HTTPS_PROXY: "http://proxy.example:8080",
+  NO_PROXY: "localhost",
+  ANTIGRAVITY_OTHER_SETTING: "kept",
+};
+
+async function readAgentEnvironment(env?: NodeJS.ProcessEnv): Promise<NodeJS.ProcessEnv> {
+  const client = new AcpClient({
+    command: process.execPath,
+    args: ["-e", ENV_REPORT_SERVER_SCRIPT],
+    env,
+  });
+  try {
+    await client.ensureStarted();
+    const res = await client.newSession({ cwd: process.cwd() });
+    return (res as unknown as { env: NodeJS.ProcessEnv }).env;
+  } finally {
+    await client.close();
+  }
+}
+
+function assertOnlyUserVariablesReached(received: NodeJS.ProcessEnv): void {
+  for (const name of Object.keys(DAEMON_ONLY_VARIABLES)) {
+    assert.equal(received[name], undefined, `${name} reached the agent process`);
+  }
+  for (const [name, value] of Object.entries(USER_VARIABLES)) {
+    assert.equal(received[name], value);
+  }
+  assert.equal(received.PATH ?? received.Path, process.env.PATH ?? process.env.Path);
+}
+
+describe("agent process environment", () => {
+  it("starts the agent without the daemon's Antigravity variables", async () => {
+    const env = { ...process.env, ...DAEMON_ONLY_VARIABLES, ...USER_VARIABLES };
+    const received = await readAgentEnvironment(env);
+    assertOnlyUserVariablesReached(received);
+    assert.equal(env.ANTIGRAVITY_CSRF_TOKEN, DAEMON_ONLY_VARIABLES.ANTIGRAVITY_CSRF_TOKEN);
+  });
+
+  it("removes them from the daemon's own environment when none is given", async () => {
+    const added = { ...DAEMON_ONLY_VARIABLES, ...USER_VARIABLES };
+    const previous = Object.keys(added).map((name) => [name, process.env[name]] as const);
+    Object.assign(process.env, added);
+    try {
+      assertOnlyUserVariablesReached(await readAgentEnvironment());
+      assert.equal(
+        process.env.ANTIGRAVITY_CSRF_TOKEN,
+        DAEMON_ONLY_VARIABLES.ANTIGRAVITY_CSRF_TOKEN,
+      );
+    } finally {
+      for (const [name, value] of previous) {
+        if (value === undefined) delete process.env[name];
+        else process.env[name] = value;
+      }
+    }
+  });
+
+  it("matches the names regardless of case on Windows only", () => {
+    const env = { Antigravity_Csrf_Token: "secret", Path: "C:\\Windows" };
+    assert.deepEqual(agentEnvironment(env, "win32"), { Path: "C:\\Windows" });
+    assert.deepEqual(agentEnvironment(env, "linux"), env);
+  });
+});
 
 async function waitForMicrotasks(): Promise<void> {
   await new Promise((resolve) => setTimeout(resolve, 25));
