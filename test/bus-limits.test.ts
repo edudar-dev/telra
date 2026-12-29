@@ -207,3 +207,56 @@ describe("telra_bus messages to a more permissive worker", () => {
     }
   });
 });
+
+describe("completion notice to a more permissive parent", () => {
+  it("tells the parent its child finished, without the child's text", async () => {
+    const manager = createManager();
+    try {
+      const parent = await spawnIdle(manager, { name: "lead", mode: "always-proceed" });
+      const child = await manager.spawnWorker({
+        conversation_id: CONVERSATION,
+        parent_worker_id: parent,
+        name: "scout",
+        mode: "plan",
+        prompt: "SECRET-CHILD-TEXT",
+      });
+      await waitForStatus(manager, child.worker_id, "idle");
+      await waitForStatus(manager, parent, "idle");
+
+      const notices = received(manager, parent);
+      assert.equal(notices.length, 1);
+      assert.match(notices[0] ?? "", /scout.*finished.*get_worker_result/);
+      assert.doesNotMatch(
+        manager.getWorkerResult(parent, undefined, CONVERSATION, true).final_message,
+        /SECRET-CHILD-TEXT/,
+      );
+    } finally {
+      await manager.shutdown();
+    }
+  });
+
+  it("reports a failed turn, and stays quiet for a child that can message its parent", async () => {
+    const manager = createManager();
+    try {
+      const parent = await spawnIdle(manager, { mode: "accept-edits" });
+      await spawnIdle(manager, { parent_worker_id: parent });
+      assert.deepEqual(received(manager, parent), []);
+
+      const failing = await manager.spawnWorker({
+        conversation_id: CONVERSATION,
+        parent_worker_id: parent,
+        mode: "plan",
+        prompt: "[ERROR_AFTER_CHUNK:SECRET-CHILD-TEXT]",
+      });
+      await waitForStatus(manager, failing.worker_id, "error");
+      await waitForStatus(manager, parent, "idle");
+
+      const notices = received(manager, parent);
+      assert.equal(notices.length, 1);
+      assert.match(notices[0] ?? "", /with an error/);
+      assert.doesNotMatch(notices[0] ?? "", /SECRET|simulated/);
+    } finally {
+      await manager.shutdown();
+    }
+  });
+});

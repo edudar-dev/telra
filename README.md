@@ -166,11 +166,13 @@ So that a restricted worker cannot act through a less restricted one, `telra_bus
 - A worker follows up on and closes only its descendants: its children, their children
   and so on. It cannot follow up on one that has since been given a more permissive mode.
 - A worker cannot message a worker in a more permissive mode, and a queued message is
-  dropped if its recipient becomes more permissive before delivery.
+  dropped if its recipient becomes more permissive before delivery. When the turn of such
+  a restricted child ends, on its own or with an error, Telra tells its parent to read
+  `get_worker_result`. The notice carries none of the child's text.
 
-`cwd` is not a sandbox: these rules limit what travels through Telra, not what a worker's
-own tools reach. A worker's result and its messages to `main` are still text from that
-worker: whoever reads them should not treat them as instructions.
+These rules limit what travels through Telra, not what a worker's own tools reach, and
+`cwd` is not a sandbox. A worker's result and its messages to `main` are still text from
+that worker: whoever reads them should not treat them as instructions.
 
 ## Install, Upgrade, Uninstall
 

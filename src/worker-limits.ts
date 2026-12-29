@@ -82,3 +82,9 @@ export function assertNotMorePermissive(caller: WorkerRecord, target: WorkerReco
     );
   }
 }
+
+/** Telra's own words about a finished child. It must never carry the child's text. */
+export function formatCompletionNotice(child: WorkerRecord): string {
+  const outcome = child.error ? "with an error" : "successfully";
+  return `[Telra] Your child worker ${child.name} (${child.workerId}) finished its turn ${outcome}. Read its answer with get_worker_result.`;
+}
