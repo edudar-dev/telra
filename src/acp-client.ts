@@ -162,6 +162,7 @@ export class AcpClient {
     { resolve: (value: unknown) => void; reject: (err: Error) => void }
   >();
   private initialized = false;
+  private startPromise: Promise<void> | null = null;
   private options: AcpClientOptions;
   private closed = false;
 
@@ -175,11 +176,25 @@ export class AcpClient {
 
   async ensureStarted(): Promise<void> {
     if (this.isAlive && this.initialized) return;
-    if (this.isAlive && !this.initialized) {
-      await this.initialize();
-      return;
-    }
+    if (this.startPromise) return this.startPromise;
 
+    const promise = this.startAndInitialize().finally(() => {
+      if (this.startPromise === promise) {
+        this.startPromise = null;
+      }
+    });
+    this.startPromise = promise;
+    return promise;
+  }
+
+  private async startAndInitialize(): Promise<void> {
+    if (!this.isAlive) {
+      this.spawnProcess();
+    }
+    await this.initialize();
+  }
+
+  private spawnProcess(): void {
     this.closed = false;
     const command = this.options.command ?? process.env.AGY_ACP_BIN ?? "agy";
     const baseArgs = this.options.args ? [...this.options.args] : ["acp"];
@@ -217,26 +232,33 @@ export class AcpClient {
     });
 
     proc.on("exit", (code, signal) => {
-      this.initialized = false;
-      const err = new Error(`ACP process exited (code=${code}, signal=${signal})`);
-      for (const [, entry] of this.pending) {
-        entry.reject(err);
+      if (this.proc === proc) {
+        this.initialized = false;
+        const err = new Error(`ACP process exited (code=${code}, signal=${signal})`);
+        for (const [, entry] of this.pending) {
+          entry.reject(err);
+        }
+        this.pending.clear();
+        this.proc = null;
+        this.rl?.close();
+        this.rl = null;
       }
-      this.pending.clear();
-      this.proc = null;
-      this.rl?.close();
-      this.rl = null;
       this.options.onExit?.(code, signal);
     });
 
     proc.on("error", (err) => {
+      if (this.proc !== proc) return;
       for (const [, entry] of this.pending) {
         entry.reject(err);
       }
       this.pending.clear();
+      if (proc.pid === undefined) {
+        this.initialized = false;
+        this.proc = null;
+        this.rl?.close();
+        this.rl = null;
+      }
     });
-
-    await this.initialize();
   }
 
   private handleLine(line: string, sourceProc: ChildProcessWithoutNullStreams): void {
@@ -374,6 +396,7 @@ export class AcpClient {
   }
 
   async initialize(): Promise<unknown> {
+    const proc = this.proc;
     const result = await this.request("initialize", {
       protocolVersion: 1,
       clientCapabilities: {},
@@ -382,7 +405,9 @@ export class AcpClient {
         version: VERSION,
       },
     });
-    this.initialized = true;
+    if (proc !== null && this.proc === proc) {
+      this.initialized = true;
+    }
     return result;
   }
 
@@ -434,9 +459,15 @@ export class AcpClient {
 
   async close(): Promise<void> {
     this.closed = true;
+    this.startPromise = null;
     const proc = this.proc;
     this.proc = null;
     this.initialized = false;
+    const closeErr = new Error("ACP client closed");
+    for (const [, entry] of this.pending) {
+      entry.reject(closeErr);
+    }
+    this.pending.clear();
     if (this.rl) {
       this.rl.close();
       this.rl = null;
