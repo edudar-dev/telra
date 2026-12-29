@@ -60,6 +60,34 @@ describe("build info and sidebar injection", () => {
     }
   });
 
+  it("reads the stamp git archive leaves, below env overrides", () => {
+    const install = fs.mkdtempSync(path.join(os.tmpdir(), "telra-stamped-"));
+    try {
+      fs.mkdirSync(path.join(install, "src"));
+      const writeStamp = (commit: string, date: string) =>
+        fs.writeFileSync(
+          path.join(install, "src", "build-stamp.json"),
+          JSON.stringify({ commit, date }),
+        );
+      const resolve = (env: NodeJS.ProcessEnv = {}) =>
+        resolveBuildInfo({ version: "1.2.3", cwd: install, env, fallbackDate: "fallback" });
+
+      writeStamp("0123456789abcdef0123456789abcdef01234567", "2026-12-20T10:00:00+01:00");
+      assert.deepEqual(resolve(), {
+        version: "1.2.3",
+        buildId: "0123456",
+        buildDate: "2026-12-20T10:00:00+01:00",
+      });
+      assert.equal(resolve({ TELRA_BUILD_ID: "override" }).buildId, "override");
+
+      // A checkout holds the placeholders git archive would have replaced.
+      writeStamp("$Format:%H$", "$Format:%cI$");
+      assert.deepEqual(resolve(), { version: "1.2.3", buildId: "dev", buildDate: "fallback" });
+    } finally {
+      fs.rmSync(install, { recursive: true, force: true });
+    }
+  });
+
   it("ignores a repository that only contains the install directory", () => {
     const outer = fs.mkdtempSync(path.join(os.tmpdir(), "telra-outer-"));
     try {

@@ -1,2 +1,4 @@
 # Auto detect text files and perform LF normalization
 * text=auto
+# `git archive` fills in the released commit, which the archive has no .git to tell.
+src/build-stamp.json export-subst
