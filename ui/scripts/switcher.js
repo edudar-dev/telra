@@ -35,10 +35,10 @@ function renderSwitcher() {
       ${badge ? `<span class="pill-badge">${escapeHtml(badge)}</span>` : ""}
     `;
     selectBtn.onclick = () => {
+      // Requests belong to the worker being left; the next poll brings this one's.
+      if (w.worker_id !== state.activeWorkerId) state.pendingPermissions = [];
       state.activeWorkerId = w.worker_id;
       state.lastConfigWorkerId = null;
-      // Requests belong to the worker being left; the next poll brings this one's.
-      state.pendingPermissions = [];
       closeContextPopover();
       render();
       void pollOnce(true);

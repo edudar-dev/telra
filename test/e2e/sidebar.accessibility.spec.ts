@@ -89,6 +89,24 @@ test.describe("Telra sidebar accessibility", () => {
     harness.assertHealthy();
   });
 
+  test("keeps the chosen decision when the selected tab is clicked again", async ({ page }) => {
+    const harness = await mountSidebar(page, { initialPoll: permissionPoll() });
+    const card = harness.frame.getByRole("article", { name: /db:migrate/ });
+    await card.getByRole("radio").nth(1).click();
+
+    const polls = (await harness.getToolCalls("poll_events")).length;
+    await harness.frame.getByText("db-migrator").first().click();
+    await harness.waitForPollCount(polls + 2);
+    await card.getByRole("button", { name: "Submit" }).click();
+
+    await expect
+      .poll(async () => (await harness.getToolCalls("resolve_permission")).length)
+      .toBe(1);
+    const [call] = await harness.getToolCalls("resolve_permission");
+    expect(call?.args.decision).toBe("reject_once");
+    harness.assertHealthy();
+  });
+
   test("ties permission buttons to their request", async ({ page }) => {
     const harness = await mountSidebar(page, {
       initialPoll: permissionPoll([...PENDING_PERMISSIONS, SECOND_PERMISSION]),
