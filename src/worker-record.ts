@@ -25,6 +25,10 @@ export interface QueuedPeerMessage {
   body: string;
   ts: string;
   autoMentionHopCount?: number;
+  /** Absent for Telra's own notices, which any mode may receive. */
+  senderMode?: string;
+  /** `body` is Telra's text, delivered without a sender header. */
+  isNotice?: boolean;
 }
 
 export interface WorkerRecord {

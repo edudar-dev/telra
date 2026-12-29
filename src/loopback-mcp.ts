@@ -62,7 +62,7 @@ export const TELRA_BUS_TOOLS: ToolDefinition[] = [
   {
     name: "post_message",
     description:
-      'Send a message to another worker in the current conversation (recipient=worker_id or worker name, with or without leading @) or to the main orchestrator inbox (recipient="main").',
+      'Send a message to another worker in the current conversation (recipient=worker_id or worker name, with or without leading @) or to the main orchestrator inbox (recipient="main"). Refused for a worker in a more permissive mode than yours.',
     inputSchema: {
       type: "object",
       properties: {

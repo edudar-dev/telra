@@ -43,7 +43,9 @@ import {
 import {
   assertDescendant,
   assertNotMorePermissive,
+  formatCompletionNotice,
   getModePermissiveness,
+  isMorePermissive,
   MODE_PERMISSIVENESS,
   resolveChildCwd,
 } from "./worker-limits.ts";
@@ -53,7 +55,7 @@ import {
   formatPeerSender,
   resolvePeerRecipient,
 } from "./worker-mentions.ts";
-import type { WorkerRecord } from "./worker-record.ts";
+import type { QueuedPeerMessage, WorkerRecord } from "./worker-record.ts";
 import {
   buildConversationSummaries,
   buildPaneSummaryResult,
@@ -242,8 +244,10 @@ export class WorkerManager extends EventEmitter {
     if (this.started) return;
     if (this.options.enableLoopbackMcp !== false) {
       this.loopbackMcp = new LoopbackMcpServer({
-        postMessage: (senderId, recipient, body) =>
-          this.handlePostMessage(senderId, recipient, body),
+        postMessage: (senderId, recipient, body) => {
+          this.getBusCallerOrThrow(senderId);
+          return this.handlePostMessage(senderId, recipient, body);
+        },
         spawnWorker: (callerId, input, options) => {
           const caller = this.getBusCallerOrThrow(callerId);
           return this.spawnWorker(
@@ -649,6 +653,7 @@ export class WorkerManager extends EventEmitter {
             });
           }
           this.drainPeerQueueIfIdle(worker);
+          if (stopReason !== "cancelled") this.notifyParentOfFinishedTurn(worker);
         }
         this.recomputeStatus(worker);
         this.emit("prompt_settled", worker.workerId, promptId, stopReason, worker.inFlightPrompts);
@@ -673,6 +678,8 @@ export class WorkerManager extends EventEmitter {
           worker.currentTurnText = "";
           worker.error = message;
           this.resolveAllWaiters(worker);
+          // Without a process the notice cannot run, and would only fail the parent too.
+          if (this.acp.pid !== null) this.notifyParentOfFinishedTurn(worker);
         }
         this.recomputeStatus(worker);
       });
@@ -689,19 +696,85 @@ export class WorkerManager extends EventEmitter {
     }
     const next = worker.peerQueue.shift();
     if (!next) return;
-    const promptId = `peer-${crypto.randomUUID().slice(0, 8)}`;
-    const text = `[Message from ${formatPeerSender(this.workers, next.sender)}]\n${next.body}`;
-    this.appendEvent(worker, {
+    // The recipient's mode may have been raised while the message waited.
+    if (next.senderMode !== undefined && isMorePermissive(worker.mode, next.senderMode)) {
+      const warning = `Dropped a queued message from ${next.sender}: this worker is now more permissive than its sender.`;
+      worker.warnings.push(warning);
+      this.appendEvent(worker, { type: "warning", text: warning });
+      this.drainPeerQueueIfIdle(worker);
+      return;
+    }
+    this.dispatchPeerMessage(worker, next, `peer-${crypto.randomUUID().slice(0, 8)}`);
+  }
+
+  private dispatchPeerMessage(
+    target: WorkerRecord,
+    message: QueuedPeerMessage,
+    promptId: string,
+  ): void {
+    this.appendEvent(target, {
       type: "peer_message",
-      sender: next.sender,
-      recipient: worker.workerId,
-      text: next.body,
+      sender: message.sender,
+      recipient: target.workerId,
+      text: message.body,
       status: "delivered",
     });
-    this.dispatchPrompt(worker, text, promptId, {
+    const text = message.isNotice
+      ? message.body
+      : `[Message from ${formatPeerSender(this.workers, message.sender)}]\n${message.body}`;
+    this.dispatchPrompt(target, text, promptId, {
       isPeerDelivery: true,
-      autoMentionHopCount: next.autoMentionHopCount,
+      autoMentionHopCount: message.autoMentionHopCount,
     });
+  }
+
+  /** Starts the message's turn now if the target is free, and queues it otherwise. */
+  private deliverPeerMessage(
+    target: WorkerRecord,
+    message: QueuedPeerMessage,
+    promptId: string,
+  ): "immediate" | "queued" {
+    if (
+      target.inFlightPrompts === 0 &&
+      target.pendingPermissions.size === 0 &&
+      target.status !== "closed"
+    ) {
+      this.dispatchPeerMessage(target, message, promptId);
+      return "immediate";
+    }
+    target.peerQueue.push(message);
+    this.appendEvent(target, {
+      type: "peer_message",
+      sender: message.sender,
+      recipient: target.workerId,
+      text: message.body,
+      status: "queued",
+    });
+    return "queued";
+  }
+
+  /** A child that may not message its parent still has to be able to say it is done. */
+  private notifyParentOfFinishedTurn(child: WorkerRecord): void {
+    if (child.inFlightPrompts > 0 || !child.parentWorkerId) return;
+    const parent = this.workers.get(child.parentWorkerId);
+    if (!parent || parent.status === "closed" || !isMorePermissive(parent.mode, child.mode)) {
+      return;
+    }
+    // Only the latest notice about a child is worth a turn.
+    parent.peerQueue = parent.peerQueue.filter(
+      (queued) => !(queued.isNotice && queued.sender === child.workerId),
+    );
+    this.deliverPeerMessage(
+      parent,
+      {
+        sender: child.workerId,
+        body: formatCompletionNotice(child),
+        ts: new Date().toISOString(),
+        autoMentionHopCount: child.autoMentionHopCount,
+        isNotice: true,
+      },
+      `notice-${crypto.randomUUID().slice(0, 8)}`,
+    );
   }
 
   private resolveUniqueWorkerName(conversationId: string, baseName: string): string {
@@ -1389,6 +1462,14 @@ export class WorkerManager extends EventEmitter {
     }
 
     const target = resolved.worker;
+    if (sender && isMorePermissive(target.mode, sender.mode)) {
+      const message = `Cannot message ${target.name} (${target.workerId}): its mode "${target.mode}" is more permissive than yours ("${sender.mode}"). Put it in your answer instead.`;
+      if (options?.isAutoMention) {
+        sender.warnings.push(message);
+        this.appendEvent(sender, { type: "warning", text: message });
+      }
+      return { ok: false, delivered: "recipient_more_permissive", message_id: messageId, message };
+    }
     if (sender) {
       if (!options?.isAutoMention) {
         sender.messagedRecipientsThisTurn.add(target.workerId);
@@ -1402,53 +1483,20 @@ export class WorkerManager extends EventEmitter {
       });
     }
 
-    if (
-      target.inFlightPrompts === 0 &&
-      target.pendingPermissions.size === 0 &&
-      target.status !== "closed"
-    ) {
-      const promptId = `peer-${messageId}`;
-      this.appendEvent(target, {
-        type: "peer_message",
+    const delivered = this.deliverPeerMessage(
+      target,
+      {
         sender: senderWorkerId,
-        recipient: target.workerId,
-        text: body,
-        status: "delivered",
-      });
-      this.dispatchPrompt(
-        target,
-        `[Message from ${formatPeerSender(this.workers, senderWorkerId)}]\n${body}`,
-        promptId,
-        {
-          isPeerDelivery: true,
-          autoMentionHopCount: options?.autoMentionHopCount,
-        },
-      );
-      return {
-        ok: true,
-        delivered: "immediate",
-        message_id: messageId,
-        resolved_worker_id: target.workerId,
-        resolved_name: target.name,
-      };
-    }
-
-    target.peerQueue.push({
-      sender: senderWorkerId,
-      body,
-      ts,
-      autoMentionHopCount: options?.autoMentionHopCount,
-    });
-    this.appendEvent(target, {
-      type: "peer_message",
-      sender: senderWorkerId,
-      recipient: target.workerId,
-      text: body,
-      status: "queued",
-    });
+        senderMode: sender?.mode,
+        body,
+        ts,
+        autoMentionHopCount: options?.autoMentionHopCount,
+      },
+      `peer-${messageId}`,
+    );
     return {
       ok: true,
-      delivered: "queued",
+      delivered,
       message_id: messageId,
       resolved_worker_id: target.workerId,
       resolved_name: target.name,

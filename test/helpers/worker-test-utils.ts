@@ -73,6 +73,8 @@ export async function runBusCall(
   toolName: string,
   args: Record<string, unknown>,
 ): Promise<BusToolRpcResponse> {
+  // A child's completion notice may still be running a turn.
+  await waitForStatus(manager, workerId, "idle");
   await manager.followUpWorker(
     workerId,
     `[BUS_CALL:${toolName}:${JSON.stringify(args)}]`,
@@ -80,9 +82,10 @@ export async function runBusCall(
     conversationId,
   );
   await waitForStatus(manager, workerId, "idle");
-  const result = manager.getWorkerResult(workerId, undefined, conversationId);
-  const lastChunk = result.final_message.split("\n\n").at(-1) ?? "";
-  return JSON.parse(lastChunk) as BusToolRpcResponse;
+  // A completion notice may have run a turn after the call, so look past the latest one.
+  const result = manager.getWorkerResult(workerId, undefined, conversationId, true);
+  const reply = result.final_message.split("\n\n").findLast((turn) => turn.startsWith("{")) ?? "";
+  return JSON.parse(reply) as BusToolRpcResponse;
 }
 
 export function delay(ms: number): Promise<void> {
