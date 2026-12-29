@@ -498,6 +498,21 @@ test.describe("Telra sidebar behavior", () => {
     });
 
     await expect(harness.frame.locator(".perm-card")).toBeVisible();
+    await expect(harness.frame.locator(".perm-card")).toHaveAttribute(
+      "aria-labelledby",
+      "perm-title-0",
+    );
+    await expect(harness.frame.locator(".perm-card .perm-title")).toHaveText("Run command");
+    await expect(harness.frame.locator(".perm-card .perm-detail")).toHaveText(
+      "npm run db:migrate -- --dry-run --env=staging",
+    );
+    const buttons = harness.frame.locator(".perm-card .perm-actions button");
+    await expect(buttons).toHaveText(["Deny", "Allow"]);
+    await buttons.first().focus();
+    await expect(buttons.first()).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(buttons.nth(1)).toBeFocused();
+
     await expect(harness.frame.locator("#steerBtn")).toHaveAttribute("aria-label", "Deny & Steer");
     await expect(harness.frame.locator("#steerBtn")).toHaveClass(/btn-warn/);
 
@@ -534,6 +549,58 @@ test.describe("Telra sidebar behavior", () => {
       prompt: "Skip dry-run and print SQL instead",
       deny_pending_and_steer: true,
     });
+    harness.assertHealthy();
+  });
+
+  test("wraps long permission commands without horizontal overflow at narrow width", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 320, height: 640 });
+    const longCommand =
+      "curl -fsSL https://example.com/api/v2/deployments/staging-eu-west-1/artifacts/build-20261228-abcdef1234567890.tar.gz --output /tmp/release.tar.gz";
+    const harness = await mountSidebar(page, {
+      initialPoll: makePollPayload({
+        workers: [WORKER_DB],
+        active_worker_id: WORKER_DB.worker_id,
+        events: PERMISSION_EVENTS,
+        pending_permissions: [
+          {
+            request_id: "perm-long-1",
+            tool_call_id: "tc-long-1",
+            title: `Run shell command: ${longCommand}`,
+          },
+        ],
+        next_seq: 7,
+      }),
+    });
+
+    const card = harness.frame.locator(".perm-card");
+    await expect(card).toBeVisible();
+    await expect(harness.frame.locator(".perm-card .perm-detail")).toHaveText(longCommand);
+    const geometry = await card.evaluate((el) => {
+      const detail = el.querySelector(".perm-detail");
+      const cardRect = el.getBoundingClientRect();
+      const detailRect = detail ? detail.getBoundingClientRect() : cardRect;
+      const buttons = Array.from(el.querySelectorAll(".perm-actions button")).map((b) => {
+        const r = b.getBoundingClientRect();
+        return { text: b.textContent, left: r.left, right: r.right, top: r.top, bottom: r.bottom };
+      });
+      return {
+        cardWidth: cardRect.width,
+        detailOverflow: detail ? detail.scrollWidth > detail.clientWidth + 1 : false,
+        detailInsideCard: detailRect.right <= cardRect.right + 1,
+        buttons,
+        cardRight: cardRect.right,
+        cardBottom: cardRect.bottom,
+      };
+    });
+    expect(geometry.detailOverflow).toBe(false);
+    expect(geometry.detailInsideCard).toBe(true);
+    expect(geometry.buttons).toHaveLength(2);
+    expect(geometry.buttons[0]?.right ?? 0).toBeLessThanOrEqual(geometry.buttons[1]?.left ?? 0);
+    expect(geometry.buttons[1]?.right ?? 0).toBeLessThanOrEqual(geometry.cardRight + 1);
+    expect(geometry.buttons[1]?.bottom ?? 0).toBeLessThanOrEqual(geometry.cardBottom + 1);
+    await harness.assertNoHorizontalOverflow();
     harness.assertHealthy();
   });
 

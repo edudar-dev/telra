@@ -163,6 +163,23 @@ test.describe("Telra sidebar visuals", () => {
     harness.assertHealthy();
   });
 
+  test("pending permission prompt card — default light", async ({ page }) => {
+    const harness = await mountSidebar(page, {
+      hostContext: THEME_PRESETS.defaultLight,
+      initialPoll: makePollPayload({
+        workers: [WORKER_DB],
+        active_worker_id: WORKER_DB.worker_id,
+        events: PERMISSION_EVENTS,
+        pending_permissions: PENDING_PERMISSIONS,
+        next_seq: 7,
+      }),
+    });
+    await expect(harness.frame.locator("html")).toHaveAttribute("data-theme", "light");
+    await expect(harness.frame.locator(".perm-card")).toBeVisible();
+    await expect(page).toHaveScreenshot("permission-card-light.png");
+    harness.assertHealthy();
+  });
+
   test("error card and warnings bar", async ({ page }) => {
     const harness = await mountSidebar(page, {
       hostContext: THEME_PRESETS.defaultDark,

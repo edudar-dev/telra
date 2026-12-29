@@ -138,3 +138,27 @@ export function formatInitErrorWarning(initError) {
   const detail = typeof initError.detail === "string" ? initError.detail.trim() : "";
   return detail ? `${title}: ${detail}` : title;
 }
+
+const SHELL_COMMAND_PREFIX_RE = /^run(?:\s+shell)?\s+command\s*:\s*([\s\S]+)$/i;
+
+export function parsePermissionDisplay(perm) {
+  const rawTitle =
+    perm && typeof perm.title === "string" && perm.title.trim()
+      ? perm.title.trim()
+      : perm && typeof perm.tool_call_id === "string" && perm.tool_call_id.trim()
+        ? perm.tool_call_id.trim()
+        : "Tool approval";
+  const match = SHELL_COMMAND_PREFIX_RE.exec(rawTitle);
+  if (match && match[1].trim()) {
+    return {
+      kind: "command",
+      heading: "Run command",
+      detail: match[1].trim(),
+    };
+  }
+  return {
+    kind: "permission",
+    heading: "Permission required",
+    detail: rawTitle,
+  };
+}

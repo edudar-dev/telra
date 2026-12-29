@@ -174,6 +174,57 @@ describe("ui/scripts/format.js", () => {
     );
     assert.equal(fmt.extractConversationId(null), "");
   });
+
+  it("parses permission titles for command cards and generic permission fallbacks", async () => {
+    const fmt = await loadUiModule<{
+      parsePermissionDisplay: (perm: { title?: string; tool_call_id?: string } | null) => {
+        kind: string;
+        heading: string;
+        detail: string;
+      };
+    }>("format");
+
+    assert.deepEqual(
+      fmt.parsePermissionDisplay({
+        title: "Run shell command: npm run db:migrate -- --dry-run --env=staging",
+      }),
+      {
+        kind: "command",
+        heading: "Run command",
+        detail: "npm run db:migrate -- --dry-run --env=staging",
+      },
+    );
+    assert.deepEqual(fmt.parsePermissionDisplay({ title: "Run command: git status" }), {
+      kind: "command",
+      heading: "Run command",
+      detail: "git status",
+    });
+    assert.deepEqual(fmt.parsePermissionDisplay({ title: "Run shell command:\necho a\necho b" }), {
+      kind: "command",
+      heading: "Run command",
+      detail: "echo a\necho b",
+    });
+    assert.deepEqual(fmt.parsePermissionDisplay({ title: "Run shell command" }), {
+      kind: "permission",
+      heading: "Permission required",
+      detail: "Run shell command",
+    });
+    assert.deepEqual(fmt.parsePermissionDisplay({ title: "Run shell command:   " }), {
+      kind: "permission",
+      heading: "Permission required",
+      detail: "Run shell command:",
+    });
+    assert.deepEqual(fmt.parsePermissionDisplay({ tool_call_id: "tc-edit-1" }), {
+      kind: "permission",
+      heading: "Permission required",
+      detail: "tc-edit-1",
+    });
+    assert.deepEqual(fmt.parsePermissionDisplay(null), {
+      kind: "permission",
+      heading: "Permission required",
+      detail: "Tool approval",
+    });
+  });
 });
 
 describe("ui/scripts/markdown.js", () => {

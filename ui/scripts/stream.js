@@ -452,30 +452,34 @@ function renderStream(worker) {
   flushWorkGroup(true);
 
   // Render live interactive permission cards at bottom of stream
-  for (const perm of state.pendingPermissions) {
-    const card = document.createElement("div");
+  state.pendingPermissions.forEach((perm, permIdx) => {
+    const display = parsePermissionDisplay(perm);
+    const titleId = `perm-title-${permIdx}`;
+    const card = document.createElement("article");
     card.className = "perm-card";
-    const actions = document.createElement("div");
+    card.setAttribute("aria-labelledby", titleId);
+    const actions = document.createElement("footer");
     actions.className = "perm-actions";
-
-    const allowBtn = document.createElement("button");
-    allowBtn.type = "button";
-    allowBtn.className = "btn btn-allow btn-sm";
-    allowBtn.textContent = "Allow";
-    allowBtn.onclick = () => resolvePermission(worker.worker_id, perm.request_id, "allow");
-    actions.appendChild(allowBtn);
 
     const denyBtn = document.createElement("button");
     denyBtn.type = "button";
-    denyBtn.className = "btn btn-danger btn-sm";
+    denyBtn.className = "btn btn-danger perm-deny-btn";
     denyBtn.textContent = "Deny";
     denyBtn.onclick = () => resolvePermission(worker.worker_id, perm.request_id, "deny");
     actions.appendChild(denyBtn);
 
-    card.innerHTML = `<div class="perm-title">Permission Required</div><div class="perm-detail">${escapeHtml(perm.title || perm.tool_call_id || "Tool approval")}</div>`;
+    const allowBtn = document.createElement("button");
+    allowBtn.type = "button";
+    allowBtn.className = "btn btn-allow perm-allow-btn";
+    allowBtn.textContent = "Allow";
+    allowBtn.onclick = () => resolvePermission(worker.worker_id, perm.request_id, "allow");
+    actions.appendChild(allowBtn);
+
+    const iconSvg = display.kind === "command" ? TERMINAL_SVG : PERM_CARD_LOCK_SVG;
+    card.innerHTML = `<header class="perm-header">${iconSvg}<h3 class="perm-title" id="${titleId}">${escapeHtml(display.heading)}</h3></header><pre class="perm-detail"><code>${escapeHtml(display.detail)}</code></pre>`;
     card.appendChild(actions);
     frag.appendChild(card);
-  }
+  });
 
   const focusedPromptKey = getFocusedPromptKey();
   els.stream.innerHTML = "";
