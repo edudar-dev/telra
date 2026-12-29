@@ -15,6 +15,7 @@ function updateLiveTimers() {
     const iso = node.getAttribute("data-rel-ts");
     if (iso) node.textContent = formatRelativeTime(iso);
   }
+  renderAboutDialog();
 }
 
 function renderStream(worker) {

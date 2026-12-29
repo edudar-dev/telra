@@ -6,6 +6,7 @@ function render() {
   renderStream(worker);
   renderComposer(worker);
   renderContextUsage(worker);
+  renderAboutDialog();
 }
 
 function detachConversation() {
@@ -117,8 +118,32 @@ async function forwardMainMessages(messages, convId) {
   }
 }
 
+function mergeServerDiagnostics(diag) {
+  if (!diag || typeof diag !== "object") return;
+  const next = state.serverDiagnostics || {};
+  if (typeof diag.mcp_version === "string" && diag.mcp_version.trim()) {
+    next.mcpVersion = diag.mcp_version.trim();
+  }
+  if (typeof diag.daemon_version === "string" && diag.daemon_version.trim()) {
+    next.daemonVersion = diag.daemon_version.trim();
+  }
+  if (typeof diag.daemon_ok === "boolean") {
+    next.daemonOk = diag.daemon_ok;
+  }
+  if (typeof diag.daemon_pid === "number" && Number.isFinite(diag.daemon_pid)) {
+    next.daemonPid = diag.daemon_pid;
+  }
+  if (typeof diag.daemon_started_at === "string" && diag.daemon_started_at.trim()) {
+    next.daemonStartedAt = diag.daemon_started_at.trim();
+  }
+  state.serverDiagnostics = next;
+}
+
 function mergePollResult(data, expectedConvId) {
   if (!data || typeof data !== "object") return;
+  if (data.diagnostics) {
+    mergeServerDiagnostics(data.diagnostics);
+  }
   const incomingConv = extractConversationId(data);
   if (expectedConvId !== undefined && expectedConvId !== state.conversationId) {
     return;
@@ -217,15 +242,19 @@ function mergePollResult(data, expectedConvId) {
 }
 
 function extractPollErrorMessage(errOrRes) {
-  let raw = "";
-  if (errOrRes && typeof errOrRes.message === "string" && errOrRes.message.trim()) {
-    raw = errOrRes.message;
-  } else if (errOrRes && Array.isArray(errOrRes.content)) {
-    const textItem = errOrRes.content.find(
-      (item) => item && typeof item.text === "string" && item.text.trim(),
-    );
-    if (textItem) raw = textItem.text;
-  }
+  // toolError() sends the whole payload as JSON in `content`, so the structured message wins.
+  const sc = errOrRes?.structuredContent;
+  const textItem = Array.isArray(errOrRes?.content)
+    ? errOrRes.content.find((item) => typeof item?.text === "string" && item.text.trim())
+    : null;
+  const candidates = [
+    errOrRes?.message,
+    sc?.error?.message,
+    sc?.error,
+    sc?.message,
+    textItem?.text,
+  ];
+  const raw = candidates.find((c) => typeof c === "string" && c.trim()) || "";
   const normalized = raw.replace(/\s+/g, " ").trim();
   if (normalized) {
     return normalized.length > POLL_ERROR_MAX_LENGTH
@@ -244,6 +273,7 @@ function recordPollFailure(message) {
   }
   // While stale, a failure can change the error or attempt number in the warning.
   if (state.pollStale) render();
+  else renderAboutDialog();
 }
 
 function getPollRetryAttempt() {
@@ -320,6 +350,7 @@ async function pollOnce(force) {
     if (isValidResponse) {
       if (reqConvId !== state.conversationId) {
         if (resetPollFailures()) render();
+        else renderAboutDialog();
         return;
       }
       const wasStale = resetPollFailures();

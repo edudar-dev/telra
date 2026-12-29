@@ -1395,7 +1395,7 @@ test.describe("Telra sidebar behavior", () => {
 
     failing = true;
     await expect(warningsBar).toContainText("Retrying automatically (attempt 1)");
-    await expect(warningsBar).not.toContainText("Reload the panel");
+    await expect(warningsBar).not.toContainText("Close and reopen");
 
     // Recovery needs no user action.
     failing = false;
@@ -1408,7 +1408,9 @@ test.describe("Telra sidebar behavior", () => {
       await page.clock.runFor(delayMs);
       await expect(warningsBar).toContainText(`(attempt ${index + 2})`);
     }
-    await expect(warningsBar).toContainText("Reload the panel if this persists");
+    await expect(warningsBar).toContainText(
+      "Close and reopen the Telra side pane if this persists",
+    );
 
     // The next timed retry is 30s away, so only the focus event can recover within the timeout.
     failing = false;

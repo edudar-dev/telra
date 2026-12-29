@@ -450,7 +450,10 @@ describe("Sidebar tab close button", () => {
     assert.equal(errorBox.className, "empty empty-error");
     assert.equal(errorBox.getAttribute("role"), "alert");
     assert.equal(errorBox.children[0]?.textContent, "Couldn't connect to Antigravity");
-    assert.match(errorBox.children[1]?.textContent ?? "", /reload.*restart Antigravity.*Telra/i);
+    assert.match(
+      errorBox.children[1]?.textContent ?? "",
+      /closing and reopening the Telra side pane.*restart Antigravity/i,
+    );
     assert.doesNotMatch(errorBox.children[0]?.textContent ?? "", /\bhost\b/i);
     assert.doesNotMatch(errorBox.children[1]?.textContent ?? "", /\bhost\b/i);
     assert.doesNotMatch(warningsBar.textContent, /\bInit failed:/i);
@@ -492,7 +495,10 @@ describe("Sidebar tab close button", () => {
     assert.equal(errorBox.className, "empty empty-error");
     assert.equal(errorBox.getAttribute("role"), "alert");
     assert.equal(errorBox.children[0]?.textContent, "Telra couldn't start");
-    assert.match(errorBox.children[1]?.textContent ?? "", /reload.*restart Antigravity.*Telra/i);
+    assert.match(
+      errorBox.children[1]?.textContent ?? "",
+      /closing and reopening the Telra side pane.*restart Antigravity/i,
+    );
     assert.doesNotMatch(errorBox.children[0]?.textContent ?? "", /connect|\bhost\b/i);
     assert.doesNotMatch(errorBox.children[1]?.textContent ?? "", /\bhost\b/i);
   });
@@ -655,6 +661,7 @@ describe("polling error handling and stale status", () => {
     assert.match(warningsBar.textContent, /Polling disconnected/);
     assert.match(warningsBar.textContent, /RPC timeout: poll_events/);
     assert.match(warningsBar.textContent, /Retrying automatically/);
+    assert.doesNotMatch(warningsBar.textContent, /reload/i);
 
     const tabBtn = switcher.children[0]?.children[0];
     assert.match(tabBtn?.innerHTML ?? "", /class="dot running stale"/);

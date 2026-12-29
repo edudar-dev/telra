@@ -16,6 +16,9 @@ token burn.
   prompts until clicked, shows context-usage indicators, inline permission cards, mid-turn
   steering and interruption, per-tab close buttons (hiding closed workers), and a quiet
   waiting state with an explicit fallback conversation picker when opened unscoped.
+- **About dialog:** The info button shows the version and build, connection and daemon
+  health, and version mismatches. **Copy diagnostics** puts a redacted summary on the
+  clipboard for bug reports.
 - **Conversation-scoped isolation:** Workers and `main` inbox messages are strictly
   scoped to the spawning `conversation_id`, automatically injected by the `PreToolUse`
   hook (`hooks.json` -> `bin/telra-hook`) and documented in `rules/AGENTS.md`.
@@ -263,5 +266,8 @@ requests are not scanned. Dependabot proposes Actions and npm updates weekly.
 - `TELRA_ARCHIVE_POLL_MS`: Interval in milliseconds for polling Antigravity
   `ConversationService/GetConversation` to automatically close and remove sub-agents
   when their conversation is archived (defaults to `5000`; set `0` to disable).
+- `TELRA_BUILD_ID`, `TELRA_BUILD_DATE`: Override the build identifier and date shown in
+  the About dialog. By default they come from the plugin's own git checkout, or `dev` and
+  the start time without one.
 - `AGY_ACP_BIN`: Override the `agy` binary path.
 - `TELRA_DEBUG=1`: Forward `agy acp` stderr lines to daemon stderr.

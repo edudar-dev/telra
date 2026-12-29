@@ -98,11 +98,11 @@ describe("polling retry backoff", () => {
         warningText(harness),
         new RegExp(`Retrying automatically \\(attempt ${attempt}\\)`),
       );
-      assert.doesNotMatch(warningText(harness), /Reload the panel/);
+      assert.doesNotMatch(warningText(harness), /Close and reopen/);
       await retryAndFail(harness);
     }
     assert.match(warningText(harness), /\(attempt 6\)/);
-    assert.match(warningText(harness), /Reload the panel if this persists/);
+    assert.match(warningText(harness), /Close and reopen the Telra side pane if this persists/);
   });
 });
 

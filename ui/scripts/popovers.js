@@ -365,7 +365,7 @@ function renderWarningsBar(worker) {
     els.warningsBar.setAttribute("role", "status");
     const cause = state.pollError ? ` (${state.pollError})` : "";
     const reloadHint =
-      getPollRetryDelayMs() >= POLL_RETRY_MAX_DELAY_MS ? " Reload the panel if this persists." : "";
+      getPollRetryDelayMs() >= POLL_RETRY_MAX_DELAY_MS ? " Close and reopen the Telra side pane if this persists." : "";
     els.warningsBar.textContent = `Polling disconnected — status may be stale${cause}. Retrying automatically (attempt ${getPollRetryAttempt()}).${reloadHint}`;
   } else {
     const parts = [];

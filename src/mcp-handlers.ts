@@ -6,6 +6,7 @@ import {
   type WorkerResultPayload,
   type WorkerSummary,
 } from "./types.ts";
+import { VERSION } from "./version.ts";
 import { toCompactWorkerSummaries } from "./worker-views.ts";
 
 export function toCompactList(workers: WorkerSummary[]) {
@@ -195,6 +196,13 @@ export async function handleToolCall(
         `/events?${params.toString()}`,
       );
       if (res.status >= 400) return toolError(res.data);
+      const structuredContent: PollEventsResult = {
+        ...res.data,
+        diagnostics: {
+          ...res.data.diagnostics,
+          mcp_version: VERSION,
+        },
+      };
       return {
         content: [
           {
@@ -207,7 +215,7 @@ export async function handleToolCall(
             }),
           },
         ],
-        structuredContent: res.data,
+        structuredContent,
       };
     }
 

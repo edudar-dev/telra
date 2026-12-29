@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { VERSION } from "./version.ts";
+import { type BuildInfo, getBuildInfo } from "./version.ts";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 export const DEFAULT_UI_DIR = path.resolve(__dirname, "..", "ui");
@@ -14,6 +14,7 @@ export const STYLE_FILES = [
   "styles/markdown.css",
   "styles/buttons.css",
   "styles/composer-footer.css",
+  "styles/about.css",
 ] as const;
 
 export const SCRIPT_FILES = [
@@ -25,6 +26,7 @@ export const SCRIPT_FILES = [
   "scripts/theme.js",
   "scripts/state.js",
   "scripts/dom.js",
+  "scripts/about.js",
   "scripts/switcher.js",
   "scripts/popovers.js",
   "scripts/prompt.js",
@@ -45,7 +47,14 @@ export function stripModuleSyntax(code: string): string {
     .trim();
 }
 
-export function assembleSidebarHtml(uiDir = DEFAULT_UI_DIR): string {
+export interface AssembleSidebarOptions {
+  buildInfo?: Partial<BuildInfo>;
+}
+
+export function assembleSidebarHtml(
+  uiDir = DEFAULT_UI_DIR,
+  options: AssembleSidebarOptions = {},
+): string {
   const templatePath = path.join(uiDir, "template.html");
   const template = fs.readFileSync(templatePath, "utf8");
 
@@ -57,7 +66,14 @@ export function assembleSidebarHtml(uiDir = DEFAULT_UI_DIR): string {
     stripModuleSyntax(fs.readFileSync(path.join(uiDir, relPath), "utf8")),
   ).join("\n\n");
 
-  const wrappedScript = `(() => {\nconst APP_VERSION = ${JSON.stringify(VERSION)};\n\n${scriptBody}\n})();`;
+  const defaults = getBuildInfo();
+  const buildInfo: BuildInfo = {
+    version: options.buildInfo?.version ?? defaults.version,
+    buildId: options.buildInfo?.buildId ?? defaults.buildId,
+    buildDate: options.buildInfo?.buildDate ?? defaults.buildDate,
+  };
+
+  const wrappedScript = `(() => {\nconst APP_VERSION = ${JSON.stringify(buildInfo.version)};\nconst APP_BUILD_ID = ${JSON.stringify(buildInfo.buildId)};\nconst APP_BUILD_DATE = ${JSON.stringify(buildInfo.buildDate)};\n\n${scriptBody}\n})();`;
 
   return template.replace("{{STYLES}}", () => styles).replace("{{SCRIPT}}", () => wrappedScript);
 }
