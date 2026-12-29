@@ -4,6 +4,7 @@ import { daemonHttpRequest, ensureDaemonRunning } from "./runtime.ts";
 import {
   DEFAULT_ACP_REQUEST_TIMEOUT_MS,
   normalizeConversationId,
+  type PaneSummaryResult,
   type PollEventsResult,
   type SpawnWorkerResult,
   type WorkerResultPayload,
@@ -84,10 +85,10 @@ export async function handleToolCall(
   switch (name) {
     case "open_workers_pane": {
       const focusParam = conversationId ? "&focus=1" : "";
-      const res = await daemonHttpRequest<PollEventsResult>(
+      const res = await daemonHttpRequest<PaneSummaryResult>(
         info,
         "GET",
-        `/events?since_seq=0&conversation_id=${encodeURIComponent(conversationId)}${focusParam}`,
+        `/events?include_events=0&conversation_id=${encodeURIComponent(conversationId)}${focusParam}`,
       );
       if (res.status >= 400) {
         return toolError(res.data);
@@ -110,11 +111,14 @@ export async function handleToolCall(
       // Entrypoint launches may pass {} with no prompt; fall back gracefully to pane view.
       if (typeof args.prompt !== "string" || !args.prompt.trim()) {
         const focusParam = conversationId ? "&focus=1" : "";
-        const res = await daemonHttpRequest<PollEventsResult>(
+        const res = await daemonHttpRequest<PaneSummaryResult>(
           info,
           "GET",
-          `/events?since_seq=0&conversation_id=${encodeURIComponent(conversationId)}${focusParam}`,
+          `/events?include_events=0&conversation_id=${encodeURIComponent(conversationId)}${focusParam}`,
         );
+        if (res.status >= 400) {
+          return toolError(res.data);
+        }
         return {
           content: [
             {
@@ -145,10 +149,10 @@ export async function handleToolCall(
       }
       const effectiveConv = res.data.conversation_id || conversationId;
       const focusParam = effectiveConv ? "&focus=1" : "";
-      const snapshot = await daemonHttpRequest<PollEventsResult>(
+      const snapshot = await daemonHttpRequest<PaneSummaryResult>(
         info,
         "GET",
-        `/events?worker_id=${encodeURIComponent(res.data.worker_id)}&since_seq=0&conversation_id=${encodeURIComponent(effectiveConv)}${focusParam}`,
+        `/events?worker_id=${encodeURIComponent(res.data.worker_id)}&include_events=0&conversation_id=${encodeURIComponent(effectiveConv)}${focusParam}`,
       );
       return {
         content: [{ type: "text", text: JSON.stringify(res.data) }],

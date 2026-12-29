@@ -23,6 +23,7 @@ import {
   type ConversationSummary,
   type FollowUpWorkerResult,
   type MainInboxMessage,
+  type PaneSummaryResult,
   type PermissionOption,
   type PollEventsResult,
   type PostMessageResult,
@@ -45,6 +46,7 @@ import {
 import type { WorkerRecord } from "./worker-record.ts";
 import {
   buildConversationSummaries,
+  buildPaneSummaryResult,
   buildPollEventsResult,
   buildWorkerResult,
   toCompactWorkerSummaries,
@@ -1205,6 +1207,19 @@ export class WorkerManager extends EventEmitter {
     this.focusSeq += 1;
     this.focusConversationId = scope;
     return this.focusSeq;
+  }
+
+  getPaneSummary(workerId?: string, conversationId?: string): PaneSummaryResult {
+    return buildPaneSummaryResult({
+      workers: this.workers,
+      mainInbox: this.mainInbox,
+      waiterDeliveredIds: this.waiterDeliveredIds,
+      activeWorkerByConversation: this.activeWorkerByConversation,
+      workerId,
+      conversationId,
+      focusSeq: this.focusSeq,
+      focusConversationId: this.focusConversationId,
+    });
   }
 
   pollEvents(workerId?: string, sinceSeq = 0, conversationId?: string): PollEventsResult {
