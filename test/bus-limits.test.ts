@@ -259,4 +259,28 @@ describe("completion notice to a more permissive parent", () => {
       await manager.shutdown();
     }
   });
+
+  it("sends none when the agent process dies under the child's turn", async () => {
+    const manager = createManager();
+    try {
+      const parent = await spawnIdle(manager, { name: "lead", mode: "always-proceed" });
+      const child = await manager.spawnWorker({
+        conversation_id: CONVERSATION,
+        parent_worker_id: parent,
+        mode: "plan",
+        prompt: "[SLOW_TASK]",
+      });
+      const pid = manager.acpPid;
+      assert.ok(pid);
+      process.kill(pid);
+      await waitForStatus(manager, child.worker_id, "error");
+      // The exit is seen first; the failed prompt settles in the callbacks after it.
+      await new Promise((resolve) => setImmediate(resolve));
+
+      assert.deepEqual(received(manager, parent), []);
+      assert.equal(manager.getWorkerResult(parent, undefined, CONVERSATION).status, "idle");
+    } finally {
+      await manager.shutdown();
+    }
+  });
 });

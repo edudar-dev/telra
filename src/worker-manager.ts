@@ -678,7 +678,8 @@ export class WorkerManager extends EventEmitter {
           worker.currentTurnText = "";
           worker.error = message;
           this.resolveAllWaiters(worker);
-          this.notifyParentOfFinishedTurn(worker);
+          // Without a process the notice cannot run, and would only fail the parent too.
+          if (this.acp.pid !== null) this.notifyParentOfFinishedTurn(worker);
         }
         this.recomputeStatus(worker);
       });
