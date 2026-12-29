@@ -33,6 +33,8 @@ export interface ToolCallResponse {
 export interface MountSidebarOptions {
   hostCapabilities?: Record<string, unknown>;
   hostContext?: Record<string, unknown>;
+  /** How the host answers `ui/initialize`; anything but "ok" never reaches polling. */
+  initialize?: "ok" | "pending" | "error";
   initialPoll?: MockPollPayload | ((args: Record<string, unknown>) => MockPollPayload);
   onToolCall?: (
     name: string,
@@ -51,6 +53,7 @@ declare global {
     __hostConfig: {
       hostCapabilities: Record<string, unknown>;
       hostContext: Record<string, unknown>;
+      initialize: "ok" | "pending" | "error";
     };
   }
 }
@@ -58,8 +61,12 @@ declare global {
 function buildHostHtml(
   hostCapabilities: Record<string, unknown>,
   hostContext: Record<string, unknown>,
+  initialize: "ok" | "pending" | "error",
 ): string {
-  const safeCfg = JSON.stringify({ hostCapabilities, hostContext }).replace(/</g, "\\u003c");
+  const safeCfg = JSON.stringify({ hostCapabilities, hostContext, initialize }).replace(
+    /</g,
+    "\\u003c",
+  );
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -105,6 +112,15 @@ function buildHostHtml(
       window.__hostLog.push(msg);
 
       if (msg.method === "ui/initialize" && msg.id !== undefined) {
+        if (window.__hostConfig.initialize === "pending") return;
+        if (window.__hostConfig.initialize === "error") {
+          window.__sendToSidebar({
+            jsonrpc: "2.0",
+            id: msg.id,
+            error: { code: -32000, message: "bridge timeout" },
+          });
+          return;
+        }
         window.__sendToSidebar({
           jsonrpc: "2.0",
           id: msg.id,
@@ -199,6 +215,7 @@ export async function mountSidebar(
 
   const hostCapabilities = options.hostCapabilities ?? DEFAULT_HOST_CAPABILITIES;
   const hostContext = options.hostContext ?? { theme: "dark" };
+  const initialize = options.initialize ?? "ok";
 
   await page.route("**/*", async (route) => {
     const url = route.request().url();
@@ -206,7 +223,7 @@ export async function mountSidebar(
       await route.fulfill({
         status: 200,
         contentType: "text/html; charset=utf-8",
-        body: buildHostHtml(hostCapabilities, hostContext),
+        body: buildHostHtml(hostCapabilities, hostContext, initialize),
       });
       return;
     }
@@ -253,12 +270,17 @@ export async function mountSidebar(
   await page.goto(HOST_URL, { waitUntil: "domcontentloaded" });
   const frame = page.frameLocator("#sidebar-frame");
 
-  await page.waitForFunction(() =>
-    window.__hostLog.some((m) => m.method === "ui/notifications/initialized"),
-  );
-  await page.waitForFunction(
-    () => window.__pollReplies >= 1 && window.__pendingPolls === 0 && !window.__lastPollNeedsRepoll,
-  );
+  if (initialize === "ok") {
+    await page.waitForFunction(() =>
+      window.__hostLog.some((m) => m.method === "ui/notifications/initialized"),
+    );
+    await page.waitForFunction(
+      () =>
+        window.__pollReplies >= 1 && window.__pendingPolls === 0 && !window.__lastPollNeedsRepoll,
+    );
+  } else {
+    await page.waitForFunction(() => window.__hostLog.some((m) => m.method === "ui/initialize"));
+  }
 
   const waitForPollCount = async (minCount: number): Promise<void> => {
     await page.waitForFunction(

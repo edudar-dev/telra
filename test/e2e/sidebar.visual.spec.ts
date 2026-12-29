@@ -16,6 +16,21 @@ import {
 import { mountSidebar } from "./host.ts";
 
 test.describe("Telra sidebar visuals", () => {
+  for (const { initialize, message } of [
+    { initialize: "pending", message: "Connecting…" },
+    { initialize: "error", message: "Couldn't connect to Antigravity" },
+  ] as const) {
+    test(`initialization ${initialize}`, async ({ page }) => {
+      const harness = await mountSidebar(page, {
+        hostContext: THEME_PRESETS.defaultDark,
+        initialize,
+      });
+      await expect(harness.frame.locator("#stream .empty")).toContainText(message);
+      await expect(page).toHaveScreenshot(`initialize-${initialize}.png`);
+      harness.assertHealthy();
+    });
+  }
+
   test("empty multi-conversation picker", async ({ page }) => {
     const harness = await mountSidebar(page, {
       hostContext: THEME_PRESETS.defaultDark,
