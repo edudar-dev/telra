@@ -12,7 +12,13 @@ import {
   readRuntimeInfo,
   writeRuntimeInfo,
 } from "../src/runtime.ts";
-import { MOCK_ACP, runCtl, runMcpSession, waitForStatus } from "./helpers/worker-test-utils.ts";
+import {
+  MOCK_ACP,
+  runCtl,
+  runMcpSession,
+  waitForStatus,
+  UI_CAPABILITIES,
+} from "./helpers/worker-test-utils.ts";
 
 describe("PreToolUse conversation_id hook", () => {
   it("injects conversation_id for telra_workers calls and ignores other servers", () => {
@@ -354,7 +360,7 @@ describe("daemon + telra-ctl wait", () => {
             jsonrpc: "2.0",
             id: 1,
             method: "initialize",
-            params: { protocolVersion: "2024-11-05" },
+            params: { protocolVersion: "2024-11-05", capabilities: UI_CAPABILITIES },
           },
           {
             jsonrpc: "2.0",
@@ -616,7 +622,12 @@ describe("MCP protocol version negotiation", () => {
 describe("MCP server metadata & visibility split", () => {
   it("exposes aux_pane entrypoints without global and splits app-only tools", async () => {
     const responses = await runMcpSession([
-      { jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2024-11-05" } },
+      {
+        jsonrpc: "2.0",
+        id: 1,
+        method: "initialize",
+        params: { protocolVersion: "2024-11-05", capabilities: UI_CAPABILITIES },
+      },
       { jsonrpc: "2.0", id: 2, method: "tools/list", params: {} },
       { jsonrpc: "2.0", id: 4, method: "resources/list", params: {} },
       {

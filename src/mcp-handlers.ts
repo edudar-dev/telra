@@ -1,3 +1,4 @@
+import type { ClientAccess } from "./client-access.ts";
 import { boundWorkerResultPayload } from "./event-limits.ts";
 import { validateToolArguments } from "./mcp-schema.ts";
 import { TOOLS_BY_NAME } from "./mcp-tools.ts";
@@ -59,10 +60,43 @@ export function toolError(data: unknown) {
   };
 }
 
+/**
+ * A result of a pane tool. Other conversations are for the sidebar's picker alone, so
+ * they leave the text the model reads, and `structuredContent` too unless the host keeps
+ * that for the sidebar.
+ */
+function paneResult(summary: PaneSummaryResult, access: ClientAccess) {
+  const {
+    available_conversations: conversations,
+    focus_conversation_id: focused,
+    focus_seq: focusSeq,
+    ...own
+  } = summary;
+  const picker = {
+    available_conversations: conversations,
+    focus_conversation_id: focused,
+    focus_seq: focusSeq,
+  };
+  return {
+    content: [
+      {
+        type: "text",
+        text: JSON.stringify({
+          conversation_id: own.conversation_id,
+          workers: toCompactList(own.workers),
+          active_worker_id: own.active_worker_id,
+        }),
+      },
+    ],
+    structuredContent: access === "sidebar-host" ? { ...own, ...picker } : own,
+  };
+}
+
 export async function handleToolCall(
   name: string,
   rawArgs: unknown,
   meta?: Record<string, unknown>,
+  access: ClientAccess = "plain",
 ) {
   const tool = TOOLS_BY_NAME.get(name);
   if (!tool) {
@@ -95,18 +129,7 @@ export async function handleToolCall(
       if (res.status >= 400) {
         return toolError(res.data);
       }
-      const compact = {
-        conversation_id: res.data.conversation_id,
-        workers: toCompactList(res.data.workers),
-        active_worker_id: res.data.active_worker_id,
-        ...(res.data.available_conversations
-          ? { available_conversations: res.data.available_conversations }
-          : {}),
-      };
-      return {
-        content: [{ type: "text", text: JSON.stringify(compact) }],
-        structuredContent: res.data,
-      };
+      return paneResult(res.data, access);
     }
 
     case "spawn_worker": {
@@ -121,21 +144,7 @@ export async function handleToolCall(
         if (res.status >= 400) {
           return toolError(res.data);
         }
-        return {
-          content: [
-            {
-              type: "text",
-              text: JSON.stringify({
-                conversation_id: res.data.conversation_id,
-                workers: toCompactList(res.data.workers),
-                ...(res.data.available_conversations
-                  ? { available_conversations: res.data.available_conversations }
-                  : {}),
-              }),
-            },
-          ],
-          structuredContent: res.data,
-        };
+        return paneResult(res.data, access);
       }
       const externalSpawnArgs: Record<string, unknown> = { ...scopedArgs };
       delete externalSpawnArgs.parent_worker_id;
@@ -160,7 +169,7 @@ export async function handleToolCall(
         content: [{ type: "text", text: JSON.stringify(res.data) }],
         structuredContent: {
           ...res.data,
-          ...(snapshot.status < 400 ? snapshot.data : {}),
+          ...(snapshot.status < 400 ? paneResult(snapshot.data, access).structuredContent : {}),
           conversation_id: effectiveConv || null,
         },
       };

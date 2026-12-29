@@ -368,6 +368,7 @@ async function startDaemonWithLock(
           started_at: startedAt,
           process_per_session: processPerSession,
           loopback_mcp_url: manager.loopbackMcpUrl,
+          acp_pid: manager.acpPid,
           archive_watcher: archiveWatcher.getStatus(),
         });
         return;

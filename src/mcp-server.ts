@@ -1,10 +1,12 @@
 import readline from "node:readline";
+import { type ClientAccess, declaresUiSupport } from "./client-access.ts";
 import { handleToolCall, toolError } from "./mcp-handlers.ts";
 import { negotiateProtocolVersion, STDIO_PROTOCOL_VERSIONS } from "./mcp-protocol.ts";
-import { SIDEBAR_RESOURCE_META, TOOLS, TOOLS_BY_NAME } from "./mcp-tools.ts";
+import { SIDEBAR_RESOURCE_META, toolsFor } from "./mcp-tools.ts";
 import { readSidebarHtml } from "./sidebar-html.ts";
 import { UI_MIME_TYPE, UI_RESOURCE_URI } from "./types.ts";
 import { VERSION } from "./version.ts";
+import { isServedToWorker } from "./worker-ancestry.ts";
 
 const PARSE_ERROR = -32700;
 const INVALID_REQUEST = -32600;
@@ -34,6 +36,15 @@ const sidebarSnapshot: { html: string } | { error: unknown } = (() => {
   }
 })();
 
+// Checked once, at startup, while whoever started this server is still running.
+const servedToWorker = isServedToWorker();
+let uiSupported = false;
+
+async function clientAccess(): Promise<ClientAccess> {
+  if (await servedToWorker) return "worker";
+  return uiSupported ? "sidebar-host" : "plain";
+}
+
 async function handleRequest(msg: RpcMessage): Promise<void> {
   const id = msg.id;
   const method = msg.method;
@@ -48,6 +59,7 @@ async function handleRequest(msg: RpcMessage): Promise<void> {
   }
 
   if (method === "initialize") {
+    uiSupported = declaresUiSupport(params);
     const protocolVersion = negotiateProtocolVersion(
       params.protocolVersion,
       STDIO_PROTOCOL_VERSIONS,
@@ -79,26 +91,29 @@ async function handleRequest(msg: RpcMessage): Promise<void> {
     send({
       jsonrpc: "2.0",
       id,
-      result: { tools: TOOLS },
+      result: { tools: toolsFor(await clientAccess()) },
     });
     return;
   }
 
   if (method === "resources/list") {
+    const hidden = (await clientAccess()) === "worker";
     send({
       jsonrpc: "2.0",
       id,
       result: {
-        resources: [
-          {
-            uri: UI_RESOURCE_URI,
-            name: "Telra",
-            description:
-              "Single persistent aux_pane view for monitoring and steering agy acp workers.",
-            mimeType: UI_MIME_TYPE,
-            _meta: SIDEBAR_RESOURCE_META,
-          },
-        ],
+        resources: hidden
+          ? []
+          : [
+              {
+                uri: UI_RESOURCE_URI,
+                name: "Telra",
+                description:
+                  "Single persistent aux_pane view for monitoring and steering agy acp workers.",
+                mimeType: UI_MIME_TYPE,
+                _meta: SIDEBAR_RESOURCE_META,
+              },
+            ],
       },
     });
     return;
@@ -106,7 +121,7 @@ async function handleRequest(msg: RpcMessage): Promise<void> {
 
   if (method === "resources/read") {
     const uri = String(params.uri ?? "");
-    if (uri !== UI_RESOURCE_URI) {
+    if (uri !== UI_RESOURCE_URI || (await clientAccess()) === "worker") {
       send({
         jsonrpc: "2.0",
         id,
@@ -145,7 +160,8 @@ async function handleRequest(msg: RpcMessage): Promise<void> {
 
   if (method === "tools/call") {
     const rawName = params.name;
-    if (typeof rawName !== "string" || !TOOLS_BY_NAME.has(rawName)) {
+    const access = await clientAccess();
+    if (typeof rawName !== "string" || !toolsFor(access).some((tool) => tool.name === rawName)) {
       const displayName = typeof rawName === "string" ? rawName : String(rawName ?? "");
       send({
         jsonrpc: "2.0",
@@ -159,7 +175,7 @@ async function handleRequest(msg: RpcMessage): Promise<void> {
         ? (params._meta as Record<string, unknown>)
         : undefined;
     try {
-      const result = await handleToolCall(rawName, params.arguments, meta);
+      const result = await handleToolCall(rawName, params.arguments, meta, access);
       send({ jsonrpc: "2.0", id, result });
     } catch (err) {
       send({

@@ -1,4 +1,6 @@
 import { spawn } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { WorkerManager } from "../../src/worker-manager.ts";
@@ -7,6 +9,11 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 export const MOCK_ACP = path.resolve(__dirname, "..", "mock-acp-server.ts");
 export const WORKER_CTL = path.resolve(__dirname, "..", "..", "bin", "telra-ctl");
 export const MCP_BIN = path.resolve(__dirname, "..", "..", "bin", "telra-mcp");
+
+/** `initialize` capabilities of a host that renders MCP Apps, like the Desktop App. */
+export const UI_CAPABILITIES = {
+  extensions: { "io.modelcontextprotocol/ui": { mimeTypes: ["text/html;profile=mcp-app"] } },
+};
 
 export function createManager(
   overrides: Partial<ConstructorParameters<typeof WorkerManager>[0]> = {},
@@ -80,6 +87,12 @@ export function runMcpSession(
     if (!extraEnv || !("ANTIGRAVITY_CONVERSATION_ID" in extraEnv)) {
       delete env.ANTIGRAVITY_CONVERSATION_ID;
     }
+    // Without its own runtime directory the server would probe the developer's daemon.
+    let isolatedDir: string | undefined;
+    if (!extraEnv?.TELRA_RUNTIME_DIR) {
+      isolatedDir = fs.mkdtempSync(path.join(os.tmpdir(), "agy-mcp-"));
+      env.TELRA_RUNTIME_DIR = isolatedDir;
+    }
     const child =
       process.platform === "win32"
         ? spawn(process.execPath, [MCP_BIN], { env })
@@ -99,7 +112,10 @@ export function runMcpSession(
       }
     });
     child.on("error", reject);
-    child.on("close", () => resolve(out));
+    child.on("close", () => {
+      if (isolatedDir) fs.rmSync(isolatedDir, { recursive: true, force: true });
+      resolve(out);
+    });
     for (const r of requests) {
       child.stdin.write(`${JSON.stringify(r)}\n`);
     }

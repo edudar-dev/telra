@@ -12,7 +12,12 @@ import {
   type WorkerEvent,
 } from "../src/types.ts";
 import { emitMockSessionUpdate } from "./helpers/session-update.ts";
-import { MOCK_ACP, runMcpSession, waitForStatus } from "./helpers/worker-test-utils.ts";
+import {
+  MOCK_ACP,
+  runMcpSession,
+  waitForStatus,
+  UI_CAPABILITIES,
+} from "./helpers/worker-test-utils.ts";
 
 interface McpCallReply<T = unknown> {
   id?: number;
@@ -67,7 +72,12 @@ describe("tool results for a long-running worker (#151)", () => {
       // 1) open_workers_pane and prompt-less spawn_worker return summary only (no events/next_seq).
       const summaryReplies = (await runMcpSession(
         [
-          { jsonrpc: "2.0", id: 1, method: "initialize", params: {} },
+          {
+            jsonrpc: "2.0",
+            id: 1,
+            method: "initialize",
+            params: { capabilities: UI_CAPABILITIES },
+          },
           {
             jsonrpc: "2.0",
             id: 2,
@@ -117,7 +127,12 @@ describe("tool results for a long-running worker (#151)", () => {
         assert.ok(pages < 100, "too many pages while draining event log");
         const replies = (await runMcpSession(
           [
-            { jsonrpc: "2.0", id: 1, method: "initialize", params: {} },
+            {
+              jsonrpc: "2.0",
+              id: 1,
+              method: "initialize",
+              params: { capabilities: UI_CAPABILITIES },
+            },
             {
               jsonrpc: "2.0",
               id: 2,

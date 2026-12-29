@@ -1,4 +1,5 @@
 import readline from "node:readline";
+import { runMcpSession } from "./helpers/worker-test-utils.ts";
 
 interface ActivePrompt {
   id: string | number;
@@ -212,6 +213,18 @@ rl.on("line", async (line) => {
     if (text.trim() === "[BUS_LIST_TOOLS]") {
       const rpc = await callLoopbackMcp(session, "tools/list");
       emitChunk(sessionId, JSON.stringify(rpc));
+      send({ jsonrpc: "2.0", id, result: { stopReason: "end_turn" } });
+      return;
+    }
+
+    // Run a telra_workers server below this process, as agy does for installed plugins
+    const hostMcpMatch = text.match(/^\[HOST_MCP:([\s\S]*)\]$/);
+    if (hostMcpMatch) {
+      // The runtime directory this process was given, as agy passes it on.
+      const replies = await runMcpSession(JSON.parse(hostMcpMatch[1] ?? "[]") as unknown[], {
+        TELRA_RUNTIME_DIR: process.env.TELRA_RUNTIME_DIR ?? "",
+      });
+      emitChunk(sessionId, JSON.stringify(replies));
       send({ jsonrpc: "2.0", id, result: { stopReason: "end_turn" } });
       return;
     }
