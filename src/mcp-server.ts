@@ -8,8 +8,22 @@ import { UI_MIME_TYPE, UI_RESOURCE_URI } from "./types.ts";
 import { VERSION } from "./version.ts";
 import { isServedToWorker } from "./worker-ancestry.ts";
 
+const PARSE_ERROR = -32700;
+const INVALID_REQUEST = -32600;
+const INTERNAL_ERROR = -32603;
+
+interface RpcMessage {
+  id?: string | number;
+  method?: string;
+  params?: Record<string, unknown>;
+}
+
 function send(msg: unknown): void {
   process.stdout.write(`${JSON.stringify(msg)}\n`);
+}
+
+function sendError(id: string | number | null, code: number, message: string): void {
+  send({ jsonrpc: "2.0", id, error: { code, message } });
 }
 
 // Snapshot the sidebar HTML once at startup so an in-memory server never mixes
@@ -31,11 +45,7 @@ async function clientAccess(): Promise<ClientAccess> {
   return uiSupported ? "sidebar-host" : "plain";
 }
 
-async function handleRequest(msg: {
-  id?: string | number;
-  method?: string;
-  params?: Record<string, unknown>;
-}): Promise<void> {
+async function handleRequest(msg: RpcMessage): Promise<void> {
   const id = msg.id;
   const method = msg.method;
   const params = msg.params ?? {};
@@ -189,15 +199,34 @@ async function handleRequest(msg: {
   });
 }
 
+async function handleLine(line: string): Promise<void> {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(line);
+  } catch {
+    sendError(null, PARSE_ERROR, "Parse error");
+    return;
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    sendError(null, INVALID_REQUEST, "Invalid Request");
+    return;
+  }
+  const msg = parsed as RpcMessage;
+  try {
+    await handleRequest(msg);
+  } catch (err) {
+    // One bad request must not take the server down with it.
+    const message = err instanceof Error ? err.message : String(err);
+    process.stderr.write(`Request failed: ${message}\n`);
+    if (msg.id !== undefined) {
+      sendError(msg.id, INTERNAL_ERROR, message);
+    }
+  }
+}
+
 const rl = readline.createInterface({ input: process.stdin, crlfDelay: Infinity });
 rl.on("line", (line) => {
   const trimmed = line.trim();
   if (!trimmed) return;
-  let msg: { id?: string | number; method?: string; params?: Record<string, unknown> };
-  try {
-    msg = JSON.parse(trimmed);
-  } catch {
-    return;
-  }
-  void handleRequest(msg);
+  void handleLine(trimmed);
 });

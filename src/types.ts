@@ -22,6 +22,9 @@ export const MAX_POLL_MESSAGES_BYTES = 48 * 1024;
 // Smaller than an event field because several requests can be open in one poll.
 export const MAX_PERMISSION_TITLE_BYTES = 8 * 1024;
 
+// The largest body the daemon or telra_bus accepts; a prompt is far smaller.
+export const MAX_REQUEST_BODY_BYTES = 4 * 1024 * 1024;
+
 // What a closed worker retains for get_worker_result, and how many are retained.
 export const MAX_CLOSED_WORKER_ENTRIES = 100;
 export const DEFAULT_MAX_CLOSED_WORKERS = 100;
