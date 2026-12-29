@@ -91,7 +91,7 @@ const CAPTURES: CaptureSpec[] = [
   },
   {
     filename: "permission-card.png",
-    height: 490,
+    height: 600,
     hostContext: THEME_PRESETS.defaultDark,
     run: async (page) => {
       const harness = await mountSidebar(page, {

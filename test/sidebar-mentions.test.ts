@@ -362,7 +362,7 @@ describe("sidebar @mention routing", () => {
         children: Array<{
           className?: string;
           children: Array<{
-            children: Array<{ textContent?: string; onclick?: () => void }>;
+            children: Array<{ className?: string; textContent?: string; onclick?: () => void }>;
           }>;
         }>;
       }>;
@@ -389,13 +389,18 @@ describe("sidebar @mention routing", () => {
 
     // 1) resolvePermission: error text, fallback, and success
     const permCard = stream.children[0]?.children.find((c) => c.className === "perm-card");
-    const permButtons = permCard?.children[0]?.children ?? [];
-    const allowClick = permButtons.find((b) => b.textContent === "Allow")?.onclick;
-    const denyClick = permButtons.find((b) => b.textContent === "Deny")?.onclick;
-    assert.ok(allowClick, "expected Allow button onclick");
-    assert.ok(denyClick, "expected Deny button onclick");
+    const permChoices = permCard?.children[0]?.children ?? [];
+    const permActions = permCard?.children[1]?.children ?? [];
+    const selectDenyClick = permChoices[1]?.onclick;
+    const selectAllowClick = permChoices[0]?.onclick;
+    const submitClick = permActions.find((b) =>
+      String(b.className || "").includes("perm-submit-btn"),
+    )?.onclick;
+    const skipClick = permActions.find((b) => b.textContent === "Skip")?.onclick;
+    assert.ok(selectAllowClick && selectDenyClick, "expected choice buttons onclick");
+    assert.ok(submitClick && skipClick, "expected Skip and Submit button onclick");
 
-    allowClick();
+    submitClick();
     await harness.flush();
     let permCalls = getToolCalls("resolve_permission");
     assert.equal(permCalls.length, 1);
@@ -408,7 +413,8 @@ describe("sidebar @mention routing", () => {
     await harness.flush();
     assert.equal(toast.textContent, "PERMISSION_NOT_FOUND: already resolved");
 
-    denyClick();
+    selectDenyClick();
+    submitClick();
     await harness.flush();
     permCalls = getToolCalls("resolve_permission");
     assert.equal(permCalls.length, 2);
@@ -418,7 +424,8 @@ describe("sidebar @mention routing", () => {
     await harness.flush();
     assert.equal(toast.textContent, "Permission deny failed");
 
-    allowClick();
+    selectAllowClick();
+    submitClick();
     await harness.flush();
     permCalls = getToolCalls("resolve_permission");
     assert.equal(permCalls.length, 3);
