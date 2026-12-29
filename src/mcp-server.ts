@@ -2,8 +2,11 @@ import readline from "node:readline";
 import { type ClientAccess, declaresUiSupport } from "./client-access.ts";
 import { handleToolCall, toolError } from "./mcp-handlers.ts";
 import {
+  completeStatelessResult,
   negotiateProtocolVersion,
+  readRequestEnvelope,
   type RpcError,
+  STATELESS_PROTOCOL_VERSIONS,
   STDIO_PROTOCOL_VERSIONS,
 } from "./mcp-protocol.ts";
 import { SIDEBAR_RESOURCE_META, toolsFor } from "./mcp-tools.ts";
@@ -45,7 +48,7 @@ const sidebarSnapshot: { html: string } | { error: unknown } = (() => {
 
 // Checked once, at startup, while whoever started this server is still running.
 const servedToWorker = isServedToWorker();
-// What `initialize` declared.
+// What `initialize` declared. Stateless requests declare it each time instead.
 let handshakeUiSupported = false;
 
 const SERVER_INFO = { name: "telra", version: VERSION };
@@ -132,7 +135,7 @@ async function callTool(params: Record<string, unknown>, access: ClientAccess): 
   }
 }
 
-/** The methods that do not depend on how the client connected. */
+/** The methods both kinds of client use. */
 async function answerCommon(
   method: string | undefined,
   params: Record<string, unknown>,
@@ -172,6 +175,29 @@ async function answerHandshakeClient(
   return answerCommon(method, params, access, HANDSHAKE_RESOURCE_NOT_FOUND);
 }
 
+async function answerStatelessClient(
+  method: string,
+  params: Record<string, unknown>,
+  clientCapabilities: Record<string, unknown>,
+): Promise<Reply> {
+  const reply: Reply =
+    method === "server/discover"
+      ? {
+          result: {
+            supportedVersions: [...STATELESS_PROTOCOL_VERSIONS],
+            capabilities: SERVER_CAPABILITIES,
+          },
+        }
+      : await answerCommon(
+          method,
+          params,
+          await clientAccess(declaresUiSupport({ capabilities: clientCapabilities })),
+          INVALID_PARAMS,
+        );
+  if ("error" in reply) return reply;
+  return { result: completeStatelessResult(method, reply.result, SERVER_INFO) };
+}
+
 async function handleRequest(msg: RpcMessage): Promise<void> {
   const id = msg.id;
   const method = msg.method;
@@ -185,7 +211,15 @@ async function handleRequest(msg: RpcMessage): Promise<void> {
     return;
   }
 
-  const reply = await answerHandshakeClient(method, params);
+  const envelope = readRequestEnvelope(method, params);
+  let reply: Reply;
+  if (envelope.era === "rejected") {
+    reply = { error: envelope.error };
+  } else if (envelope.era === "stateless") {
+    reply = await answerStatelessClient(String(method), params, envelope.clientCapabilities);
+  } else {
+    reply = await answerHandshakeClient(method, params);
+  }
   send({ jsonrpc: "2.0", id, ...reply });
 }
 
