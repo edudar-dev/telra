@@ -5,6 +5,9 @@ import { readSidebarHtml } from "./sidebar-html.ts";
 import { UI_MIME_TYPE, UI_RESOURCE_URI } from "./types.ts";
 import { VERSION } from "./version.ts";
 
+// Newest first. Only revisions that use the initialize handshake belong here.
+const HANDSHAKE_VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"] as const;
+
 function send(msg: unknown): void {
   process.stdout.write(`${JSON.stringify(msg)}\n`);
 }
@@ -37,13 +40,14 @@ async function handleRequest(msg: {
   }
 
   if (method === "initialize") {
-    const clientVersion =
-      typeof params.protocolVersion === "string" ? params.protocolVersion : "2024-11-05";
+    const protocolVersion =
+      HANDSHAKE_VERSIONS.find((version) => version === params.protocolVersion) ??
+      HANDSHAKE_VERSIONS[0];
     send({
       jsonrpc: "2.0",
       id,
       result: {
-        protocolVersion: clientVersion,
+        protocolVersion,
         capabilities: {
           tools: {},
           resources: {},
