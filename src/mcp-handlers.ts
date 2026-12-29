@@ -1,8 +1,10 @@
+import { boundWorkerResultPayload } from "./event-limits.ts";
 import { validateToolArguments } from "./mcp-schema.ts";
 import { TOOLS_BY_NAME } from "./mcp-tools.ts";
 import { daemonHttpRequest, ensureDaemonRunning } from "./runtime.ts";
 import {
   DEFAULT_ACP_REQUEST_TIMEOUT_MS,
+  MAX_TOOL_RESULT_BYTES,
   normalizeConversationId,
   type PaneSummaryResult,
   type PollEventsResult,
@@ -198,9 +200,12 @@ export async function handleToolCall(
         `/result?worker_id=${workerId}${tail}${allTurns}${convParam}`,
       );
       if (res.status >= 400) return toolError(res.data);
+      const bounded = boundWorkerResultPayload(res.data, MAX_TOOL_RESULT_BYTES, {
+        keepTail: typeof args.tail_lines === "number",
+      });
       return {
-        content: [{ type: "text", text: JSON.stringify(res.data) }],
-        structuredContent: res.data,
+        content: [{ type: "text", text: JSON.stringify(bounded) }],
+        structuredContent: bounded,
       };
     }
 

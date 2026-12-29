@@ -12,7 +12,10 @@ import { LoopbackMcpServer } from "./loopback-mcp.ts";
 import { applySessionUpdate } from "./session-updates.ts";
 import {
   DEFAULT_MAX_AUTO_MENTION_HOPS,
+  DEFAULT_MAX_CLOSED_WORKERS,
   DEFAULT_MAX_SPAWN_DEPTH,
+  MAX_CLOSED_WORKER_ENTRIES,
+  MAX_EVENT_FIELD_BYTES,
   MAX_PERMISSION_TITLE_BYTES,
   extractOrderedConfigEntries,
   normalizeConversationId,
@@ -65,6 +68,7 @@ export interface WorkerManagerOptions {
   enableAutoMentionHandoff?: boolean;
   maxAutoMentionHops?: number;
   maxSpawnDepth?: number;
+  maxClosedWorkers?: number;
   agentsDir?: string;
   cancelSettleTimeoutMs?: number;
   acpRequestTimeoutMs?: number;
@@ -149,6 +153,43 @@ function resolveMaxSpawnDepth(value: number | undefined): number {
   return DEFAULT_MAX_SPAWN_DEPTH;
 }
 
+function resolveMaxClosedWorkers(value: number | undefined): number {
+  if (typeof value === "number" && Number.isInteger(value) && value >= 0) {
+    return value;
+  }
+  return DEFAULT_MAX_CLOSED_WORKERS;
+}
+
+/**
+ * Drop a closed worker's logs, keeping a capped copy of what get_worker_result
+ * reports: the end of the latest answer and the last tool calls and files.
+ */
+function compactClosedWorker(worker: WorkerRecord): void {
+  const latestTurn = worker.currentTurnText.trim()
+    ? worker.currentTurnText
+    : (worker.assistantChunks.at(-1) ?? "");
+  worker.assistantChunks = latestTurn
+    ? [
+        truncateUtf8String(latestTurn, MAX_EVENT_FIELD_BYTES, {
+          jsonEncoded: true,
+          keepTail: true,
+        }),
+      ]
+    : [];
+  worker.currentTurnText = "";
+  worker.toolStates = new Map(
+    Array.from(worker.toolStates)
+      .slice(-MAX_CLOSED_WORKER_ENTRIES)
+      .map(([id, state]) => [id, { ...state, title: truncateUtf8String(state.title, 256) }]),
+  );
+  worker.modifiedFiles = new Set(
+    Array.from(worker.modifiedFiles).slice(-MAX_CLOSED_WORKER_ENTRIES),
+  );
+  worker.events.length = 0;
+  worker.pendingSteerSeqs.length = 0;
+  worker.messagedRecipientsThisTurn.clear();
+}
+
 export class WorkerManager extends EventEmitter {
   private options: WorkerManagerOptions;
   private acp: AcpClient;
@@ -158,6 +199,7 @@ export class WorkerManager extends EventEmitter {
   private mainInbox: MainInboxMessage[] = [];
   private waiterDeliveredIds = new Set<string>();
   private activeWorkerByConversation = new Map<string, string>();
+  private closedWorkerOrder: string[] = [];
   private focusSeq = 0;
   private focusConversationId: string | null = null;
   private started = false;
@@ -392,7 +434,7 @@ export class WorkerManager extends EventEmitter {
     const workerId = this.sessionToWorker.get(sessionId);
     if (!workerId) return;
     const worker = this.workers.get(workerId);
-    if (!worker) return;
+    if (!worker || worker.status === "closed") return;
 
     const update = (params.update ?? params) as Record<string, unknown>;
     applySessionUpdate(worker, update, {
@@ -1097,15 +1139,43 @@ export class WorkerManager extends EventEmitter {
       this.acp.cancel(worker.sessionId);
     }
     this.loopbackMcp?.unregisterWorker(worker.workerId);
+    if (this.sessionToWorker.get(worker.sessionId) === worker.workerId) {
+      this.sessionToWorker.delete(worker.sessionId);
+    }
     worker.peerQueue.length = 0;
     worker.inFlightPrompts = 0;
     this.resolveAllWaiters(worker);
     this.setWorkerStatus(worker, "closed");
+    compactClosedWorker(worker);
+  }
+
+  private pruneClosedWorkers(): void {
+    const maxClosed = resolveMaxClosedWorkers(this.options.maxClosedWorkers);
+    this.closedWorkerOrder = this.closedWorkerOrder.filter(
+      (id) => this.workers.get(id)?.status === "closed",
+    );
+    while (this.closedWorkerOrder.length > maxClosed) {
+      const victimId = this.closedWorkerOrder.shift();
+      if (!victimId) break;
+      const victim = this.workers.get(victimId);
+      if (!victim) continue;
+      this.workers.delete(victimId);
+      if (this.sessionToWorker.get(victim.sessionId) === victimId) {
+        this.sessionToWorker.delete(victim.sessionId);
+      }
+      if (this.activeWorkerByConversation.get(victim.conversationId) === victimId) {
+        this.activeWorkerByConversation.delete(victim.conversationId);
+      }
+    }
   }
 
   async closeWorker(workerId: string, conversationId?: string): Promise<CloseWorkerResult> {
     const worker = this.getWorkerOrThrow(workerId, conversationId);
-    this.closeWorkerRecord(worker);
+    if (worker.status !== "closed") {
+      this.closeWorkerRecord(worker);
+      this.closedWorkerOrder.push(worker.workerId);
+      this.pruneClosedWorkers();
+    }
     return { worker_id: workerId, status: worker.status };
   }
 
@@ -1159,6 +1229,11 @@ export class WorkerManager extends EventEmitter {
       this.workers.delete(worker.workerId);
       this.sessionToWorker.delete(worker.sessionId);
       closedWorkerIds.push(worker.workerId);
+    }
+
+    if (closedWorkerIds.length > 0) {
+      const removedSet = new Set(closedWorkerIds);
+      this.closedWorkerOrder = this.closedWorkerOrder.filter((id) => !removedSet.has(id));
     }
 
     this.activeWorkerByConversation.delete(scope);
