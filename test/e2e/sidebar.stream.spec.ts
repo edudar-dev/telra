@@ -1,7 +1,9 @@
 import { expect, type Page, test } from "@playwright/test";
 import {
   AUTH_EVENTS,
+  FIXED_NOW_MS,
   type MockEvent,
+  MULTI_CONVERSATIONS,
   makePollPayload,
   PENDING_PERMISSIONS,
   WORKER_AUTH,
@@ -105,6 +107,85 @@ test.describe("Telra sidebar stream updates", () => {
     await expect(harness.frame.locator(".tool-title")).toHaveCount(2);
     await expect(summary).toBeFocused();
     await expect(harness.frame.locator("details.tool").first()).toHaveAttribute("open", "");
+    harness.assertHealthy();
+  });
+
+  test("keeps selected text while a message is still streaming", async ({ page }) => {
+    const chunk = (seq: number, text: string): MockEvent => ({
+      seq,
+      ts: TS,
+      type: "assistant_chunk",
+      text,
+    });
+    const { harness, deliver } = await mountWorking(page, [chunk(1, "First paragraph.\n\nSecond")]);
+    const first = harness.frame.locator(".msg-assistant p").first();
+    await first.selectText();
+    const selected = () => first.evaluate(() => String(document.getSelection()));
+    expect(await selected()).toBe("First paragraph.");
+
+    await deliver(chunk(2, " paragraph grows."));
+
+    await expect(harness.frame.locator(".msg-assistant p").last()).toHaveText(
+      "Second paragraph grows.",
+    );
+    expect(await selected()).toBe("First paragraph.");
+    harness.assertHealthy();
+  });
+
+  test("keeps selected text in an opened thought", async ({ page }) => {
+    const { harness, deliver } = await mountWorking(page);
+    const body = (await openThought(harness)).locator(".thought-body");
+    await body.selectText();
+
+    await deliver(toolUpdate(5, "read src/auth/session.ts"));
+
+    await expect(harness.frame.locator(".tool-title")).toHaveCount(2);
+    expect(await body.evaluate(() => String(document.getSelection()))).toBe(THOUGHT);
+    harness.assertHealthy();
+  });
+
+  test("shows a finished tool's duration even after its running timer ticked past it", async ({
+    page,
+  }) => {
+    const toolEvent = (seq: number, msBeforeNow: number, status: string): MockEvent => ({
+      seq,
+      ts: new Date(FIXED_NOW_MS - msBeforeNow).toISOString(),
+      type: "tool_call",
+      tool_call_id: "tc-run",
+      title: "npm test",
+      status,
+    });
+    const { harness, deliver } = await mountWorking(page, [toolEvent(1, 3_000, "in_progress")]);
+    const timer = harness.frame.locator(".tool-timer");
+    await expect(timer).toHaveText("3s");
+    await page.clock.setFixedTime(new Date(FIXED_NOW_MS + 10_000));
+    await expect(timer).toHaveText("13s");
+
+    await deliver(toolEvent(2, 0, "completed"));
+
+    await expect(harness.frame.locator(".tool-status")).toHaveText("completed");
+    await expect(timer).toHaveText("3s");
+    harness.assertHealthy();
+  });
+
+  test("keeps focus on a conversation that moves in the picker", async ({ page }) => {
+    const picker = (conversations: typeof MULTI_CONVERSATIONS) =>
+      makePollPayload({ conversation_id: null, available_conversations: conversations });
+    const harness = await mountSidebar(page, { initialPoll: picker(MULTI_CONVERSATIONS) });
+    await harness.frame.getByRole("button", { name: /Select another conversation/ }).click();
+    const first = harness.frame.locator(".conv-item").first();
+    const id = await first.locator(".conv-item-id").innerText();
+    await first.focus();
+
+    const reordered = picker([...MULTI_CONVERSATIONS].reverse());
+    harness.setPollHandler(reordered);
+    await harness.sendNotification("ui/notifications/tool-result", {
+      structuredContent: reordered,
+    });
+
+    const moved = harness.frame.locator(".conv-item").last();
+    await expect(moved.locator(".conv-item-id")).toHaveText(id);
+    await expect(moved).toBeFocused();
     harness.assertHealthy();
   });
 });
