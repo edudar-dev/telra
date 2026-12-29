@@ -312,6 +312,14 @@ export class WorkerManager extends EventEmitter {
     this.started = false;
   }
 
+  /** Whether exiting now would lose a worker, its result or a message to `main`. */
+  holdsUnfinishedWork(): boolean {
+    return (
+      Array.from(this.workers.values()).some((worker) => worker.status !== "closed") ||
+      this.mainInbox.some((message) => !this.waiterDeliveredIds.has(message.id))
+    );
+  }
+
   get loopbackMcpUrl(): string | null {
     return this.loopbackMcp?.url ?? null;
   }
@@ -1489,6 +1497,8 @@ export class WorkerManager extends EventEmitter {
     timeoutSec?: number;
     conversationId?: string;
     mode?: WaitMode;
+    /** Aborted when the caller has gone, so nothing is delivered to this wait. */
+    signal?: AbortSignal;
   }): Promise<{
     reason: "worker_idle" | "all_idle" | "worker_error" | "main_message" | "timeout";
     worker?: WorkerSummary;
@@ -1588,6 +1598,12 @@ export class WorkerManager extends EventEmitter {
         clearTimeout(timer);
         this.off("worker_status", onStatus);
         this.off("main_message", onMainMessage);
+        options?.signal?.removeEventListener("abort", onAbort);
+      };
+
+      const onAbort = () => {
+        cleanup();
+        resolve({ reason: "timeout", workers: listScoped() });
       };
 
       const onStatus = (workerId: string, status: WorkerStatus, summary: WorkerSummary) => {
@@ -1624,6 +1640,7 @@ export class WorkerManager extends EventEmitter {
 
       this.on("worker_status", onStatus);
       this.on("main_message", onMainMessage);
+      options?.signal?.addEventListener("abort", onAbort);
     });
   }
 }

@@ -6,6 +6,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { AcpTimeoutError } from "./acp-client.ts";
 import { ConversationArchiveWatcher, normalizeLoopbackLsUrl } from "./archive-watcher.ts";
+import { IdleTimer, resolveIdleTimeoutMs } from "./idle-timer.ts";
 import {
   DaemonAlreadyRunningError,
   type FileLockHandle,
@@ -39,6 +40,10 @@ export interface DaemonServerOptions extends WorkerManagerOptions {
   lsAddress?: string;
   csrfToken?: string;
   archiveFetch?: typeof fetch;
+  /** Exit after this long with nothing to do; 0 disables. Defaults to the environment. */
+  idleTimeoutMs?: number;
+  /** Called once an idle exit has released everything. */
+  onIdleExit?: () => void;
 }
 
 export interface RunningDaemon {
@@ -342,7 +347,18 @@ async function startDaemonWithLock(
   const startedAt = new Date().toISOString();
 
   let closeImpl: () => Promise<void> = async () => {};
+  const idleTimer = new IdleTimer({
+    timeoutMs: resolveIdleTimeoutMs(options.idleTimeoutMs, process.env.TELRA_IDLE_TIMEOUT_MS),
+    isHeld: () => manager.holdsUnfinishedWork(),
+    onIdle: () => {
+      // The caller is told even after a failed close: the daemon no longer listens.
+      void closeImpl()
+        .catch((err) => process.stderr.write(`Idle exit failed: ${err}\n`))
+        .finally(() => options.onIdleExit?.());
+    },
+  });
   const server = http.createServer(async (req, res) => {
+    let finishRequest: (() => void) | undefined;
     try {
       const url = new URL(req.url ?? "/", "http://127.0.0.1");
       const auth = req.headers.authorization ?? "";
@@ -351,6 +367,7 @@ async function startDaemonWithLock(
         sendJson(res, 401, { error: { code: "UNAUTHORIZED", message: "Invalid Bearer token" } });
         return;
       }
+      finishRequest = idleTimer.beginRequest();
 
       if (req.method === "GET" && url.pathname === "/health") {
         sendJson(res, 200, {
@@ -641,7 +658,17 @@ async function startDaemonWithLock(
           );
         }
         const mode = rawMode as WaitMode;
-        const result = await manager.waitForEvent({ ids, timeoutSec, conversationId, mode });
+        // A wait whose client has gone must not mark a message as delivered.
+        const abandoned = new AbortController();
+        res.on("close", () => abandoned.abort());
+        const result = await manager.waitForEvent({
+          ids,
+          timeoutSec,
+          conversationId,
+          mode,
+          signal: abandoned.signal,
+        });
+        if (res.destroyed) return;
         sendJson(res, 200, result);
         return;
       }
@@ -697,6 +724,8 @@ async function startDaemonWithLock(
       }
       const message = err instanceof Error ? err.message : String(err);
       sendJson(res, 500, { error: { code: "INTERNAL_ERROR", message } });
+    } finally {
+      finishRequest?.();
     }
   });
   state.server = server;
@@ -753,13 +782,17 @@ async function startDaemonWithLock(
     state.runtimeWritten = true;
   }
 
-  let closing = false;
-  closeImpl = async (): Promise<void> => {
-    if (closing) return;
-    closing = true;
+  const release = async (): Promise<void> => {
+    idleTimer.stop();
     archiveWatcher.stop();
+    // Unpublish and stop listening before the slow part, so a new caller waits for
+    // daemon.lock instead of reaching a daemon that is shutting down.
+    if (state.runtimeWritten) {
+      removeRuntimeInfo(runtimeDir, token);
+    }
+    const serverClosed = new Promise<void>((resolve) => server.close(() => resolve()));
     await manager.shutdown();
-    await new Promise<void>((resolve) => server.close(() => resolve()));
+    await serverClosed;
     if (state.boundSocket) {
       try {
         fs.unlinkSync(socketPath);
@@ -767,12 +800,15 @@ async function startDaemonWithLock(
         // Ignore.
       }
     }
-    if (state.runtimeWritten) {
-      removeRuntimeInfo(runtimeDir, token);
-    }
     process.removeListener("exit", onProcessExit);
     daemonLock.release();
   };
+  let closing: Promise<void> | undefined;
+  closeImpl = (): Promise<void> => {
+    closing ??= release();
+    return closing;
+  };
+  idleTimer.start();
 
   return { server, manager, archiveWatcher, info, close: closeImpl };
 }
@@ -780,7 +816,7 @@ async function startDaemonWithLock(
 export async function runDaemonCli(argv: string[] = process.argv.slice(2)): Promise<void> {
   const processPerSession = argv.includes("--process-per-session");
   try {
-    const daemon = await startDaemon({ processPerSession });
+    const daemon = await startDaemon({ processPerSession, onIdleExit: () => process.exit(0) });
 
     const shutdown = () => {
       void daemon.close().then(() => process.exit(0));
