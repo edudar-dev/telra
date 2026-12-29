@@ -64,6 +64,23 @@ test.describe("Telra sidebar accessibility", () => {
     harness.assertHealthy();
   });
 
+  test("ties permission buttons to their request", async ({ page }) => {
+    const harness = await mountSidebar(page, {
+      initialPoll: permissionPoll([...PENDING_PERMISSIONS, SECOND_PERMISSION]),
+    });
+    for (const command of [/db:migrate/, /db:seed/]) {
+      const card = harness.frame.getByRole("article", { name: command });
+      await expect(card).toHaveCount(1);
+      for (const name of ["Skip", "Submit"]) {
+        await expect(card.getByRole("button", { name })).toHaveAccessibleDescription(command);
+      }
+      for (const radio of await card.getByRole("radio").all()) {
+        await expect(radio).toHaveAccessibleDescription(command);
+      }
+    }
+    harness.assertHealthy();
+  });
+
   test("announces toasts and keeps errors until dismissed", async ({ page }) => {
     let fail = true;
     const harness = await mountSidebar(page, {

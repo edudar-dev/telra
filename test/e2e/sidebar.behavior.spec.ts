@@ -500,7 +500,7 @@ test.describe("Telra sidebar behavior", () => {
     await expect(harness.frame.locator(".perm-card")).toBeVisible();
     await expect(harness.frame.locator(".perm-card")).toHaveAttribute(
       "aria-labelledby",
-      "perm-title-0",
+      "perm-title-0 perm-detail-0",
     );
     await expect(harness.frame.locator(".perm-card .perm-title")).toHaveText("Allow command?");
     await expect(harness.frame.locator(".perm-card .perm-detail")).toHaveText(

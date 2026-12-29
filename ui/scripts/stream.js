@@ -519,11 +519,12 @@ function renderStream(worker) {
     const choices = buildPermissionChoices(perm, display);
     const reqKey = permSelectionKey(perm.request_id);
     const titleId = `perm-title-${permIdx}`;
+    const detailId = `perm-detail-${permIdx}`;
     const card = document.createElement("article");
     card.className = "perm-card";
     // The listeners below close over the choices, so a change to them needs a new card.
     card.setAttribute("data-key", `${reqKey}|${choices.map((c) => c.key).join(",")}`);
-    card.setAttribute("aria-labelledby", titleId);
+    card.setAttribute("aria-labelledby", `${titleId} ${detailId}`);
 
     const actions = document.createElement("footer");
     actions.className = "perm-actions";
@@ -532,6 +533,7 @@ function renderStream(worker) {
     skipBtn.type = "button";
     skipBtn.className = "btn btn-ghost perm-skip-btn";
     skipBtn.textContent = "Skip";
+    skipBtn.setAttribute("aria-describedby", detailId);
     skipBtn.onclick = () => resolvePermission(worker.worker_id, perm.request_id, "cancel");
     actions.appendChild(skipBtn);
 
@@ -553,6 +555,7 @@ function renderStream(worker) {
       optionsGroup.className = "perm-options";
       optionsGroup.setAttribute("role", "radiogroup");
       optionsGroup.setAttribute("aria-labelledby", titleId);
+      optionsGroup.setAttribute("aria-describedby", detailId);
 
       const choiceBtns = [];
       const submitSelected = () => {
@@ -578,6 +581,7 @@ function renderStream(worker) {
         btn.type = "button";
         btn.className = "perm-choice";
         btn.setAttribute("role", "radio");
+        btn.setAttribute("aria-describedby", detailId);
         btn.setAttribute("aria-checked", idx === selectedIdx ? "true" : "false");
         btn.setAttribute("tabindex", idx === selectedIdx ? "0" : "-1");
         btn.setAttribute("data-perm-decision", choice.decision);
@@ -627,6 +631,7 @@ function renderStream(worker) {
       const submitBtn = document.createElement("button");
       submitBtn.type = "button";
       submitBtn.className = "btn btn-allow perm-submit-btn";
+      submitBtn.setAttribute("aria-describedby", detailId);
       submitBtn.innerHTML = `<span>Submit</span>${RETURN_SVG}`;
       submitBtn.onclick = () => submitSelected();
       actions.appendChild(submitBtn);
@@ -641,7 +646,7 @@ function renderStream(worker) {
     }
 
     const iconSvg = display.kind === "command" ? TERMINAL_SVG : PERM_CARD_LOCK_SVG;
-    card.innerHTML = `<header class="perm-header">${iconSvg}<h3 class="perm-title" id="${titleId}">${escapeHtml(display.heading)}</h3></header><pre class="perm-detail"><code>${escapeHtml(display.detail)}</code></pre>`;
+    card.innerHTML = `<header class="perm-header">${iconSvg}<h3 class="perm-title" id="${titleId}">${escapeHtml(display.heading)}</h3></header><pre class="perm-detail" id="${detailId}"><code>${escapeHtml(display.detail)}</code></pre>`;
     card.appendChild(bodyEl);
     card.appendChild(actions);
     frag.appendChild(card);
