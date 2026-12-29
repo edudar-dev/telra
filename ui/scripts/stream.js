@@ -451,17 +451,24 @@ function renderStream(worker) {
   flushAssistant();
   flushWorkGroup(true);
 
-  // Prune stale selections for resolved permissions
-  const livePermIds = new Set(state.pendingPermissions.map((p) => String(p.request_id)));
+  // Prune stale selections for resolved permissions and closed/removed workers
+  const openWorkerIds = new Set(getOpenWorkers().map((w) => w.worker_id));
+  const permSelectionKey = (requestId) => `${worker.worker_id}:${requestId}`;
+  const livePermIds = new Set(state.pendingPermissions.map((p) => permSelectionKey(p.request_id)));
+  const workerPrefix = `${worker.worker_id}:`;
   for (const key of Array.from(state.permissionSelections.keys())) {
-    if (!livePermIds.has(key)) state.permissionSelections.delete(key);
+    const colonIdx = key.indexOf(":");
+    const ownerId = colonIdx >= 0 ? key.slice(0, colonIdx) : key;
+    if (!openWorkerIds.has(ownerId) || (key.startsWith(workerPrefix) && !livePermIds.has(key))) {
+      state.permissionSelections.delete(key);
+    }
   }
 
   // Render live interactive permission cards at bottom of stream
   state.pendingPermissions.forEach((perm, permIdx) => {
     const display = parsePermissionDisplay(perm);
     const choices = buildPermissionChoices(perm, display);
-    const reqKey = String(perm.request_id);
+    const reqKey = permSelectionKey(perm.request_id);
     const savedKey = state.permissionSelections.get(reqKey);
     let selectedIdx = Math.max(
       0,
@@ -514,6 +521,7 @@ function renderStream(worker) {
       btn.innerHTML = `<span class="perm-choice-num" aria-hidden="true">${idx + 1}</span><span class="perm-choice-text">${escapeHtml(choice.label)}${emphasisHtml}${hintHtml}</span>`;
       btn.onclick = () => setSelected(idx, false);
       btn.addEventListener("keydown", (ev) => {
+        if (ev.metaKey || ev.ctrlKey || ev.altKey) return;
         if (ev.key === "ArrowDown" || ev.key === "ArrowRight") {
           ev.preventDefault();
           setSelected(selectedIdx + 1, true);

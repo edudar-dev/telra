@@ -260,6 +260,39 @@ describe("ui/scripts/format.js", () => {
         { key: "deny", decision: "deny", label: "No", hint: "(tell the agent what to do instead)" },
       ],
     );
+    assert.deepEqual(
+      fmt.buildPermissionChoices({
+        title: "Run shell command: rm -rf /tmp/demo",
+        options: [
+          { optionId: "allow_once", kind: "allow_once", name: "Allow" },
+          { optionId: "reject_always", kind: "reject_always", name: "Never allow" },
+          { optionId: "reject_once", kind: "reject_once", name: "Deny once" },
+        ],
+      }),
+      [
+        { key: "allow", decision: "allow", label: "Yes, allow this time" },
+        { key: "deny", decision: "deny", label: "No", hint: "(tell the agent what to do instead)" },
+      ],
+    );
+    assert.deepEqual(
+      fmt.buildPermissionChoices({
+        title: "Run shell command: echo hi",
+        options: [
+          { optionId: "allow_once", kind: "allow_once", name: "Allow" },
+          { optionId: "reject_always_custom", name: "Always deny" },
+          { optionId: "never_allow_custom", name: "Never allow" },
+        ],
+      }),
+      [
+        { key: "allow", decision: "allow", label: "Yes, allow this time" },
+        {
+          key: "deny",
+          decision: "reject_always_custom",
+          label: "No",
+          hint: "(tell the agent what to do instead)",
+        },
+      ],
+    );
   });
 });
 

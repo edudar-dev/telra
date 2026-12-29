@@ -607,6 +607,11 @@ test.describe("Telra sidebar behavior", () => {
     await expect(choices).toHaveCount(3);
     await expect(choices.nth(1)).toContainText("Yes, and always allow 'npm'");
     await choices.nth(0).focus();
+    await page.keyboard.press("Control+2");
+    await page.keyboard.press("Meta+Enter");
+    await expect(choices.nth(0)).toHaveAttribute("aria-checked", "true");
+    expect(await harness.getToolCalls("resolve_permission")).toHaveLength(0);
+
     await page.keyboard.press("2");
     await expect(choices.nth(1)).toHaveAttribute("aria-checked", "true");
     await page.keyboard.press("Enter");
@@ -619,6 +624,50 @@ test.describe("Telra sidebar behavior", () => {
       request_id: "perm-always-1",
       decision: "allow_always",
     });
+    harness.assertHealthy();
+  });
+
+  test("scopes permission choice selection per worker when request IDs collide", async ({
+    page,
+  }) => {
+    const sharedPerm = {
+      request_id: "1",
+      tool_call_id: "tc-shared-1",
+      title: "Run shell command: npm test",
+    };
+    const harness = await mountSidebar(page, {
+      initialPoll: makePollPayload({
+        workers: [WORKER_DB, WORKER_AUTH],
+        active_worker_id: WORKER_DB.worker_id,
+        events: PERMISSION_EVENTS,
+        pending_permissions: [sharedPerm],
+        next_seq: 7,
+      }),
+    });
+
+    const choices = harness.frame.locator(".perm-card .perm-choice");
+    await choices.nth(1).click();
+    await expect(choices.nth(1)).toHaveAttribute("aria-checked", "true");
+
+    await harness.setPollHandler(() =>
+      makePollPayload({
+        workers: [WORKER_DB, WORKER_AUTH],
+        active_worker_id: WORKER_AUTH.worker_id,
+        events: AUTH_EVENTS,
+        pending_permissions: [sharedPerm],
+        next_seq: 10,
+      }),
+    );
+    await harness.frame.locator("#switcher .pill").nth(1).click();
+    await expect(harness.frame.locator("#switcher .pill").nth(1)).toHaveClass(/active/);
+    await expect(harness.frame.locator(".perm-card .perm-choice").nth(0)).toHaveAttribute(
+      "aria-checked",
+      "true",
+    );
+    await expect(harness.frame.locator(".perm-card .perm-choice").nth(1)).toHaveAttribute(
+      "aria-checked",
+      "false",
+    );
     harness.assertHealthy();
   });
 

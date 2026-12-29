@@ -169,21 +169,21 @@ export function buildPermissionChoices(perm, display = parsePermissionDisplay(pe
   const isAllowOnce = (o) =>
     o &&
     (o.kind === "allow_once" ||
-      (o.kind !== "allow_always" && /allow_once/i.test(String(o.optionId || ""))));
+      (!o.kind && /allow_once/i.test(String(o.optionId || ""))));
   const isAllowAlways = (o) =>
     o &&
     (o.kind === "allow_always" ||
-      (/always/i.test(String(o.optionId || "")) &&
-        /allow/i.test(`${o.optionId || ""} ${o.name || ""}`)));
-  const isReject = (o) =>
-    o &&
-    (o.kind === "reject_once" ||
-      o.kind === "reject_always" ||
-      /reject|deny/i.test(String(o.optionId || "")));
+      (!o.kind &&
+        /always/i.test(String(o.optionId || "")) &&
+        /allow/i.test(`${o.optionId || ""} ${o.name || ""}`) &&
+        !/reject|deny|never/i.test(`${o.optionId || ""} ${o.name || ""}`)));
 
   const allowOnceOpt = opts.find(isAllowOnce);
   const allowAlwaysOpts = opts.filter(isAllowAlways);
-  const rejectOpt = opts.find(isReject);
+  const rejectOpt =
+    opts.find((o) => o && o.kind === "reject_once") ||
+    opts.find((o) => o && o.kind === "reject_always") ||
+    opts.find((o) => o && !o.kind && /reject|deny/i.test(String(o.optionId || "")));
 
   const allowOnceDecision =
     allowOnceOpt && allowOnceOpt.optionId && allowOnceOpt.optionId !== "allow_once"
