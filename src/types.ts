@@ -15,6 +15,9 @@ export const DEFAULT_ACP_REQUEST_TIMEOUT_MS = 30_000;
 
 // Applied to each bulky event field as the event is recorded.
 export const MAX_EVENT_FIELD_BYTES = 32 * 1024;
+// Stay well below Antigravity's 1 MiB limit on persisted MCP tool results.
+export const MAX_TOOL_RESULT_BYTES = 256 * 1024;
+export const MAX_POLL_EVENTS_BYTES = 192 * 1024;
 
 export const VALID_WAIT_MODES = ["any", "until_message", "all_idle"] as const;
 export type WaitMode = (typeof VALID_WAIT_MODES)[number];
@@ -220,6 +223,7 @@ export interface PollEventsResult {
   events: WorkerEvent[];
   pending_permissions: PendingPermissionSummary[];
   next_seq: number;
+  has_more?: boolean;
   main_messages: MainInboxMessage[];
   available_conversations?: ConversationSummary[];
   focus_seq?: number;

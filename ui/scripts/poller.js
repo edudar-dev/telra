@@ -216,6 +216,7 @@ function mergePollResult(data, expectedConvId) {
     state.lastConfigWorkerId = null;
   }
   const targetId = payloadWorkerOpen ? data.active_worker_id : null;
+  const prevCursor = targetId ? state.cursorByWorker.get(targetId) || 0 : 0;
   applyWorkerEvents(
     state.eventsByWorker,
     state.cursorByWorker,
@@ -223,6 +224,8 @@ function mergePollResult(data, expectedConvId) {
     data.events,
     data.next_seq,
   );
+  const nextCursor = targetId ? state.cursorByWorker.get(targetId) || 0 : 0;
+  const cursorAdvanced = nextCursor > prevCursor;
   if (targetId && targetId === state.activeWorkerId && Array.isArray(data.pending_permissions)) {
     state.pendingPermissions = data.pending_permissions;
   } else if (!state.activeWorkerId || state.activeWorkerId !== prevActiveId) {
@@ -237,7 +240,11 @@ function mergePollResult(data, expectedConvId) {
   ) {
     void forwardMainMessages(data.main_messages, incomingConv);
   }
-  if (state.activeWorkerId && targetId !== state.activeWorkerId && connected) {
+  if (
+    connected &&
+    ((data.has_more === true && cursorAdvanced && targetId === state.activeWorkerId) ||
+      (state.activeWorkerId && targetId !== state.activeWorkerId))
+  ) {
     void pollOnce(true);
   }
 }
