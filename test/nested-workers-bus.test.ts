@@ -6,39 +6,13 @@ import { describe, it } from "node:test";
 import { startDaemon } from "../src/daemon.ts";
 import { LoopbackMcpServer, TELRA_BUS_TOOLS } from "../src/loopback-mcp.ts";
 import { WorkerError } from "../src/types.ts";
-import { createManager, MOCK_ACP, waitForStatus } from "./helpers/worker-test-utils.ts";
-
-interface BusToolRpcResponse {
-  result?: {
-    isError?: boolean;
-    content?: Array<{ type: string; text: string }>;
-    structuredContent?: Record<string, unknown>;
-    tools?: Array<{ name: string }>;
-  };
-  error?: {
-    code?: number;
-    message?: string;
-  };
-}
-
-async function runBusCall(
-  manager: ReturnType<typeof createManager>,
-  workerId: string,
-  conversationId: string,
-  toolName: string,
-  args: Record<string, unknown>,
-): Promise<BusToolRpcResponse> {
-  await manager.followUpWorker(
-    workerId,
-    `[BUS_CALL:${toolName}:${JSON.stringify(args)}]`,
-    false,
-    conversationId,
-  );
-  await waitForStatus(manager, workerId, "idle");
-  const result = manager.getWorkerResult(workerId, undefined, conversationId);
-  const lastChunk = result.final_message.split("\n\n").at(-1) ?? "";
-  return JSON.parse(lastChunk) as BusToolRpcResponse;
-}
+import {
+  type BusToolRpcResponse,
+  createManager,
+  MOCK_ACP,
+  runBusCall,
+  waitForStatus,
+} from "./helpers/worker-test-utils.ts";
 
 describe("LoopbackMcpServer unit tests", () => {
   it("exposes all worker management tools and formats validation and WorkerError responses", async () => {

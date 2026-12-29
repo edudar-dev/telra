@@ -10,6 +10,7 @@ function createWorkerFixture(): WorkerRecord {
   return {
     workerId: "w-1",
     conversationId: "conv-1",
+    ancestorIds: [],
     depth: 0,
     name: "test-worker",
     cwd: "/tmp/test",
