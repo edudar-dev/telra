@@ -1,7 +1,11 @@
 // Run with: node --test site/worker.test.mjs
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
+import { pathToFileURL } from "node:url";
+import { buildDemo } from "./build-demo.mjs";
 import { WORKERS } from "./crew.js";
 import { disc, mirrored, skyline, sprite, strand } from "./pixels.js";
 import worker from "./worker.js";
@@ -133,8 +137,14 @@ test("every index link reaches an ID", async () => {
   for (const id of targets) assert.ok(body.includes(` id="${id}"`), id);
 });
 
-test("the page works without scripts", async () => {
-  assert.doesNotMatch(await page(), /<script\b/);
+test("the page's only script is the demo host, and it works without it", async () => {
+  const body = await page();
+  assert.deepEqual(body.match(/<script\b[^>]*>/g), ['<script src="demo/host.js" defer>']);
+  const screenshots = [...body.matchAll(/(?:src|srcset)="(demo\/[^"]+\.png)"/g)];
+  assert.equal(screenshots.length, 2);
+  for (const [, path] of screenshots) {
+    assert.ok(existsSync(new URL(`./public/${path}`, import.meta.url)), path);
+  }
 });
 
 test("sprites turn each letter's runs into one path, and skip the rest", () => {
@@ -163,4 +173,20 @@ test("the demo workers are the ones in the sidebar fixtures", async () => {
   const fixtures = await import("../test/e2e/fixtures.ts");
   const names = [fixtures.WORKER_AUTH, fixtures.WORKER_UI, fixtures.WORKER_DB].map(({ name }) => name);
   assert.deepEqual(WORKERS.map(({ name }) => name), names);
+});
+
+test("the demo build writes the real sidebar and a host with the page's workers", () => {
+  const directory = mkdtempSync(join(tmpdir(), "telra-demo-"));
+  try {
+    buildDemo(pathToFileURL(`${directory}/`));
+    assert.ok(readFileSync(join(directory, "sidebar.html"), "utf8").includes('id="promptInput"'));
+    const host = readFileSync(join(directory, "host.js"), "utf8");
+    const demo = JSON.parse(host.match(/^const DEMO = (.*);$/m)[1]);
+    assert.deepEqual(
+      demo.workers.map(({ page_id, name }) => ({ id: page_id, name })),
+      WORKERS.map(({ id, name }) => ({ id, name })),
+    );
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
 });

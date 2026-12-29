@@ -5,5 +5,7 @@
   "workers_dev": false,
   "preview_urls": true,
   "previews": {},
+  "build": { "command": "node site/build-demo.mjs" },
+  "assets": { "directory": "./public", "html_handling": "none" },
   "routes": [{ "pattern": "telra.edudar.dev", "custom_domain": true }]
 }
