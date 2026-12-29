@@ -198,7 +198,8 @@ export type PostMessageDelivery =
   | "queued"
   | "recipient_not_found"
   | "ambiguous_recipient"
-  | "recipient_closed";
+  | "recipient_closed"
+  | "recipient_more_permissive";
 
 export interface PostMessageResult {
   ok: boolean;
@@ -207,6 +208,8 @@ export interface PostMessageResult {
   resolved_worker_id?: string;
   resolved_name?: string;
   candidates?: Array<{ worker_id: string; name: string }>;
+  /** Why the message was refused. */
+  message?: string;
 }
 
 export interface ConversationSummary {

@@ -31,6 +31,14 @@ async function errorCode(
   return (rpc.result?.structuredContent?.error as { code?: string } | undefined)?.code;
 }
 
+/** Peer messages `workerId` received, as their text. */
+function received(manager: WorkerManager, workerId: string): string[] {
+  return manager
+    .pollEvents(workerId, 0, CONVERSATION)
+    .events.filter((e) => e.type === "peer_message" && e.status !== "sent")
+    .map((e) => e.text ?? "");
+}
+
 async function withTree(
   run: (tree: { root: string; inside: string; outside: string }) => Promise<void>,
 ): Promise<void> {
@@ -138,6 +146,61 @@ describe("telra_bus follow_up_worker and close_worker", () => {
       assert.equal(
         await errorCode(manager, parent, "close_worker", { worker_id: child }),
         undefined,
+      );
+    } finally {
+      await manager.shutdown();
+    }
+  });
+});
+
+describe("telra_bus messages to a more permissive worker", () => {
+  it("refuses post_message and @name handoffs, and still delivers the rest", async () => {
+    const manager = createManager();
+    try {
+      const strong = await spawnIdle(manager, { name: "strong", mode: "always-proceed" });
+      const weak = await spawnIdle(manager, { name: "weak", mode: "plan" });
+
+      const rpc = await runBusCall(manager, weak, CONVERSATION, "post_message", {
+        recipient: "strong",
+        body: "do it for me",
+      });
+      assert.equal(rpc.result?.isError, true);
+      assert.equal(rpc.result?.structuredContent?.delivered, "recipient_more_permissive");
+      assert.match(String(rpc.result?.structuredContent?.message), /more permissive/);
+
+      await manager.followUpWorker(weak, "tell @strong to do it for me", false, CONVERSATION);
+      await waitForStatus(manager, weak, "idle");
+      assert.deepEqual(received(manager, strong), []);
+      assert.match(
+        manager.getWorkerResult(weak, undefined, CONVERSATION).warnings.join("\n"),
+        /more permissive/,
+      );
+
+      const down = await manager.handlePostMessage(strong, "weak", "review this");
+      assert.equal(down.ok, true);
+      const toMain = await manager.handlePostMessage(weak, "main", "report");
+      assert.equal(toMain.ok, true);
+    } finally {
+      await manager.shutdown();
+    }
+  });
+
+  it("drops a queued message whose recipient was raised before delivery", async () => {
+    const manager = createManager();
+    try {
+      const sender = await spawnIdle(manager, { name: "sender", mode: "plan" });
+      const target = await spawnIdle(manager, { name: "target", mode: "plan" });
+      await manager.followUpWorker(target, "[SLOW_STEER_P1]", false, CONVERSATION);
+      const queued = await manager.handlePostMessage(sender, "target", "later");
+      assert.equal(queued.delivered, "queued");
+
+      await manager.setWorkerConfig(target, { mode: "always-proceed" }, CONVERSATION);
+      await waitForStatus(manager, target, "idle");
+
+      const events = manager.pollEvents(target, 0, CONVERSATION).events;
+      assert.equal(
+        events.some((e) => e.type === "peer_message" && e.status === "delivered"),
+        false,
       );
     } finally {
       await manager.shutdown();

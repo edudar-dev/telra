@@ -25,6 +25,7 @@ export interface QueuedPeerMessage {
   body: string;
   ts: string;
   autoMentionHopCount?: number;
+  senderMode?: string;
 }
 
 export interface WorkerRecord {

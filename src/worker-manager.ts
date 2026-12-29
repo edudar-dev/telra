@@ -44,6 +44,7 @@ import {
   assertDescendant,
   assertNotMorePermissive,
   getModePermissiveness,
+  isMorePermissive,
   MODE_PERMISSIVENESS,
   resolveChildCwd,
 } from "./worker-limits.ts";
@@ -242,8 +243,10 @@ export class WorkerManager extends EventEmitter {
     if (this.started) return;
     if (this.options.enableLoopbackMcp !== false) {
       this.loopbackMcp = new LoopbackMcpServer({
-        postMessage: (senderId, recipient, body) =>
-          this.handlePostMessage(senderId, recipient, body),
+        postMessage: (senderId, recipient, body) => {
+          this.getBusCallerOrThrow(senderId);
+          return this.handlePostMessage(senderId, recipient, body);
+        },
         spawnWorker: (callerId, input, options) => {
           const caller = this.getBusCallerOrThrow(callerId);
           return this.spawnWorker(
@@ -689,6 +692,14 @@ export class WorkerManager extends EventEmitter {
     }
     const next = worker.peerQueue.shift();
     if (!next) return;
+    // The recipient's mode may have been raised while the message waited.
+    if (next.senderMode !== undefined && isMorePermissive(worker.mode, next.senderMode)) {
+      const warning = `Dropped a queued message from ${next.sender}: this worker is now more permissive than its sender.`;
+      worker.warnings.push(warning);
+      this.appendEvent(worker, { type: "warning", text: warning });
+      this.drainPeerQueueIfIdle(worker);
+      return;
+    }
     const promptId = `peer-${crypto.randomUUID().slice(0, 8)}`;
     const text = `[Message from ${formatPeerSender(this.workers, next.sender)}]\n${next.body}`;
     this.appendEvent(worker, {
@@ -1389,6 +1400,14 @@ export class WorkerManager extends EventEmitter {
     }
 
     const target = resolved.worker;
+    if (sender && isMorePermissive(target.mode, sender.mode)) {
+      const message = `Cannot message ${target.name} (${target.workerId}): its mode "${target.mode}" is more permissive than yours ("${sender.mode}"). Put it in your answer instead.`;
+      if (options?.isAutoMention) {
+        sender.warnings.push(message);
+        this.appendEvent(sender, { type: "warning", text: message });
+      }
+      return { ok: false, delivered: "recipient_more_permissive", message_id: messageId, message };
+    }
     if (sender) {
       if (!options?.isAutoMention) {
         sender.messagedRecipientsThisTurn.add(target.workerId);
@@ -1435,6 +1454,7 @@ export class WorkerManager extends EventEmitter {
 
     target.peerQueue.push({
       sender: senderWorkerId,
+      senderMode: sender?.mode,
       body,
       ts,
       autoMentionHopCount: options?.autoMentionHopCount,
