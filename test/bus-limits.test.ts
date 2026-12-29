@@ -283,4 +283,49 @@ describe("completion notice to a more permissive parent", () => {
       await manager.shutdown();
     }
   });
+
+  it("keeps only the latest notice about a child for a busy parent", async () => {
+    const manager = createManager();
+    try {
+      const parent = await spawnIdle(manager, { name: "lead", mode: "always-proceed" });
+      const child = await spawnIdle(manager, { parent_worker_id: parent, mode: "plan" });
+      await waitForStatus(manager, parent, "idle");
+      const delivered = () =>
+        manager
+          .pollEvents(parent, 0, CONVERSATION)
+          .events.filter((e) => e.type === "peer_message" && e.status === "delivered").length;
+      const before = delivered();
+
+      await manager.followUpWorker(parent, "[SLOW_TASK]", false, CONVERSATION);
+      for (const prompt of ["first", "second"]) {
+        await manager.followUpWorker(child, prompt, false, CONVERSATION);
+        await waitForStatus(manager, child, "idle");
+      }
+      await manager.interruptWorker(parent, undefined, CONVERSATION);
+      await waitForStatus(manager, parent, "idle");
+
+      assert.equal(delivered() - before, 1);
+    } finally {
+      await manager.shutdown();
+    }
+  });
+
+  it("sends none for a cancelled turn", async () => {
+    const manager = createManager();
+    try {
+      const parent = await spawnIdle(manager, { mode: "always-proceed" });
+      const child = await manager.spawnWorker({
+        conversation_id: CONVERSATION,
+        parent_worker_id: parent,
+        mode: "plan",
+        prompt: "[SLOW_TASK]",
+      });
+      await manager.interruptWorker(child.worker_id, undefined, CONVERSATION);
+      await waitForStatus(manager, child.worker_id, "idle");
+
+      assert.deepEqual(received(manager, parent), []);
+    } finally {
+      await manager.shutdown();
+    }
+  });
 });
