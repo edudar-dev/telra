@@ -76,10 +76,12 @@ test("HEAD is answered and other methods are refused", async () => {
 });
 
 test("every command block appears in the README", async () => {
-  const readme = repoFile("README.md");
+  const readme = repoFile("README.md").replaceAll("\r\n", "\n");
   const commands = [...(await page()).matchAll(/<pre><code>([\s\S]*?)<\/code><\/pre>/g)];
   assert.ok(commands.length > 0);
-  for (const [, command] of commands) assert.ok(readme.includes(unescapeHtml(command)), command);
+  for (const [, command] of commands) {
+    assert.ok(readme.includes(unescapeHtml(command).replaceAll("\r\n", "\n")), command);
+  }
 });
 
 test("the stated Node.js requirement matches package.json", async () => {
