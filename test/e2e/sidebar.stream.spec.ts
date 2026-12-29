@@ -173,9 +173,10 @@ test.describe("Telra sidebar stream updates", () => {
       makePollPayload({ conversation_id: null, available_conversations: conversations });
     const harness = await mountSidebar(page, { initialPoll: picker(MULTI_CONVERSATIONS) });
     await harness.frame.getByRole("button", { name: /Select another conversation/ }).click();
-    const first = harness.frame.locator(".conv-item").first();
-    const id = await first.locator(".conv-item-id").innerText();
-    await first.focus();
+    // The last one: placing works from the end, so this is the node that gets moved.
+    const last = harness.frame.locator(".conv-item").last();
+    const id = await last.locator(".conv-item-id").innerText();
+    await last.focus();
 
     const reordered = picker([...MULTI_CONVERSATIONS].reverse());
     harness.setPollHandler(reordered);
@@ -183,7 +184,7 @@ test.describe("Telra sidebar stream updates", () => {
       structuredContent: reordered,
     });
 
-    const moved = harness.frame.locator(".conv-item").last();
+    const moved = harness.frame.locator(".conv-item").first();
     await expect(moved.locator(".conv-item-id")).toHaveText(id);
     await expect(moved).toBeFocused();
     harness.assertHealthy();
