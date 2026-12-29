@@ -6,6 +6,11 @@ settings, while giving you a single persistent **Telra** `aux_pane` sidebar to m
 output, approve permissions, and steer running workers mid-turn with zero main-agent
 token burn.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/sidebar-dark.png">
+  <img alt="Telra sidebar showing active worker tabs, a user prompt, an expanded thought block, a completed tool call, a diff, an applied mid-turn steer, assistant findings, a delivered peer message, and the prompt composer" src="docs/images/sidebar-light.png" width="440">
+</picture>
+
 ## Features
 
 - **Exact per-worker configuration:** Applies `model` -> `thought_level` -> `mode`
@@ -31,6 +36,16 @@ token burn.
   `--until-message`, or `--all-idle`) until the target condition is met, a watched
   worker errors, or a worker sends a message to `"main"`, returning compact JSON
   (exit `124` on timeout).
+
+## Screenshots
+
+<p>
+  <img alt="Inline permission card showing Allow and Deny buttons for a pending shell command alongside multiple worker tabs" src="docs/images/permission-card.png" width="280">
+  <img alt="Model picker popover with the side-by-side Thinking effort flyout open" src="docs/images/model-popover.png" width="280">
+  <img alt="About Telra dialog showing build version, connection health, daemon diagnostics, and Copy diagnostics" src="docs/images/about-dialog.png" width="280">
+</p>
+
+Inline permission request, model and thinking-effort picker, and the About dialog.
 
 ## Architecture
 
@@ -198,6 +213,9 @@ npm run test:e2e:update
 
 # Seed demo workers for manual UI inspection
 npm run demo:seed
+
+# Regenerate README screenshots in docs/images/ from the Playwright demo fixtures
+npm run screenshots:readme
 
 # Type-check, lint, and check formatting
 npm run typecheck
