@@ -48,10 +48,11 @@ node --test site/worker.test.mjs
 npx playwright test site
 ```
 
-The second command drives the demo in a browser. The first checks the version lookup against a stubbed `fetch`, the demo build, that index links reach
-an ID, that the page's only script is the demo host, that its commands appear in the README, and that its
-Node.js requirement and icon match `package.json` and `assets/logo.svg`. CI and Cloudflare
-Workers Builds run them; CI also runs the browser tests.
+The first checks the version lookup against a stubbed `fetch`, the demo build, that index
+links reach an ID, that the page's only script is the demo host, that its commands appear in
+the README, and that its Node.js requirement and icon match `package.json` and
+`assets/logo.svg`. The second drives the demo in a browser. CI runs both; Cloudflare Workers
+Builds runs only the first.
 
 ## Deploying
 

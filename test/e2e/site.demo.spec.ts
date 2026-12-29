@@ -96,3 +96,24 @@ test("shows the example call of the open tab", async ({ page }) => {
   await expect(page.locator('.tool-call[data-worker="ui"]')).toBeVisible();
   await expect(page.locator('.tool-call[data-worker="auth"]')).toBeHidden();
 });
+
+test("keeps a worker closed when its turn would have ended later", async ({ page }) => {
+  await openDemo(page);
+  const tabs = sidebar(page).locator("#switcher .pill");
+  const steer = async (text: string) => {
+    const input = sidebar(page).locator("#promptInput");
+    await input.fill(text);
+    await input.press("Enter");
+  };
+  await openTab(page, "ui-polisher");
+  await steer("Keep the labels short.");
+  await tabs.filter({ hasText: "ui-polisher" }).locator(".pill-close").click();
+  await expect(tabs).toHaveCount(2);
+
+  // The reply to a later message arrives after the closed worker's turn was due to end.
+  await openTab(page, "auth-auditor");
+  await steer("Add a test.");
+  await expect(sidebar(page).locator("#stream")).toContainText(DEMO_REPLY);
+
+  await expect(tabs).toHaveCount(2);
+});
