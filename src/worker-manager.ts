@@ -771,7 +771,7 @@ export class WorkerManager extends EventEmitter {
           type: "permission_resolved",
           request_id: perm.requestId,
           decision: "deny",
-          status: "denied",
+          status: outcome.outcome.outcome === "cancelled" ? "cancelled" : "denied",
         });
       }
       // Flush the microtask queue so permission JSON-RPC responses are written

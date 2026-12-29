@@ -164,87 +164,144 @@ export function parsePermissionDisplay(perm) {
   };
 }
 
+const GENERIC_ALLOW_ONCE_NAME_RE = /^(?:allow|allow\s+once|yes|approve)$/i;
+const GENERIC_ALLOW_ALWAYS_NAME_RE =
+  /^(?:allow|yes|approve|always\s+allow|allow\s+always|yes,?\s+and\s+always\s+allow)$/i;
+const GENERIC_REJECT_ONCE_NAME_RE = /^(?:deny|deny\s+once|reject|reject\s+once|no)$/i;
+const PERMANENT_LABEL_RE = /\b(?:always|forever|permanent(?:ly)?|never|remember)\b/i;
+
+function isAlwaysPermissionText(opt) {
+  return /always|forever|permanent/i.test(`${opt.optionId || ""} ${opt.name || ""}`);
+}
+
+function isNegativePermissionText(opt) {
+  return /reject|deny|never/i.test(`${opt.optionId || ""} ${opt.name || ""}`);
+}
+
+function classifyPermissionOption(opt) {
+  if (opt.kind === "allow_once") return "allow_once";
+  if (opt.kind === "allow_always") return "allow_always";
+  if (opt.kind === "reject_once") return "reject_once";
+  if (opt.kind === "reject_always") return "reject_always";
+  if (!opt.kind) {
+    const text = `${opt.optionId || ""} ${opt.name || ""}`;
+    if (isAlwaysPermissionText(opt) && /allow|approve/i.test(text) && !isNegativePermissionText(opt)) {
+      return "allow_always";
+    }
+    if (/allow|approve/i.test(text) && !isAlwaysPermissionText(opt) && !isNegativePermissionText(opt)) {
+      return "allow_once";
+    }
+    if (isNegativePermissionText(opt) && (isAlwaysPermissionText(opt) || /never/i.test(text))) {
+      return "reject_always";
+    }
+    if (isNegativePermissionText(opt) && !isAlwaysPermissionText(opt)) {
+      return "reject_once";
+    }
+  }
+  return "other";
+}
+
+function ensurePermanentLabel(rawName, fallback) {
+  if (!rawName) return fallback;
+  return PERMANENT_LABEL_RE.test(rawName) ? rawName : `${rawName} (always)`;
+}
+
 export function buildPermissionChoices(perm, display = parsePermissionDisplay(perm)) {
-  const opts = Array.isArray(perm && perm.options) ? perm.options : [];
-  const isAllowOnce = (o) =>
-    o &&
-    (o.kind === "allow_once" ||
-      (!o.kind && /allow_once/i.test(String(o.optionId || ""))));
-  const isAllowAlways = (o) =>
-    o &&
-    (o.kind === "allow_always" ||
-      (!o.kind &&
-        /always/i.test(String(o.optionId || "")) &&
-        /allow/i.test(`${o.optionId || ""} ${o.name || ""}`) &&
-        !/reject|deny|never/i.test(`${o.optionId || ""} ${o.name || ""}`)));
+  const rawOpts = Array.isArray(perm && perm.options) ? perm.options : [];
+  const seenIds = new Set();
+  const grouped = {
+    allow_once: [],
+    allow_always: [],
+    other: [],
+    reject_once: [],
+    reject_always: [],
+  };
 
-  const allowOnceOpt = opts.find(isAllowOnce);
-  const allowAlwaysOpts = opts.filter(isAllowAlways);
-  const rejectOpt =
-    opts.find((o) => o && o.kind === "reject_once") ||
-    opts.find((o) => o && o.kind === "reject_always") ||
-    opts.find((o) => o && !o.kind && /reject|deny/i.test(String(o.optionId || "")));
-
-  const allowOnceDecision =
-    allowOnceOpt && allowOnceOpt.optionId && allowOnceOpt.optionId !== "allow_once"
-      ? allowOnceOpt.optionId
-      : "allow";
-  const rejectDecision =
-    rejectOpt &&
-    rejectOpt.optionId &&
-    rejectOpt.optionId !== "reject_once" &&
-    rejectOpt.optionId !== "deny"
-      ? rejectOpt.optionId
-      : "deny";
-
-  const choices = [
-    {
-      key: "allow",
-      decision: allowOnceDecision,
-      label: "Yes, allow this time",
-    },
-  ];
+  for (const opt of rawOpts) {
+    if (!opt || typeof opt.optionId !== "string" || !opt.optionId.length) continue;
+    if (seenIds.has(opt.optionId)) continue;
+    seenIds.add(opt.optionId);
+    grouped[classifyPermissionOption(opt)].push(opt);
+  }
 
   const firstToken =
     display.kind === "command" ? display.detail.split(/\s+/)[0] || "" : "";
   const safeCmd = SIMPLE_CMD_TOKEN_RE.test(firstToken) ? firstToken : "";
 
-  if (allowAlwaysOpts.length === 1) {
-    const opt = allowAlwaysOpts[0];
-    const decision =
-      opt.optionId && opt.optionId !== "allow_always" ? opt.optionId : "allow_always";
-    choices.push(
-      safeCmd
-        ? {
-            key: `always:${decision}`,
-            decision,
-            label: "Yes, and always allow ",
-            emphasis: `'${safeCmd}'`,
-          }
-        : {
-            key: `always:${decision}`,
-            decision,
-            label:
-              opt.name && opt.name.trim() ? opt.name.trim() : "Yes, and always allow",
-          },
-    );
-  } else {
-    for (const opt of allowAlwaysOpts) {
-      if (!opt.optionId) continue;
+  const choices = [];
+
+  for (const opt of grouped.allow_once) {
+    const rawName = typeof opt.name === "string" ? opt.name.trim() : "";
+    const label =
+      !rawName || GENERIC_ALLOW_ONCE_NAME_RE.test(rawName)
+        ? "Yes, allow this time"
+        : rawName;
+    choices.push({
+      key: `opt:${opt.optionId}`,
+      decision: opt.optionId,
+      kind: "allow_once",
+      label,
+    });
+  }
+
+  const singleAllowAlways = grouped.allow_always.length === 1;
+  for (const opt of grouped.allow_always) {
+    const rawName = typeof opt.name === "string" ? opt.name.trim() : "";
+    const isGeneric = !rawName || GENERIC_ALLOW_ALWAYS_NAME_RE.test(rawName);
+    if (singleAllowAlways && safeCmd && isGeneric) {
       choices.push({
-        key: `always:${opt.optionId}`,
+        key: `opt:${opt.optionId}`,
         decision: opt.optionId,
-        label: opt.name && opt.name.trim() ? opt.name.trim() : "Yes, and always allow",
+        kind: "allow_always",
+        permanent: true,
+        label: "Yes, and always allow ",
+        emphasis: `'${safeCmd}'`,
+      });
+    } else {
+      choices.push({
+        key: `opt:${opt.optionId}`,
+        decision: opt.optionId,
+        kind: "allow_always",
+        permanent: true,
+        label: isGeneric
+          ? "Yes, and always allow"
+          : ensurePermanentLabel(rawName, "Yes, and always allow"),
       });
     }
   }
 
-  choices.push({
-    key: "deny",
-    decision: rejectDecision,
-    label: "No",
-    hint: "(tell the agent what to do instead)",
-  });
+  for (const opt of grouped.other) {
+    const rawName = typeof opt.name === "string" ? opt.name.trim() : "";
+    choices.push({
+      key: `opt:${opt.optionId}`,
+      decision: opt.optionId,
+      kind: "other",
+      label: rawName || opt.optionId,
+    });
+  }
+
+  for (const opt of grouped.reject_once) {
+    const rawName = typeof opt.name === "string" ? opt.name.trim() : "";
+    const isGeneric = !rawName || GENERIC_REJECT_ONCE_NAME_RE.test(rawName);
+    choices.push({
+      key: `opt:${opt.optionId}`,
+      decision: opt.optionId,
+      kind: "reject_once",
+      label: isGeneric ? "No" : rawName,
+      hint: "(tell the agent what to do instead)",
+    });
+  }
+
+  for (const opt of grouped.reject_always) {
+    const rawName = typeof opt.name === "string" ? opt.name.trim() : "";
+    choices.push({
+      key: `opt:${opt.optionId}`,
+      decision: opt.optionId,
+      kind: "reject_always",
+      permanent: true,
+      label: ensurePermanentLabel(rawName, "Never allow"),
+    });
+  }
 
   return choices;
 }

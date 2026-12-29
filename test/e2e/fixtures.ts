@@ -231,6 +231,10 @@ export const PENDING_PERMISSIONS: MockPermission[] = [
     request_id: "perm-req-1",
     tool_call_id: "tc-db-exec",
     title: "Run shell command: npm run db:migrate -- --dry-run --env=staging",
+    options: [
+      { optionId: "allow_once", kind: "allow_once", name: "Allow" },
+      { optionId: "reject_once", kind: "reject_once", name: "Deny" },
+    ],
   },
 ];
 

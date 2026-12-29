@@ -610,6 +610,13 @@ details.tool summary:hover {
   flex-direction: column;
   gap: 3px;
 }
+.perm-empty {
+  margin: 0;
+  padding: 2px 2px 0;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--text-tertiary);
+}
 .perm-choice {
   display: flex;
   align-items: center;
