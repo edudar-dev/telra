@@ -6,6 +6,7 @@ import { SIDEBAR_RESOURCE_META, toolsFor } from "./mcp-tools.ts";
 import { readSidebarHtml } from "./sidebar-html.ts";
 import { UI_MIME_TYPE, UI_RESOURCE_URI } from "./types.ts";
 import { VERSION } from "./version.ts";
+import { isServedToWorker } from "./worker-ancestry.ts";
 
 function send(msg: unknown): void {
   process.stdout.write(`${JSON.stringify(msg)}\n`);
@@ -21,9 +22,12 @@ const sidebarSnapshot: { html: string } | { error: unknown } = (() => {
   }
 })();
 
+// Checked once, at startup: a process's ancestry does not change.
+const servedToWorker = isServedToWorker();
 let uiSupported = false;
 
-function clientAccess(): ClientAccess {
+async function clientAccess(): Promise<ClientAccess> {
+  if (await servedToWorker) return "worker";
   return uiSupported ? "sidebar-host" : "plain";
 }
 
@@ -77,26 +81,29 @@ async function handleRequest(msg: {
     send({
       jsonrpc: "2.0",
       id,
-      result: { tools: toolsFor(clientAccess()) },
+      result: { tools: toolsFor(await clientAccess()) },
     });
     return;
   }
 
   if (method === "resources/list") {
+    const hidden = (await clientAccess()) === "worker";
     send({
       jsonrpc: "2.0",
       id,
       result: {
-        resources: [
-          {
-            uri: UI_RESOURCE_URI,
-            name: "Telra",
-            description:
-              "Single persistent aux_pane view for monitoring and steering agy acp workers.",
-            mimeType: UI_MIME_TYPE,
-            _meta: SIDEBAR_RESOURCE_META,
-          },
-        ],
+        resources: hidden
+          ? []
+          : [
+              {
+                uri: UI_RESOURCE_URI,
+                name: "Telra",
+                description:
+                  "Single persistent aux_pane view for monitoring and steering agy acp workers.",
+                mimeType: UI_MIME_TYPE,
+                _meta: SIDEBAR_RESOURCE_META,
+              },
+            ],
       },
     });
     return;
@@ -104,7 +111,7 @@ async function handleRequest(msg: {
 
   if (method === "resources/read") {
     const uri = String(params.uri ?? "");
-    if (uri !== UI_RESOURCE_URI) {
+    if (uri !== UI_RESOURCE_URI || (await clientAccess()) === "worker") {
       send({
         jsonrpc: "2.0",
         id,
@@ -143,7 +150,7 @@ async function handleRequest(msg: {
 
   if (method === "tools/call") {
     const rawName = params.name;
-    const access = clientAccess();
+    const access = await clientAccess();
     if (typeof rawName !== "string" || !toolsFor(access).some((tool) => tool.name === rawName)) {
       const displayName = typeof rawName === "string" ? rawName : String(rawName ?? "");
       send({

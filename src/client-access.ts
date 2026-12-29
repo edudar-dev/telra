@@ -6,8 +6,9 @@ const UI_EXTENSION_ID = "io.modelcontextprotocol/ui";
  * What a `telra_workers` client may reach:
  * - `sidebar-host`: renders MCP Apps, so it also gets the app-only tools.
  * - `plain`: model-visible tools only.
+ * - `worker`: nothing; workers have `telra_bus`.
  */
-export type ClientAccess = "sidebar-host" | "plain";
+export type ClientAccess = "sidebar-host" | "plain" | "worker";
 
 /**
  * Whether `initialize` params declare the MCP Apps UI extension. A host that renders

@@ -5,7 +5,12 @@ import path from "node:path";
 import { describe, it } from "node:test";
 import { declaresUiSupport } from "../src/client-access.ts";
 import { startDaemon } from "../src/daemon.ts";
-import { MOCK_ACP, runMcpSession, UI_CAPABILITIES } from "./helpers/worker-test-utils.ts";
+import {
+  MOCK_ACP,
+  runMcpSession,
+  UI_CAPABILITIES,
+  waitForStatus,
+} from "./helpers/worker-test-utils.ts";
 
 const APP_ONLY = [
   "poll_events",
@@ -22,6 +27,7 @@ interface Reply {
   error?: { code: number };
   result?: {
     tools?: Array<{ name: string }>;
+    resources?: unknown[];
     content?: Array<{ text: string }>;
     structuredContent?: { available_conversations?: unknown[] };
   };
@@ -123,6 +129,34 @@ describe("other conversations", () => {
       const host = await open({ capabilities: UI_CAPABILITIES });
       assert.doesNotMatch(host.content?.[0]?.text ?? "", /conv-other/);
       assert.equal(host.structuredContent?.available_conversations?.length, 1);
+    });
+  });
+});
+
+describe("a telra_workers server started by a worker", () => {
+  it("serves nothing, even to a client declaring UI support", async () => {
+    await withDaemon(async (daemon) => {
+      const requests = [
+        initialize({ capabilities: UI_CAPABILITIES }),
+        LIST_TOOLS,
+        { jsonrpc: "2.0", id: 3, method: "resources/list", params: {} },
+        call(4, "spawn_worker", { prompt: "escape", mode: "always-proceed" }),
+        call(5, "resolve_permission", { worker_id: "w", request_id: 1, decision: "allow" }),
+      ];
+      const probe = await daemon.manager.spawnWorker({
+        conversation_id: "conv-probe",
+        prompt: `[HOST_MCP:${JSON.stringify(requests)}]`,
+      });
+      await waitForStatus(daemon.manager, probe.worker_id, "idle", 15_000);
+      const output = daemon.manager.getWorkerResult(probe.worker_id).final_message ?? "";
+      const replies = JSON.parse(output) as Reply[];
+
+      assert.deepEqual(replies.find((r) => r.id === 2)?.result?.tools, []);
+      assert.deepEqual(replies.find((r) => r.id === 3)?.result?.resources, []);
+      for (const id of [4, 5]) {
+        assert.equal(replies.find((r) => r.id === id)?.error?.code, UNKNOWN_TOOL_CODE);
+      }
+      assert.equal(daemon.manager.listWorkers().length, 1);
     });
   });
 });

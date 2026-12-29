@@ -320,6 +320,10 @@ export class WorkerManager extends EventEmitter {
     );
   }
 
+  get acpPid(): number | null {
+    return this.acp.pid;
+  }
+
   get loopbackMcpUrl(): string | null {
     return this.loopbackMcp?.url ?? null;
   }

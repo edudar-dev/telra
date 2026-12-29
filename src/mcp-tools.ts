@@ -281,5 +281,7 @@ export function toolsFor(access: ClientAccess): ToolDefinition[] {
       return TOOLS;
     case "plain":
       return MODEL_TOOLS;
+    case "worker":
+      return [];
   }
 }

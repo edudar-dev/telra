@@ -201,6 +201,11 @@ export class AcpClient {
     this.options = options;
   }
 
+  /** The running ACP process, which every worker's subprocess descends from. */
+  get pid(): number | null {
+    return this.proc?.pid ?? null;
+  }
+
   get isAlive(): boolean {
     return this.proc !== null && this.proc.exitCode === null && !this.closed;
   }
