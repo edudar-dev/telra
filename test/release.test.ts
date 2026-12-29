@@ -7,7 +7,7 @@ import path from "node:path";
 import { after, before, describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import { buildRelease, type Release } from "../scripts/build-release.ts";
-import { smokeRelease } from "../scripts/smoke-release.ts";
+import { extractZip, listZipEntries, smokeRelease } from "../scripts/smoke-release.ts";
 import { resolveBuildInfo } from "../src/version.ts";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -31,9 +31,7 @@ describe("release build", () => {
 
   it("archives the plugin without development files", () => {
     assert.equal(path.basename(release.archive), `telra-${VERSION}.zip`);
-    const entries = execFileSync("unzip", ["-Z1", release.archive], { encoding: "utf8" })
-      .split("\n")
-      .filter(Boolean);
+    const entries = listZipEntries(release.archive);
     const topLevel = [...new Set(entries.map((entry) => entry.split("/")[0]))].sort();
     assert.deepEqual(topLevel, [
       "LICENSE",
@@ -82,7 +80,7 @@ describe("release build", () => {
 
   it("reports the released commit and its date once unpacked", () => {
     const pluginDir = path.join(outDir, "unpacked");
-    execFileSync("unzip", ["-q", release.archive, "-d", pluginDir]);
+    extractZip(release.archive, pluginDir);
     const [commit, date] = execFileSync("git", ["log", "-1", "--format=%H %cI"], {
       cwd: ROOT,
       encoding: "utf8",

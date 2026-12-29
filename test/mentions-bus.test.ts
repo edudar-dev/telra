@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { describe, it } from "node:test";
 import { startDaemon } from "../src/daemon.ts";
 import { extractMentionTokens } from "../src/worker-manager.ts";
@@ -269,10 +271,9 @@ describe("telra_bus name resolution and @mention auto-handoff", () => {
   });
 
   it("forwards enableAutoMentionHandoff and maxAutoMentionHops through startDaemon", async () => {
-    const runtimeDir = fs.mkdtempSync("/tmp/telra-daemon-opts-");
+    const runtimeDir = fs.mkdtempSync(path.join(os.tmpdir(), "telra-daemon-opts-"));
     const daemon = await startDaemon({
       runtimeDir,
-      transport: "unix",
       acpCommand: process.execPath,
       acpArgs: [MOCK_ACP],
       sandbox: false,

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { AcpClient, pickPermissionOption } from "../src/acp-client.ts";
+import { AcpClient, pickPermissionOption, resolveSpawnCommand } from "../src/acp-client.ts";
 
 const PERMISSION_SERVER_SCRIPT = `
 const readline = require("node:readline");
@@ -444,6 +444,69 @@ describe("pickPermissionOption", () => {
     });
     assert.deepEqual(pickPermissionOption(kindlessNever, "never_allow_custom"), {
       outcome: { outcome: "selected", optionId: "never_allow_custom" },
+    });
+  });
+});
+
+describe("resolveSpawnCommand", () => {
+  it("leaves commands unchanged on POSIX", () => {
+    const resolved = resolveSpawnCommand("agy", ["acp", "--sandbox"], {
+      platform: "darwin",
+      env: { PATH: "/usr/local/bin" },
+    });
+    assert.deepEqual(resolved, { command: "agy", args: ["acp", "--sandbox"] });
+  });
+
+  it("resolves bare agy to agy.exe via PATH and PATHEXT on Windows", () => {
+    const files = new Set(["c:\\users\\dev\\appdata\\local\\agy\\bin\\agy.exe"]);
+    const resolved = resolveSpawnCommand("agy", ["acp", "--sandbox"], {
+      platform: "win32",
+      env: {
+        Path: "C:\\Windows\\System32;C:\\Users\\dev\\AppData\\Local\\agy\\bin",
+        PATHEXT: ".COM;.EXE;.BAT;.CMD",
+      },
+      isFile: (candidate) => files.has(candidate.toLowerCase()),
+    });
+    assert.deepEqual(resolved, {
+      command: "C:\\Users\\dev\\AppData\\Local\\agy\\bin\\agy.EXE",
+      args: ["acp", "--sandbox"],
+    });
+  });
+
+  it("wraps .cmd shims safely via cmd.exe without shell: true on Windows", () => {
+    const cmdPath = "C:\\Program Files\\Antigravity\\agy.cmd";
+    const resolved = resolveSpawnCommand("agy", ["acp", "--sandbox"], {
+      platform: "win32",
+      env: {
+        PATH: "C:\\Program Files\\Antigravity",
+        PATHEXT: ".EXE;.CMD",
+        ComSpec: "C:\\Windows\\System32\\cmd.exe",
+      },
+      isFile: (candidate) => candidate.toLowerCase() === cmdPath.toLowerCase(),
+    });
+    assert.deepEqual(resolved, {
+      command: "C:\\Windows\\System32\\cmd.exe",
+      args: ["/d", "/s", "/c", '""C:\\Program Files\\Antigravity\\agy.CMD" acp --sandbox"'],
+      windowsVerbatimArguments: true,
+    });
+  });
+
+  it("prefers PATHEXT match over sibling extensionless file when command has a directory", () => {
+    const extensionless = "C:\\Users\\dev\\AppData\\Roaming\\npm\\agy";
+    const cmdShim = `${extensionless}.cmd`;
+    const files = new Set([extensionless.toLowerCase(), cmdShim.toLowerCase()]);
+    const resolved = resolveSpawnCommand(extensionless, ["acp", "C:\\My Dir\\"], {
+      platform: "win32",
+      env: {
+        PATHEXT: ".EXE;.CMD",
+        ComSpec: "C:\\Windows\\System32\\cmd.exe",
+      },
+      isFile: (candidate) => files.has(candidate.toLowerCase()),
+    });
+    assert.deepEqual(resolved, {
+      command: "C:\\Windows\\System32\\cmd.exe",
+      args: ["/d", "/s", "/c", `"${extensionless}.CMD acp "C:\\My Dir\\\\""`],
+      windowsVerbatimArguments: true,
     });
   });
 });

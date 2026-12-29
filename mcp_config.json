@@ -1,8 +1,8 @@
 {
   "mcpServers": {
     "workers": {
-      "command": "bash",
-      "args": ["${PLUGIN_ROOT}/bin/telra-mcp"],
+      "command": "node",
+      "args": ["${PLUGIN_ROOT}/src/mcp-server.ts"],
       "env": {
         "TELRA_SIDEBAR_HTML": "${PLUGIN_ROOT}/ui"
       }

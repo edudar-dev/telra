@@ -1,4 +1,7 @@
 # Auto detect text files and perform LF normalization
 * text=auto
+# POSIX shebang launchers must always use LF; Windows cmd shims use CRLF.
+bin/* text eol=lf
+bin/*.cmd text eol=crlf
 # `git archive` fills in the released commit, which the archive has no .git to tell.
 src/build-stamp.json export-subst

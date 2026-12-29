@@ -1,13 +1,22 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import http from "node:http";
+import net from "node:net";
+import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { ConversationArchiveWatcher, normalizeLoopbackLsUrl } from "./archive-watcher.ts";
 import {
+  DaemonAlreadyRunningError,
+  type FileLockHandle,
   ensurePrivateDir,
+  getDaemonLockPath,
   getRuntimeDir,
   getSocketPath,
+  isLiveLockHeld,
+  readLockFile,
+  readRuntimeInfo,
   removeRuntimeInfo,
+  tryAcquireFileLock,
   writeRuntimeInfo,
 } from "./runtime.ts";
 import {
@@ -68,11 +77,211 @@ function sendJson(res: http.ServerResponse, status: number, body: unknown): void
   res.end(payload);
 }
 
+function getOtherDaemonPid(runtimeDir: string): number | undefined {
+  try {
+    const pid = readRuntimeInfo(runtimeDir)?.pid;
+    return pid !== undefined && pid !== process.pid ? pid : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+async function acquireDaemonLock(runtimeDir: string): Promise<FileLockHandle> {
+  const lockPath = getDaemonLockPath(runtimeDir);
+  const reclaimPath = `${lockPath}.reclaim`;
+  const deadline = Date.now() + 1_000;
+  while (true) {
+    const lock = tryAcquireFileLock(lockPath);
+    if (lock) return lock;
+    // Wait briefly when a lock is missing/stale or actively being reclaimed by another starter.
+    if (Date.now() < deadline && (!isLiveLockHeld(lockPath) || isLiveLockHeld(reclaimPath))) {
+      await new Promise((r) => setTimeout(r, 20));
+      continue;
+    }
+    const holder = readLockFile(lockPath);
+    throw new DaemonAlreadyRunningError(runtimeDir, holder?.pid);
+  }
+}
+
+type SocketProbeResult =
+  | { status: "live" }
+  | { status: "stale" }
+  | { status: "missing" }
+  | { status: "error"; message: string };
+
+function probeUnixSocket(socketPath: string, timeoutMs = 1_000): Promise<SocketProbeResult> {
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (result: SocketProbeResult) => {
+      if (settled) return;
+      settled = true;
+      if (result.status === "live") {
+        // Send a clean FIN rather than RST so a live server does not hit ECONNRESET.
+        socket.removeAllListeners("timeout");
+        socket.removeAllListeners("error");
+        socket.on("error", () => {});
+        socket.resume();
+        socket.end();
+        socket.unref();
+      } else {
+        socket.destroy();
+      }
+      resolve(result);
+    };
+    const socket = net.createConnection(socketPath);
+    socket.setTimeout(timeoutMs);
+    socket.once("connect", () => finish({ status: "live" }));
+    socket.once("timeout", () =>
+      finish({ status: "error", message: `timed out after ${timeoutMs}ms` }),
+    );
+    socket.once("error", (err) => {
+      const code = (err as NodeJS.ErrnoException | undefined)?.code;
+      if (code === "ECONNREFUSED") {
+        finish({ status: "stale" });
+      } else if (code === "ENOENT") {
+        finish({ status: "missing" });
+      } else {
+        finish({ status: "error", message: err.message });
+      }
+    });
+  });
+}
+
+function listenUnixOnce(server: http.Server, socketPath: string): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const onError = (err: Error) => {
+      server.removeListener("listening", onListening);
+      reject(err);
+    };
+    const onListening = () => {
+      server.removeListener("error", onError);
+      resolve();
+    };
+    server.once("error", onError);
+    server.once("listening", onListening);
+    server.listen(socketPath);
+  });
+}
+
+async function listenUnixSocketSafely(
+  server: http.Server,
+  socketPath: string,
+  runtimeDir: string,
+): Promise<void> {
+  try {
+    await listenUnixOnce(server, socketPath);
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException | undefined)?.code;
+    if (code !== "EADDRINUSE") throw err;
+
+    const probe = await probeUnixSocket(socketPath);
+    if (probe.status === "live") {
+      throw new DaemonAlreadyRunningError(
+        runtimeDir,
+        getOtherDaemonPid(runtimeDir),
+        "socket is already accepting connections",
+      );
+    }
+    if (probe.status === "error") {
+      throw new Error(`Refusing to unlink existing socket ${socketPath}: ${probe.message}`);
+    }
+    if (probe.status === "stale") {
+      try {
+        fs.unlinkSync(socketPath);
+      } catch (unlinkErr) {
+        const unlinkCode = (unlinkErr as NodeJS.ErrnoException | undefined)?.code;
+        if (unlinkCode !== "ENOENT") throw unlinkErr;
+      }
+    }
+    try {
+      await listenUnixOnce(server, socketPath);
+    } catch (retryErr) {
+      const retryCode = (retryErr as NodeJS.ErrnoException | undefined)?.code;
+      if (retryCode === "EADDRINUSE") {
+        throw new DaemonAlreadyRunningError(runtimeDir, getOtherDaemonPid(runtimeDir));
+      }
+      throw retryErr;
+    }
+  }
+  try {
+    fs.chmodSync(socketPath, 0o600);
+  } catch {
+    // Best-effort.
+  }
+}
+
+interface DaemonStartupState {
+  manager: WorkerManager | null;
+  managerStarted: boolean;
+  archiveWatcher: ConversationArchiveWatcher | null;
+  archiveWatcherStarted: boolean;
+  server: http.Server | null;
+  serverListening: boolean;
+  boundSocket: boolean;
+  runtimeWritten: boolean;
+  socketPath: string;
+  token: string;
+}
+
 export async function startDaemon(options: DaemonServerOptions = {}): Promise<RunningDaemon> {
   const runtimeDir = options.runtimeDir ?? getRuntimeDir();
   ensurePrivateDir(runtimeDir);
 
-  const token = crypto.randomBytes(24).toString("hex");
+  const daemonLock = await acquireDaemonLock(runtimeDir);
+  const onProcessExit = () => {
+    daemonLock.release();
+  };
+  process.once("exit", onProcessExit);
+
+  const state: DaemonStartupState = {
+    manager: null,
+    managerStarted: false,
+    archiveWatcher: null,
+    archiveWatcherStarted: false,
+    server: null,
+    serverListening: false,
+    boundSocket: false,
+    runtimeWritten: false,
+    socketPath: getSocketPath(runtimeDir),
+    token: crypto.randomBytes(24).toString("hex"),
+  };
+
+  try {
+    return await startDaemonWithLock(options, runtimeDir, daemonLock, onProcessExit, state);
+  } catch (err) {
+    if (state.archiveWatcherStarted && state.archiveWatcher) {
+      state.archiveWatcher.stop();
+    }
+    if (state.managerStarted && state.manager) {
+      await state.manager.shutdown();
+    }
+    if (state.serverListening && state.server) {
+      await new Promise<void>((resolve) => state.server?.close(() => resolve()));
+    }
+    if (state.boundSocket) {
+      try {
+        fs.unlinkSync(state.socketPath);
+      } catch {
+        // Ignore.
+      }
+    }
+    if (state.runtimeWritten) {
+      removeRuntimeInfo(runtimeDir, state.token);
+    }
+    process.removeListener("exit", onProcessExit);
+    daemonLock.release();
+    throw err;
+  }
+}
+
+async function startDaemonWithLock(
+  options: DaemonServerOptions,
+  runtimeDir: string,
+  daemonLock: FileLockHandle,
+  onProcessExit: () => void,
+  state: DaemonStartupState,
+): Promise<RunningDaemon> {
+  const { token, socketPath } = state;
   const processPerSession =
     options.processPerSession ?? process.env.TELRA_PROCESS_PER_SESSION === "1";
   const envMaxSpawnDepthRaw = process.env.TELRA_MAX_SPAWN_DEPTH;
@@ -110,7 +319,9 @@ export async function startDaemon(options: DaemonServerOptions = {}): Promise<Ru
     agentsDir: options.agentsDir,
     cancelSettleTimeoutMs: options.cancelSettleTimeoutMs,
   });
+  state.manager = manager;
   await manager.start();
+  state.managerStarted = true;
 
   const archiveWatcher = new ConversationArchiveWatcher({
     getConversationIds: () => manager.listTrackedConversationIds(),
@@ -122,10 +333,13 @@ export async function startDaemon(options: DaemonServerOptions = {}): Promise<Ru
     getCsrfToken: options.csrfToken !== undefined ? () => options.csrfToken ?? "" : undefined,
     fetchImpl: options.archiveFetch,
   });
+  state.archiveWatcher = archiveWatcher;
   archiveWatcher.start();
+  state.archiveWatcherStarted = true;
 
   const startedAt = new Date().toISOString();
 
+  let closeImpl: () => Promise<void> = async () => {};
   const server = http.createServer(async (req, res) => {
     try {
       const url = new URL(req.url ?? "/", "http://127.0.0.1");
@@ -412,7 +626,7 @@ export async function startDaemon(options: DaemonServerOptions = {}): Promise<Ru
       if (req.method === "POST" && url.pathname === "/shutdown") {
         sendJson(res, 200, { ok: true });
         setTimeout(() => {
-          void close();
+          void closeImpl();
         }, 50);
         return;
       }
@@ -429,32 +643,19 @@ export async function startDaemon(options: DaemonServerOptions = {}): Promise<Ru
       sendJson(res, 500, { error: { code: "INTERNAL_ERROR", message } });
     }
   });
+  state.server = server;
 
   const preferredTransport =
     options.transport ?? (process.env.TELRA_TRANSPORT === "tcp" ? "tcp" : "unix");
 
-  const socketPath = getSocketPath(runtimeDir);
   const useUnix =
     preferredTransport === "unix" && socketPath.length < 100 && process.platform !== "win32";
 
   let info: RuntimeInfo;
   if (useUnix) {
-    try {
-      fs.unlinkSync(socketPath);
-    } catch {
-      // Ignore missing socket.
-    }
-    await new Promise<void>((resolve, reject) => {
-      server.once("error", reject);
-      server.listen(socketPath, () => {
-        try {
-          fs.chmodSync(socketPath, 0o600);
-        } catch {
-          // Best-effort.
-        }
-        resolve();
-      });
-    });
+    await listenUnixSocketSafely(server, socketPath, runtimeDir);
+    state.serverListening = true;
+    state.boundSocket = true;
     info = {
       transport: "unix",
       socketPath,
@@ -465,9 +666,19 @@ export async function startDaemon(options: DaemonServerOptions = {}): Promise<Ru
     };
   } else {
     await new Promise<void>((resolve, reject) => {
-      server.once("error", reject);
-      server.listen(0, "127.0.0.1", () => resolve());
+      const onError = (err: Error) => {
+        server.removeListener("listening", onListening);
+        reject(err);
+      };
+      const onListening = () => {
+        server.removeListener("error", onError);
+        resolve();
+      };
+      server.once("error", onError);
+      server.once("listening", onListening);
+      server.listen(0, "127.0.0.1");
     });
+    state.serverListening = true;
     const addr = server.address();
     const port = addr && typeof addr === "object" ? addr.port : 0;
     info = {
@@ -483,39 +694,64 @@ export async function startDaemon(options: DaemonServerOptions = {}): Promise<Ru
 
   if (options.writeRuntimeFile !== false) {
     writeRuntimeInfo(info, runtimeDir);
+    state.runtimeWritten = true;
   }
 
   let closing = false;
-  const close = async (): Promise<void> => {
+  closeImpl = async (): Promise<void> => {
     if (closing) return;
     closing = true;
     archiveWatcher.stop();
     await manager.shutdown();
     await new Promise<void>((resolve) => server.close(() => resolve()));
-    if (useUnix) {
+    if (state.boundSocket) {
       try {
         fs.unlinkSync(socketPath);
       } catch {
         // Ignore.
       }
     }
-    if (options.writeRuntimeFile !== false) {
-      removeRuntimeInfo(runtimeDir);
+    if (state.runtimeWritten) {
+      removeRuntimeInfo(runtimeDir, token);
     }
+    process.removeListener("exit", onProcessExit);
+    daemonLock.release();
   };
 
-  return { server, manager, archiveWatcher, info, close };
+  return { server, manager, archiveWatcher, info, close: closeImpl };
 }
 
-const isMain = process.argv[1] === fileURLToPath(import.meta.url);
-if (isMain) {
-  const args = process.argv.slice(2);
-  const processPerSession = args.includes("--process-per-session");
-  const daemon = await startDaemon({ processPerSession });
+export async function runDaemonCli(argv: string[] = process.argv.slice(2)): Promise<void> {
+  const processPerSession = argv.includes("--process-per-session");
+  try {
+    const daemon = await startDaemon({ processPerSession });
 
-  const shutdown = () => {
-    void daemon.close().then(() => process.exit(0));
-  };
-  process.on("SIGINT", shutdown);
-  process.on("SIGTERM", shutdown);
+    const shutdown = () => {
+      void daemon.close().then(() => process.exit(0));
+    };
+    process.on("SIGINT", shutdown);
+    process.on("SIGTERM", shutdown);
+  } catch (err) {
+    if (err instanceof DaemonAlreadyRunningError) {
+      process.stderr.write(`${err.message}\n`);
+      process.exit(0);
+    }
+    throw err;
+  }
+}
+
+function isMainModule(metaUrl: string): boolean {
+  const entry = process.argv[1];
+  if (!entry) return false;
+  const self = fileURLToPath(metaUrl);
+  const normalize = (p: string): string => (process.platform === "win32" ? p.toLowerCase() : p);
+  try {
+    return normalize(fs.realpathSync.native(entry)) === normalize(fs.realpathSync.native(self));
+  } catch {
+    return normalize(path.resolve(entry)) === normalize(self);
+  }
+}
+
+if (isMainModule(import.meta.url)) {
+  await runDaemonCli();
 }
