@@ -1,8 +1,12 @@
+import { jsonByteLength, sliceEventsPage } from "./event-limits.ts";
 import {
+  MAX_POLL_EVENTS_BYTES,
+  MAX_TOOL_RESULT_BYTES,
   normalizeConversationId,
   type CompactWorkerSummary,
   type ConversationSummary,
   type MainInboxMessage,
+  type PaneSummaryResult,
   type PendingPermissionSummary,
   type PollEventsResult,
   type WorkerResultPayload,
@@ -10,6 +14,9 @@ import {
   type WorkerSummary,
 } from "./types.ts";
 import type { WorkerRecord } from "./worker-record.ts";
+
+// Headroom reserved for MCP `content` text, `diagnostics`, and JSON-RPC framing.
+const POLL_RESPONSE_HEADROOM_BYTES = 2048;
 
 export function toCompactWorkerSummaries(workers: WorkerSummary[]): CompactWorkerSummary[] {
   return workers.map((w) => ({
@@ -131,9 +138,10 @@ export interface PollEventsContext {
   conversationId?: string;
   focusSeq?: number;
   focusConversationId?: string | null;
+  maxEventsBytes?: number;
 }
 
-export function buildPollEventsResult(ctx: PollEventsContext): PollEventsResult {
+function resolveScopedPaneState(ctx: Omit<PollEventsContext, "sinceSeq" | "maxEventsBytes">) {
   const scope = normalizeConversationId(ctx.conversationId);
   const availableConversations = scope
     ? undefined
@@ -148,9 +156,6 @@ export function buildPollEventsResult(ctx: PollEventsContext): PollEventsResult 
   const workers = Array.from(ctx.workers.values())
     .filter((w) => w.conversationId === scope)
     .map((w) => toWorkerSummary(w, ctx.mainInbox));
-  const scopedMessages = ctx.mainInbox
-    .filter((m) => m.conversation_id === scope)
-    .map((m) => projectMainMessage(m, ctx.waiterDeliveredIds));
   const requested = ctx.workerId ? ctx.workers.get(ctx.workerId) : undefined;
   const rememberedId = ctx.activeWorkerByConversation.get(scope);
   const remembered = rememberedId ? ctx.workers.get(rememberedId) : undefined;
@@ -161,22 +166,40 @@ export function buildPollEventsResult(ctx: PollEventsContext): PollEventsResult 
       : remembered && remembered.conversationId === scope
         ? remembered.workerId
         : (workers[0]?.worker_id ?? null);
-
-  if (!chosenId) {
-    return {
-      conversation_id: scope || null,
-      workers,
-      active_worker_id: null,
-      events: [],
-      pending_permissions: [],
-      next_seq: 0,
-      main_messages: scopedMessages,
-      ...(availableConversations ? { available_conversations: availableConversations } : {}),
-      ...focusFields,
-    };
+  const worker = chosenId ? ctx.workers.get(chosenId) : undefined;
+  if (worker) {
+    ctx.activeWorkerByConversation.set(scope, worker.workerId);
   }
+  return {
+    scope,
+    workers,
+    availableConversations,
+    focusFields,
+    worker: worker ?? null,
+  };
+}
 
-  const worker = ctx.workers.get(chosenId);
+export function buildPaneSummaryResult(
+  ctx: Omit<PollEventsContext, "sinceSeq" | "maxEventsBytes">,
+): PaneSummaryResult {
+  const { scope, workers, availableConversations, focusFields, worker } =
+    resolveScopedPaneState(ctx);
+  return {
+    conversation_id: scope || null,
+    workers,
+    active_worker_id: worker?.workerId ?? null,
+    ...(availableConversations ? { available_conversations: availableConversations } : {}),
+    ...focusFields,
+  };
+}
+
+export function buildPollEventsResult(ctx: PollEventsContext): PollEventsResult {
+  const { scope, workers, availableConversations, focusFields, worker } =
+    resolveScopedPaneState(ctx);
+  const scopedMessages = ctx.mainInbox
+    .filter((m) => m.conversation_id === scope)
+    .map((m) => projectMainMessage(m, ctx.waiterDeliveredIds));
+
   if (!worker) {
     return {
       conversation_id: scope || null,
@@ -185,15 +208,15 @@ export function buildPollEventsResult(ctx: PollEventsContext): PollEventsResult 
       events: [],
       pending_permissions: [],
       next_seq: 0,
+      has_more: false,
       main_messages: scopedMessages,
       ...(availableConversations ? { available_conversations: availableConversations } : {}),
       ...focusFields,
     };
   }
 
-  ctx.activeWorkerByConversation.set(scope, chosenId);
-  const effectiveSinceSeq = ctx.workerId && chosenId === ctx.workerId ? ctx.sinceSeq : 0;
-  const events = worker.events.filter((e) => e.seq > effectiveSinceSeq);
+  const effectiveSinceSeq = ctx.workerId && worker.workerId === ctx.workerId ? ctx.sinceSeq : 0;
+  const remainingEvents = worker.events.filter((e) => e.seq > effectiveSinceSeq);
   const pendingPermissions: PendingPermissionSummary[] = Array.from(
     worker.pendingPermissions.values(),
   ).map((p) => ({
@@ -204,16 +227,34 @@ export function buildPollEventsResult(ctx: PollEventsContext): PollEventsResult 
     ts: p.ts,
   }));
 
-  return {
+  const basePayload: PollEventsResult = {
     conversation_id: scope || null,
     workers,
-    active_worker_id: chosenId,
-    events,
+    active_worker_id: worker.workerId,
+    events: [],
     pending_permissions: pendingPermissions,
-    next_seq: worker.nextSeq - 1,
+    next_seq: Math.max(effectiveSinceSeq, worker.nextSeq - 1),
+    has_more: true,
     main_messages: scopedMessages,
     ...(availableConversations ? { available_conversations: availableConversations } : {}),
     ...focusFields,
+  };
+  const baseBytes = jsonByteLength(basePayload);
+  const requestedCap = ctx.maxEventsBytes ?? MAX_POLL_EVENTS_BYTES;
+  const maxEventsBytes = Math.max(
+    512,
+    Math.min(requestedCap, MAX_TOOL_RESULT_BYTES - baseBytes - POLL_RESPONSE_HEADROOM_BYTES),
+  );
+  const { page, hasMore } = sliceEventsPage(remainingEvents, maxEventsBytes);
+  const lastPageEvent = page.at(-1);
+  const nextSeq =
+    hasMore && lastPageEvent ? lastPageEvent.seq : Math.max(effectiveSinceSeq, worker.nextSeq - 1);
+
+  return {
+    ...basePayload,
+    events: page,
+    next_seq: nextSeq,
+    has_more: hasMore,
   };
 }
 

@@ -160,7 +160,8 @@ export const TOOLS: ToolDefinition[] = [
   {
     name: "poll_events",
     title: "Poll Worker Events",
-    description: "App-only cursor-based delta fetch returning worker summaries and new events.",
+    description:
+      "App-only cursor-based delta fetch returning worker summaries and a size-bounded page of new events (sets has_more when more pages remain).",
     inputSchema: {
       type: "object",
       properties: {
