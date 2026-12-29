@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import http from "node:http";
 import { AcpTimeoutError } from "./acp-client.ts";
+import { indexToolsByName, type ToolDefinition, validateToolArguments } from "./mcp-schema.ts";
 import {
   VALID_MODES,
   WorkerError,
@@ -49,7 +50,7 @@ export interface LoopbackMcpHandlers {
   ) => Promise<CloseWorkerResult> | CloseWorkerResult;
 }
 
-export const TELRA_BUS_TOOLS = [
+export const TELRA_BUS_TOOLS: ToolDefinition[] = [
   {
     name: "post_message",
     description:
@@ -59,11 +60,13 @@ export const TELRA_BUS_TOOLS = [
       properties: {
         recipient: {
           type: "string",
+          minLength: 1,
           description: 'Target worker_id, worker name (with or without leading @), or "main"',
         },
-        body: { type: "string", description: "Message text" },
+        body: { type: "string", minLength: 1, description: "Message text" },
       },
       required: ["recipient", "body"],
+      additionalProperties: false,
     },
   },
   {
@@ -83,7 +86,11 @@ export const TELRA_BUS_TOOLS = [
           description:
             "Short human-readable worker name (auto-disambiguated with -2, -3, ... if an active worker in the same conversation already uses it; defaults to agent when omitted).",
         },
-        prompt: { type: "string", description: "Initial task prompt for the worker." },
+        prompt: {
+          type: "string",
+          minLength: 1,
+          description: "Initial task prompt for the worker.",
+        },
         cwd: {
           type: "string",
           description: "Working directory for the worker session. Defaults to the caller's cwd.",
@@ -101,6 +108,7 @@ export const TELRA_BUS_TOOLS = [
         },
       },
       required: ["prompt"],
+      additionalProperties: false,
     },
   },
   {
@@ -110,11 +118,12 @@ export const TELRA_BUS_TOOLS = [
     inputSchema: {
       type: "object",
       properties: {
-        worker_id: { type: "string" },
-        prompt: { type: "string" },
+        worker_id: { type: "string", minLength: 1 },
+        prompt: { type: "string", minLength: 1 },
         interrupt: { type: "boolean", default: false },
       },
       required: ["worker_id", "prompt"],
+      additionalProperties: false,
     },
   },
   {
@@ -124,13 +133,15 @@ export const TELRA_BUS_TOOLS = [
     inputSchema: {
       type: "object",
       properties: {
-        worker_id: { type: "string" },
+        worker_id: { type: "string", minLength: 1 },
         tail_lines: {
-          type: "number",
+          type: "integer",
+          minimum: 1,
           description: "Optional maximum trailing lines of final_message to return.",
         },
       },
       required: ["worker_id"],
+      additionalProperties: false,
     },
   },
   {
@@ -140,6 +151,7 @@ export const TELRA_BUS_TOOLS = [
     inputSchema: {
       type: "object",
       properties: {},
+      additionalProperties: false,
     },
   },
   {
@@ -148,12 +160,15 @@ export const TELRA_BUS_TOOLS = [
     inputSchema: {
       type: "object",
       properties: {
-        worker_id: { type: "string" },
+        worker_id: { type: "string", minLength: 1 },
       },
       required: ["worker_id"],
+      additionalProperties: false,
     },
   },
 ];
+
+export const TELRA_BUS_TOOLS_BY_NAME = indexToolsByName(TELRA_BUS_TOOLS);
 
 function sendJsonRpcResult(
   res: http.ServerResponse,
@@ -165,6 +180,19 @@ function sendJsonRpcResult(
   }
   res.writeHead(200, { "Content-Type": "application/json" });
   res.end(JSON.stringify({ jsonrpc: "2.0", id, result }));
+}
+
+function sendJsonRpcError(
+  res: http.ServerResponse,
+  id: string | number | null,
+  code: number,
+  message: string,
+): void {
+  if (res.headersSent || res.destroyed || res.writableEnded) {
+    return;
+  }
+  res.writeHead(200, { "Content-Type": "application/json" });
+  res.end(JSON.stringify({ jsonrpc: "2.0", id, error: { code, message } }));
 }
 
 function sendStructuredToolError(
@@ -220,16 +248,28 @@ export class LoopbackMcpServer {
     res: http.ServerResponse,
     id: string | number | null,
     callerWorkerId: string,
-    name: string,
-    args: Record<string, unknown>,
+    tool: ToolDefinition,
+    rawArgs: unknown,
   ): Promise<void> {
+    const validation = validateToolArguments(tool.inputSchema, rawArgs);
+    if (!validation.ok) {
+      sendStructuredToolError(res, id, "INVALID_INPUT", validation.message, validation.details);
+      return;
+    }
+    const args = validation.args;
+
     try {
-      switch (name) {
+      switch (tool.name) {
         case "post_message": {
-          const recipient = String(args.recipient ?? "").trim();
-          const body = String(args.body ?? "");
-          if (!recipient || !body) {
-            sendStructuredToolError(res, id, "INVALID_INPUT", "recipient and body are required");
+          const recipient = (args.recipient as string).trim();
+          const body = args.body as string;
+          if (!recipient) {
+            sendStructuredToolError(
+              res,
+              id,
+              "INVALID_INPUT",
+              'Invalid argument "recipient": must not be blank',
+            );
             return;
           }
           const outcome = await this.handlers.postMessage(callerWorkerId, recipient, body);
@@ -242,9 +282,14 @@ export class LoopbackMcpServer {
         }
 
         case "spawn_worker": {
-          const prompt = typeof args.prompt === "string" ? args.prompt : "";
+          const prompt = args.prompt as string;
           if (!prompt.trim()) {
-            sendStructuredToolError(res, id, "INVALID_INPUT", "prompt is required");
+            sendStructuredToolError(
+              res,
+              id,
+              "INVALID_INPUT",
+              'Invalid argument "prompt": must not be blank',
+            );
             return;
           }
           if (res.destroyed || res.writableEnded) {
@@ -252,14 +297,14 @@ export class LoopbackMcpServer {
           }
           const input: BusSpawnWorkerInput = {
             prompt,
-            ...(typeof args.agent === "string" ? { agent: args.agent } : {}),
-            ...(typeof args.name === "string" ? { name: args.name } : {}),
-            ...(typeof args.cwd === "string" ? { cwd: args.cwd } : {}),
-            ...(typeof args.model === "string" ? { model: args.model } : {}),
-            ...(typeof args.thought_level === "string"
-              ? { thought_level: args.thought_level }
+            ...(args.agent !== undefined ? { agent: args.agent as string } : {}),
+            ...(args.name !== undefined ? { name: args.name as string } : {}),
+            ...(args.cwd !== undefined ? { cwd: args.cwd as string } : {}),
+            ...(args.model !== undefined ? { model: args.model as string } : {}),
+            ...(args.thought_level !== undefined
+              ? { thought_level: args.thought_level as string }
               : {}),
-            ...(typeof args.mode === "string" ? { mode: args.mode } : {}),
+            ...(args.mode !== undefined ? { mode: args.mode as string } : {}),
           };
           const abortController = new AbortController();
           const onClose = () => {
@@ -295,13 +340,27 @@ export class LoopbackMcpServer {
         }
 
         case "follow_up_worker": {
-          const workerId = typeof args.worker_id === "string" ? args.worker_id.trim() : "";
-          const prompt = typeof args.prompt === "string" ? args.prompt : "";
-          if (!workerId || !prompt.trim()) {
-            sendStructuredToolError(res, id, "INVALID_INPUT", "worker_id and prompt are required");
+          const workerId = (args.worker_id as string).trim();
+          const prompt = args.prompt as string;
+          if (!workerId) {
+            sendStructuredToolError(
+              res,
+              id,
+              "INVALID_INPUT",
+              'Invalid argument "worker_id": must not be blank',
+            );
             return;
           }
-          const interrupt = Boolean(args.interrupt);
+          if (!prompt.trim()) {
+            sendStructuredToolError(
+              res,
+              id,
+              "INVALID_INPUT",
+              'Invalid argument "prompt": must not be blank',
+            );
+            return;
+          }
+          const interrupt = (args.interrupt as boolean | undefined) ?? false;
           const outcome = await this.handlers.followUpWorker(
             callerWorkerId,
             workerId,
@@ -316,17 +375,17 @@ export class LoopbackMcpServer {
         }
 
         case "get_worker_result": {
-          const workerId = typeof args.worker_id === "string" ? args.worker_id.trim() : "";
+          const workerId = (args.worker_id as string).trim();
           if (!workerId) {
-            sendStructuredToolError(res, id, "INVALID_INPUT", "worker_id is required");
+            sendStructuredToolError(
+              res,
+              id,
+              "INVALID_INPUT",
+              'Invalid argument "worker_id": must not be blank',
+            );
             return;
           }
-          const tailLines =
-            typeof args.tail_lines === "number" &&
-            Number.isFinite(args.tail_lines) &&
-            args.tail_lines > 0
-              ? Math.floor(args.tail_lines)
-              : undefined;
+          const tailLines = args.tail_lines as number | undefined;
           const outcome = await this.handlers.getWorkerResult(callerWorkerId, workerId, tailLines);
           sendJsonRpcResult(res, id, {
             content: [{ type: "text", text: JSON.stringify(outcome) }],
@@ -345,9 +404,14 @@ export class LoopbackMcpServer {
         }
 
         case "close_worker": {
-          const workerId = typeof args.worker_id === "string" ? args.worker_id.trim() : "";
+          const workerId = (args.worker_id as string).trim();
           if (!workerId) {
-            sendStructuredToolError(res, id, "INVALID_INPUT", "worker_id is required");
+            sendStructuredToolError(
+              res,
+              id,
+              "INVALID_INPUT",
+              'Invalid argument "worker_id": must not be blank',
+            );
             return;
           }
           const outcome = await this.handlers.closeWorker(callerWorkerId, workerId);
@@ -359,7 +423,7 @@ export class LoopbackMcpServer {
         }
 
         default: {
-          sendStructuredToolError(res, id, "UNKNOWN_TOOL", `Unknown tool: ${name}`);
+          sendJsonRpcError(res, id, -32602, `Unknown tool: ${tool.name}`);
           return;
         }
       }
@@ -452,20 +516,18 @@ export class LoopbackMcpServer {
 
       if (msg.method === "tools/call") {
         const params = msg.params ?? {};
-        const name = String(params.name ?? "");
-        const args = (params.arguments ?? {}) as Record<string, unknown>;
-        await this.handleToolCall(res, id, callerWorkerId, name, args);
+        const rawName = params.name;
+        const tool = typeof rawName === "string" ? TELRA_BUS_TOOLS_BY_NAME.get(rawName) : undefined;
+        if (!tool) {
+          const displayName = typeof rawName === "string" ? rawName : String(rawName ?? "");
+          sendJsonRpcError(res, id, -32602, `Unknown tool: ${displayName}`);
+          return;
+        }
+        await this.handleToolCall(res, id, callerWorkerId, tool, params.arguments);
         return;
       }
 
-      res.writeHead(200, { "Content-Type": "application/json" });
-      res.end(
-        JSON.stringify({
-          jsonrpc: "2.0",
-          id,
-          error: { code: -32601, message: `Method not found: ${msg.method}` },
-        }),
-      );
+      sendJsonRpcError(res, id, -32601, `Method not found: ${msg.method}`);
     });
 
     await new Promise<void>((resolve, reject) => {

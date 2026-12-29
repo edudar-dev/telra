@@ -461,7 +461,7 @@ rl.on("line", (line) => {
     sessionCount += 1;
     process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { sessionId: "s-" + sessionCount } }) + "\\n");
   } else if (msg.method === "session/set_config_option") {
-    if (msg.params?.configId === "mode" && msg.params?.value === "crash") {
+    if (msg.params?.configId === "mode" && msg.params?.value === "plan") {
       process.exit(1);
     }
     process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: {} }) + "\\n");
@@ -511,7 +511,7 @@ rl.on("line", (line) => {
 
       // Crash the ACP child process while permission is still pending.
       await assert.rejects(
-        () => manager.setWorkerConfig(first.worker_id, { mode: "crash" }),
+        () => manager.setWorkerConfig(first.worker_id, { mode: "plan" }),
         (err: unknown) =>
           err instanceof WorkerError && err.code === "MODE_SET_FAILED" && err.statusCode === 502,
       );

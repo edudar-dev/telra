@@ -1,4 +1,5 @@
-import { AUX_PANE_TAB_KEY, AUX_PANE_TITLE, UI_RESOURCE_URI } from "./types.ts";
+import { indexToolsByName, type JsonSchemaProperty, type ToolDefinition } from "./mcp-schema.ts";
+import { AUX_PANE_TAB_KEY, AUX_PANE_TITLE, UI_RESOURCE_URI, VALID_MODES } from "./types.ts";
 
 export const PANE_META = {
   ui: { resourceUri: UI_RESOURCE_URI },
@@ -27,13 +28,13 @@ export const SIDEBAR_RESOURCE_META = {
   },
 };
 
-export const CONVERSATION_ID_PROP = {
+export const CONVERSATION_ID_PROP: JsonSchemaProperty = {
   type: "string",
   description:
     "Main agent conversation/session ID that owns this worker. Auto-injected by the Telra PreToolUse hook when omitted.",
 };
 
-export const TOOLS = [
+export const TOOLS: ToolDefinition[] = [
   {
     name: "spawn_worker",
     title: "Spawn Worker",
@@ -62,10 +63,11 @@ export const TOOLS = [
         },
         mode: {
           type: "string",
-          enum: ["default", "accept-edits", "auto", "always-proceed", "plan"],
+          enum: [...VALID_MODES],
           description: "Execution mode (applied third).",
         },
       },
+      additionalProperties: false,
     },
     _meta: PANE_META,
   },
@@ -78,11 +80,12 @@ export const TOOLS = [
       type: "object",
       properties: {
         conversation_id: CONVERSATION_ID_PROP,
-        worker_id: { type: "string" },
-        prompt: { type: "string" },
+        worker_id: { type: "string", minLength: 1 },
+        prompt: { type: "string", minLength: 1 },
         interrupt: { type: "boolean", default: false },
       },
       required: ["worker_id", "prompt"],
+      additionalProperties: false,
     },
   },
   {
@@ -95,6 +98,7 @@ export const TOOLS = [
       properties: {
         conversation_id: CONVERSATION_ID_PROP,
       },
+      additionalProperties: false,
     },
   },
   {
@@ -106,13 +110,15 @@ export const TOOLS = [
       type: "object",
       properties: {
         conversation_id: CONVERSATION_ID_PROP,
-        worker_id: { type: "string" },
+        worker_id: { type: "string", minLength: 1 },
         tail_lines: {
-          type: "number",
+          type: "integer",
+          minimum: 1,
           description: "Optional maximum trailing lines of final_message to return.",
         },
       },
       required: ["worker_id"],
+      additionalProperties: false,
     },
   },
   {
@@ -124,9 +130,10 @@ export const TOOLS = [
       type: "object",
       properties: {
         conversation_id: CONVERSATION_ID_PROP,
-        worker_id: { type: "string" },
+        worker_id: { type: "string", minLength: 1 },
       },
       required: ["worker_id"],
+      additionalProperties: false,
     },
   },
   {
@@ -139,6 +146,7 @@ export const TOOLS = [
       properties: {
         conversation_id: CONVERSATION_ID_PROP,
       },
+      additionalProperties: false,
     },
     _meta: PANE_META,
   },
@@ -152,8 +160,9 @@ export const TOOLS = [
       properties: {
         conversation_id: CONVERSATION_ID_PROP,
         worker_id: { type: "string" },
-        since_seq: { type: "number", default: 0 },
+        since_seq: { type: "integer", minimum: 0, default: 0 },
       },
+      additionalProperties: false,
     },
     _meta: APP_ONLY_META,
   },
@@ -165,11 +174,12 @@ export const TOOLS = [
       type: "object",
       properties: {
         conversation_id: CONVERSATION_ID_PROP,
-        worker_id: { type: "string" },
-        prompt: { type: "string" },
+        worker_id: { type: "string", minLength: 1 },
+        prompt: { type: "string", minLength: 1 },
         deny_pending_and_steer: { type: "boolean", default: false },
       },
       required: ["worker_id", "prompt"],
+      additionalProperties: false,
     },
     _meta: APP_ONLY_META,
   },
@@ -181,10 +191,11 @@ export const TOOLS = [
       type: "object",
       properties: {
         conversation_id: CONVERSATION_ID_PROP,
-        worker_id: { type: "string" },
+        worker_id: { type: "string", minLength: 1 },
         prompt: { type: "string" },
       },
       required: ["worker_id"],
+      additionalProperties: false,
     },
     _meta: APP_ONLY_META,
   },
@@ -196,11 +207,16 @@ export const TOOLS = [
       type: "object",
       properties: {
         conversation_id: CONVERSATION_ID_PROP,
-        worker_id: { type: "string" },
-        request_id: { type: ["string", "number"] },
-        decision: { type: "string", description: "allow, allow_always, deny, cancel, or optionId" },
+        worker_id: { type: "string", minLength: 1 },
+        request_id: { type: ["string", "number"], minLength: 1 },
+        decision: {
+          type: "string",
+          minLength: 1,
+          description: "allow, allow_always, deny, cancel, or optionId",
+        },
       },
       required: ["worker_id", "request_id", "decision"],
+      additionalProperties: false,
     },
     _meta: APP_ONLY_META,
   },
@@ -212,15 +228,16 @@ export const TOOLS = [
       type: "object",
       properties: {
         conversation_id: CONVERSATION_ID_PROP,
-        worker_id: { type: "string" },
+        worker_id: { type: "string", minLength: 1 },
         model: { type: "string" },
         thought_level: { type: "string" },
         mode: {
           type: "string",
-          enum: ["default", "accept-edits", "auto", "always-proceed", "plan"],
+          enum: [...VALID_MODES],
         },
       },
       required: ["worker_id"],
+      additionalProperties: false,
     },
     _meta: APP_ONLY_META,
   },
@@ -235,12 +252,15 @@ export const TOOLS = [
         conversation_id: CONVERSATION_ID_PROP,
         message_ids: {
           type: "array",
-          items: { type: "string" },
+          items: { type: "string", minLength: 1 },
           description: "IDs of main_inbox messages successfully forwarded via ui/message.",
         },
       },
       required: ["message_ids"],
+      additionalProperties: false,
     },
     _meta: APP_ONLY_META,
   },
 ];
+
+export const TOOLS_BY_NAME = indexToolsByName(TOOLS);

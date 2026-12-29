@@ -1,3 +1,5 @@
+import { validateToolArguments } from "./mcp-schema.ts";
+import { TOOLS_BY_NAME } from "./mcp-tools.ts";
 import { daemonHttpRequest, ensureDaemonRunning } from "./runtime.ts";
 import {
   DEFAULT_ACP_REQUEST_TIMEOUT_MS,
@@ -41,7 +43,7 @@ export function resolveConversationId(
 ): string {
   const fromMeta = extractConversationIdFromMeta(meta);
   if (fromMeta) return fromMeta;
-  const fromArgs = normalizeConversationId(args.conversation_id ?? args.conversationId);
+  const fromArgs = normalizeConversationId(args.conversation_id);
   if (fromArgs) return fromArgs;
   return normalizeConversationId(process.env.ANTIGRAVITY_CONVERSATION_ID);
 }
@@ -56,9 +58,25 @@ export function toolError(data: unknown) {
 
 export async function handleToolCall(
   name: string,
-  args: Record<string, unknown>,
+  rawArgs: unknown,
   meta?: Record<string, unknown>,
 ) {
+  const tool = TOOLS_BY_NAME.get(name);
+  if (!tool) {
+    return toolError({ error: { code: "UNKNOWN_TOOL", message: `Unknown tool: ${name}` } });
+  }
+  const validation = validateToolArguments(tool.inputSchema, rawArgs);
+  if (!validation.ok) {
+    return toolError({
+      error: {
+        code: "INVALID_INPUT",
+        message: validation.message,
+        details: validation.details,
+      },
+    });
+  }
+  const args = validation.args;
+
   const info = await ensureDaemonRunning();
   const conversationId = resolveConversationId(args, meta);
   const scopedArgs = { ...args, conversation_id: conversationId };
@@ -166,11 +184,8 @@ export async function handleToolCall(
     }
 
     case "get_worker_result": {
-      const workerId = encodeURIComponent(String(args.worker_id ?? ""));
-      const tail =
-        typeof args.tail_lines === "number" && args.tail_lines > 0
-          ? `&tail_lines=${Math.floor(args.tail_lines)}`
-          : "";
+      const workerId = encodeURIComponent(args.worker_id as string);
+      const tail = typeof args.tail_lines === "number" ? `&tail_lines=${args.tail_lines}` : "";
       const convParam = `&conversation_id=${encodeURIComponent(conversationId)}`;
       const res = await daemonHttpRequest<WorkerResultPayload>(
         info,

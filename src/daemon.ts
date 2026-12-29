@@ -537,7 +537,7 @@ async function startDaemonWithLock(
         const config: WorkerConfigInput = {
           model: typeof body.model === "string" ? body.model : undefined,
           thought_level: typeof body.thought_level === "string" ? body.thought_level : undefined,
-          mode: typeof body.mode === "string" ? body.mode : undefined,
+          mode: body.mode as string | undefined,
         };
         const result = await manager.setWorkerConfig(workerId, config, conversationId);
         sendJson(res, 200, result);
