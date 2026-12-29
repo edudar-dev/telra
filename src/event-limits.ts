@@ -1,5 +1,6 @@
 import {
   MAX_EVENT_FIELD_BYTES,
+  MAX_POLL_MESSAGES_BYTES,
   MAX_TOOL_RESULT_BYTES,
   type MainInboxMessage,
   type WorkerEvent,
@@ -321,13 +322,23 @@ export function boundWorkerResultPayload<
     tool_summary: { tool_call_id: string; title: string; status: string }[];
     warnings: string[];
     error?: string;
-    main_messages: unknown[];
+    main_messages: MainInboxMessage[];
   },
 >(payload: T, maxBytes: number = MAX_TOOL_RESULT_BYTES, options?: { keepTail?: boolean }): T {
   const measure = (candidate: T) => measureToolResultBytes(candidate);
   if (measure(payload) <= maxBytes) return payload;
 
-  let current: T = { ...payload };
+  // Messages go first: left over budget, they would force every other field to be cut.
+  const messages = sliceMessagesPage(payload.main_messages, MAX_POLL_MESSAGES_BYTES);
+  const omitted = payload.main_messages.length - messages.length;
+  let current: T = {
+    ...payload,
+    main_messages: messages,
+    ...(omitted > 0
+      ? { warnings: [`... [truncated ${omitted} messages]`, ...payload.warnings] }
+      : {}),
+  };
+  if (measure(current) <= maxBytes) return current;
   const keepTail = options?.keepTail === true;
 
   // 1) Shrink final_message with a visible truncation marker first.
@@ -423,9 +434,6 @@ export function boundWorkerResultPayload<
       measure,
       maxBytes,
     );
-  }
-  if (measure(current) > maxBytes && current.main_messages.length > 0) {
-    current = { ...current, main_messages: [] };
   }
   return current;
 }
