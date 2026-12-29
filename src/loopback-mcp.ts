@@ -101,7 +101,8 @@ export const TELRA_BUS_TOOLS: ToolDefinition[] = [
         },
         cwd: {
           type: "string",
-          description: "Working directory for the worker session. Defaults to the caller's cwd.",
+          description:
+            "Working directory for the worker session: the caller's cwd (the default) or a directory below it.",
         },
         model: { type: "string", description: "Model ID (applied first)." },
         thought_level: {

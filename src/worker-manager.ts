@@ -40,6 +40,7 @@ import {
   type WorkerStatus,
   type WorkerSummary,
 } from "./types.ts";
+import { getModePermissiveness, MODE_PERMISSIVENESS, resolveChildCwd } from "./worker-limits.ts";
 import {
   dispatchAutoMentions,
   extractMentionTokens,
@@ -108,20 +109,6 @@ function raceWithAbort<T>(promise: Promise<T>, signal?: AbortSignal): Promise<T>
       },
     );
   });
-}
-
-const MODE_PERMISSIVENESS: Record<WorkerMode, number> = {
-  plan: 0,
-  default: 1,
-  "accept-edits": 2,
-  auto: 3,
-  "always-proceed": 4,
-};
-
-function getModePermissiveness(mode: string): number | undefined {
-  return Object.hasOwn(MODE_PERMISSIVENESS, mode)
-    ? MODE_PERMISSIVENESS[mode as WorkerMode]
-    : undefined;
 }
 
 function validateWorkerMode(mode: unknown): WorkerMode | undefined {
@@ -788,7 +775,8 @@ export class WorkerManager extends EventEmitter {
       }
       parentWorkerId = parent.workerId;
       conversationId = parent.conversationId;
-      cwd = input.cwd?.trim() || parent.cwd || process.cwd();
+      const requestedCwd = input.cwd?.trim();
+      cwd = requestedCwd ? resolveChildCwd(parent, requestedCwd) : parent.cwd;
     }
 
     if (signal?.aborted) {

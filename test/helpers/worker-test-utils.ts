@@ -52,6 +52,39 @@ export function waitForStatus(
   });
 }
 
+export interface BusToolRpcResponse {
+  result?: {
+    isError?: boolean;
+    content?: Array<{ type: string; text: string }>;
+    structuredContent?: Record<string, unknown>;
+    tools?: Array<{ name: string }>;
+  };
+  error?: {
+    code?: number;
+    message?: string;
+  };
+}
+
+/** Has `workerId` call a telra_bus tool, and returns the reply the mock echoes. */
+export async function runBusCall(
+  manager: ReturnType<typeof createManager>,
+  workerId: string,
+  conversationId: string,
+  toolName: string,
+  args: Record<string, unknown>,
+): Promise<BusToolRpcResponse> {
+  await manager.followUpWorker(
+    workerId,
+    `[BUS_CALL:${toolName}:${JSON.stringify(args)}]`,
+    false,
+    conversationId,
+  );
+  await waitForStatus(manager, workerId, "idle");
+  const result = manager.getWorkerResult(workerId, undefined, conversationId);
+  const lastChunk = result.final_message.split("\n\n").at(-1) ?? "";
+  return JSON.parse(lastChunk) as BusToolRpcResponse;
+}
+
 export function delay(ms: number): Promise<void> {
   return new Promise((r) => setTimeout(r, ms));
 }
