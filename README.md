@@ -72,6 +72,8 @@ Inline permission request, model and thinking-effort picker, and the About dialo
    single deduplicated polling loop (400ms active / 1500ms idle) with at most one
    `poll_events` call in flight. After repeated failures it backs off (1s, doubling to a
    30s cap) and also retries on focus, visibility regain and host context changes.
+   On `ui/resource-teardown` it stops polling and timers before replying; it answers
+   other unknown host requests with `-32601` and ignores unknown notifications.
 5. **Thin CLI Waiter (`bin/telra-ctl`):** Connects to the daemon socket for `wait`,
    `list`, `close`, `status`, and `stop-daemon`, auto-scoping to
    `ANTIGRAVITY_CONVERSATION_ID` (override with `--conversation-id <id>` or `--all`).
