@@ -48,4 +48,14 @@ test.describe("Telra sidebar accessibility", () => {
     expect(await announced()).toHaveLength(2);
     harness.assertHealthy();
   });
+
+  test("keeps the prompt box name when the placeholder changes", async ({ page }) => {
+    const harness = await mountSidebar(page, { initialPoll: permissionPoll() });
+    const input = harness.frame.getByRole("textbox", { name: "Prompt" });
+    await expect(input).toHaveAttribute("placeholder", /Permission open/);
+    await input.fill("@main hello");
+    await expect(input).toHaveAttribute("placeholder", /main chat/);
+    await expect(input).toHaveAccessibleName("Prompt");
+    harness.assertHealthy();
+  });
 });
