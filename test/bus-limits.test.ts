@@ -225,7 +225,7 @@ describe("completion notice to a more permissive parent", () => {
 
       const notices = received(manager, parent);
       assert.equal(notices.length, 1);
-      assert.match(notices[0] ?? "", /scout.*finished.*get_worker_result/);
+      assert.match(notices[0] ?? "", /scout.*finished its turn\. Read .*get_worker_result/);
       assert.doesNotMatch(
         manager.getWorkerResult(parent, undefined, CONVERSATION, true).final_message,
         /SECRET-CHILD-TEXT/,
