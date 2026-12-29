@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 import { AcpTimeoutError } from "./acp-client.ts";
 import { ConversationArchiveWatcher, normalizeLoopbackLsUrl } from "./archive-watcher.ts";
 import { IdleTimer, resolveIdleTimeoutMs } from "./idle-timer.ts";
+import { readRequestBody } from "./request-body.ts";
 import {
   DaemonAlreadyRunningError,
   type FileLockHandle,
@@ -54,24 +55,14 @@ export interface RunningDaemon {
   close: () => Promise<void>;
 }
 
-function readJsonBody(req: http.IncomingMessage): Promise<Record<string, unknown>> {
-  return new Promise((resolve, reject) => {
-    const chunks: Buffer[] = [];
-    req.on("data", (c: Buffer) => chunks.push(c));
-    req.on("end", () => {
-      const text = Buffer.concat(chunks).toString("utf8").trim();
-      if (!text) {
-        resolve({});
-        return;
-      }
-      try {
-        resolve(JSON.parse(text) as Record<string, unknown>);
-      } catch (err) {
-        reject(new WorkerError("INVALID_JSON", `Invalid JSON body: ${err}`, undefined, 400));
-      }
-    });
-    req.on("error", reject);
-  });
+async function readJsonBody(req: http.IncomingMessage): Promise<Record<string, unknown>> {
+  const text = (await readRequestBody(req)).trim();
+  if (!text) return {};
+  try {
+    return JSON.parse(text) as Record<string, unknown>;
+  } catch (err) {
+    throw new WorkerError("INVALID_JSON", `Invalid JSON body: ${err}`, undefined, 400);
+  }
 }
 
 function sendJson(res: http.ServerResponse, status: number, body: unknown): void {

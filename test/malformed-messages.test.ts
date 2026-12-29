@@ -1,6 +1,13 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { describe, it } from "node:test";
+import { startDaemon } from "../src/daemon.ts";
+import { LoopbackMcpServer, type LoopbackMcpHandlers } from "../src/loopback-mcp.ts";
+import { daemonHttpRequest } from "../src/runtime.ts";
+import { MAX_REQUEST_BODY_BYTES } from "../src/types.ts";
 import { MCP_BIN } from "./helpers/worker-test-utils.ts";
 
 const STDIO_TIMEOUT_MS = 10_000;
@@ -71,5 +78,47 @@ describe("telra_workers stdio server with malformed input", () => {
       replies.find((reply) => reply.id === 1),
       PONG,
     );
+  });
+});
+
+describe("request body size limit", () => {
+  const oversized = "x".repeat(MAX_REQUEST_BODY_BYTES + 1);
+
+  it("is enforced by the daemon, which keeps serving", async () => {
+    const runtimeDir = fs.mkdtempSync(path.join(os.tmpdir(), "telra-body-"));
+    const daemon = await startDaemon({ runtimeDir, idleTimeoutMs: 0 });
+    try {
+      const res = await daemonHttpRequest<{ error: { code: string } }>(
+        daemon.info,
+        "POST",
+        "/workers/close",
+        { worker_id: oversized },
+      );
+      assert.equal(res.status, 413);
+      assert.equal(res.data.error.code, "PAYLOAD_TOO_LARGE");
+      assert.equal((await daemonHttpRequest(daemon.info, "GET", "/health")).status, 200);
+    } finally {
+      await daemon.close();
+      fs.rmSync(runtimeDir, { recursive: true, force: true });
+    }
+  });
+
+  it("is enforced by telra_bus", async () => {
+    const bus = new LoopbackMcpServer({} as LoopbackMcpHandlers);
+    const url = await bus.start();
+    const token = bus.registerWorker("w-1");
+    try {
+      const res = await fetch(url, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}` },
+        body: oversized,
+      });
+      assert.equal(res.status, 413);
+      const json = (await res.json()) as { id: null; error: { code: number } };
+      assert.equal(json.id, null);
+      assert.equal(json.error.code, INVALID_REQUEST);
+    } finally {
+      await bus.close();
+    }
   });
 });

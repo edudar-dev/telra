@@ -4,6 +4,7 @@ import { AcpTimeoutError } from "./acp-client.ts";
 import { boundWorkerResultPayload } from "./event-limits.ts";
 import { negotiateProtocolVersion, STREAMABLE_HTTP_PROTOCOL_VERSIONS } from "./mcp-protocol.ts";
 import { indexToolsByName, type ToolDefinition, validateToolArguments } from "./mcp-schema.ts";
+import { readRequestBody } from "./request-body.ts";
 import {
   MAX_TOOL_RESULT_BYTES,
   VALID_MODES,
@@ -54,6 +55,7 @@ export interface LoopbackMcpHandlers {
   ) => Promise<CloseWorkerResult> | CloseWorkerResult;
 }
 
+const INVALID_REQUEST = -32600;
 const INTERNAL_ERROR = -32603;
 
 export const TELRA_BUS_TOOLS: ToolDefinition[] = [
@@ -557,8 +559,19 @@ export class LoopbackMcpServer {
 
       let rawBody = "";
       try {
-        rawBody = await readBody(req);
-      } catch {
+        rawBody = await readRequestBody(req);
+      } catch (err) {
+        if (err instanceof WorkerError && err.code === "PAYLOAD_TOO_LARGE") {
+          res.writeHead(err.statusCode, { "Content-Type": "application/json" });
+          res.end(
+            JSON.stringify({
+              jsonrpc: "2.0",
+              id: null,
+              error: { code: INVALID_REQUEST, message: err.message },
+            }),
+          );
+          return;
+        }
         res.writeHead(400, { "Content-Type": "application/json" });
         res.end(JSON.stringify({ error: "Invalid request body" }));
         return;
@@ -585,7 +598,7 @@ export class LoopbackMcpServer {
           JSON.stringify({
             jsonrpc: "2.0",
             id: null,
-            error: { code: -32600, message: "Invalid Request" },
+            error: { code: INVALID_REQUEST, message: "Invalid Request" },
           }),
         );
         return;
@@ -643,13 +656,4 @@ function isAllowedOrigin(req: http.IncomingMessage, expectedOrigin: string): boo
   if (origins.length > 1) return false;
   const origin = origins[0] ?? "";
   return origin.length > 0 && origin.toLowerCase() === expectedOrigin;
-}
-
-function readBody(req: http.IncomingMessage): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const chunks: Buffer[] = [];
-    req.on("data", (chunk: Buffer) => chunks.push(chunk));
-    req.on("end", () => resolve(Buffer.concat(chunks).toString("utf8")));
-    req.on("error", reject);
-  });
 }
