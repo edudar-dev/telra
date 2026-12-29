@@ -19,9 +19,16 @@ export function createSidebarHarness(opts: SidebarHarnessOptions = {}) {
   const scriptMatch = html.match(/<script>([\s\S]*?)<\/script>/);
   const rawScriptSource = scriptMatch?.[1];
   assert.ok(rawScriptSource, "expected inline <script> in assembled sidebar HTML");
+  const patchSignature = "function patchChildren(container, content) {";
+  assert.ok(rawScriptSource.includes(patchSignature), "expected patchChildren in sidebar script");
+  // The fake DOM cannot be patched in place, so it replaces the content; test/e2e covers patching.
+  const replacingScript = rawScriptSource.replace(
+    patchSignature,
+    `${patchSignature}\ncontainer.innerHTML = "";\ncontainer.appendChild(content);\nreturn;`,
+  );
   const scriptSource = opts.transformScript
-    ? opts.transformScript(rawScriptSource)
-    : rawScriptSource;
+    ? opts.transformScript(replacingScript)
+    : replacingScript;
 
   const attrs = new Map<string, string>();
   const styleProps = new Map<string, string>();
@@ -110,7 +117,12 @@ export function createSidebarHarness(opts: SidebarHarnessOptions = {}) {
       getAttribute: (k: string) => elAttrs.get(k) ?? null,
       setSelectionRange: () => {},
       appendChild: (child: Record<string, unknown>) => {
-        children.push(child);
+        // As in the DOM, appending a fragment moves its children.
+        if (child.tagName === "FRAGMENT") {
+          children.push(...(child.children as Array<Record<string, unknown>>));
+        } else {
+          children.push(child);
+        }
         return child;
       },
       contains: (target: unknown) =>

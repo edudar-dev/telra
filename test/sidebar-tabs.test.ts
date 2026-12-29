@@ -611,17 +611,15 @@ describe("polling error handling and stale status", () => {
     };
     const stream = harness.getEl("stream") as {
       children: Array<{
-        children: Array<{
-          children: Array<{ innerHTML: string }>;
-        }>;
+        children: Array<{ innerHTML: string }>;
       }>;
     };
 
     // Initially healthy and live
     assert.equal(warningsBar.style.display, "none");
-    const getSummaryHtml = () => stream.children[0]?.children[0]?.children[0]?.innerHTML ?? "";
+    const getSummaryHtml = () => stream.children[0]?.children[0]?.innerHTML ?? "";
     const getToolHtml = () =>
-      (stream.children[0]?.children[0]?.children[1] as { children?: Array<{ innerHTML: string }> })
+      (stream.children[0]?.children[1] as { children?: Array<{ innerHTML: string }> })
         ?.children?.[0]?.innerHTML ?? "";
     assert.match(getSummaryHtml(), /data-live-start=/);
     assert.match(getSummaryHtml(), /Working for /);

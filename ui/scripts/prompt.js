@@ -77,17 +77,3 @@ export function watchPromptCards(container) {
     promptResizeObserver.observe(card);
   }
 }
-
-export function getFocusedPromptKey() {
-  const focused = document.activeElement;
-  if (!focused?.classList.contains("prompt-toggle")) return null;
-  return focused.parentElement.getAttribute("data-prompt-key");
-}
-
-export function focusPrompt(container, promptKey) {
-  for (const card of container.querySelectorAll(".msg-card.user")) {
-    if (card.getAttribute("data-prompt-key") === promptKey) {
-      card.querySelector(".prompt-toggle")?.focus({ preventScroll: true });
-    }
-  }
-}
