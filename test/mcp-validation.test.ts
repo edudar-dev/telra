@@ -18,6 +18,7 @@ import {
   MOCK_ACP,
   runMcpSession,
   waitForStatus,
+  UI_CAPABILITIES,
 } from "./helpers/worker-test-utils.ts";
 
 interface RpcResponse {
@@ -189,7 +190,12 @@ describe("MCP tool schema validation", () => {
     const runtimeDir = fs.mkdtempSync(path.join(os.tmpdir(), "telra-mcp-val-"));
     try {
       const requests: Array<Record<string, unknown>> = [
-        { jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2024-11-05" } },
+        {
+          jsonrpc: "2.0",
+          id: 1,
+          method: "initialize",
+          params: { protocolVersion: "2024-11-05", capabilities: UI_CAPABILITIES },
+        },
         {
           jsonrpc: "2.0",
           id: 2,
