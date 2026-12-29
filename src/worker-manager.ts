@@ -40,7 +40,13 @@ import {
   type WorkerStatus,
   type WorkerSummary,
 } from "./types.ts";
-import { getModePermissiveness, MODE_PERMISSIVENESS, resolveChildCwd } from "./worker-limits.ts";
+import {
+  assertDescendant,
+  assertNotMorePermissive,
+  getModePermissiveness,
+  MODE_PERMISSIVENESS,
+  resolveChildCwd,
+} from "./worker-limits.ts";
 import {
   dispatchAutoMentions,
   extractMentionTokens,
@@ -259,6 +265,9 @@ export class WorkerManager extends EventEmitter {
               400,
             );
           }
+          const target = this.getWorkerOrThrow(workerId, caller.conversationId);
+          assertDescendant(caller, target);
+          assertNotMorePermissive(caller, target);
           return this.followUpWorker(workerId, prompt, Boolean(interrupt), caller.conversationId);
         },
         getWorkerResult: (callerId, workerId, tailLines, allTurns) => {
@@ -275,6 +284,7 @@ export class WorkerManager extends EventEmitter {
         },
         closeWorker: (callerId, workerId) => {
           const caller = this.getBusCallerOrThrow(callerId);
+          assertDescendant(caller, this.getWorkerOrThrow(workerId, caller.conversationId));
           return this.closeWorker(workerId, caller.conversationId);
         },
       });
@@ -718,6 +728,7 @@ export class WorkerManager extends EventEmitter {
     const signal = options?.signal;
     let parentWorkerId: string | undefined;
     let depth = 0;
+    let ancestorIds: readonly string[] = [];
     let conversationId = normalizeConversationId(input.conversation_id);
     const requestedMode = validateWorkerMode(input.mode);
     let cwd = input.cwd?.trim() || process.cwd();
@@ -775,6 +786,7 @@ export class WorkerManager extends EventEmitter {
       }
       parentWorkerId = parent.workerId;
       conversationId = parent.conversationId;
+      ancestorIds = [...parent.ancestorIds, parent.workerId];
       const requestedCwd = input.cwd?.trim();
       cwd = requestedCwd ? resolveChildCwd(parent, requestedCwd) : parent.cwd;
     }
@@ -845,6 +857,7 @@ export class WorkerManager extends EventEmitter {
       workerId,
       conversationId,
       ...(parentWorkerId ? { parentWorkerId } : {}),
+      ancestorIds,
       depth,
       name: resolvedName,
       cwd,

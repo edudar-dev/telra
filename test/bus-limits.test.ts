@@ -83,3 +83,64 @@ describe("telra_bus child working directory", () => {
     });
   });
 });
+
+describe("telra_bus follow_up_worker and close_worker", () => {
+  it("reach only the caller's descendants, even past a pruned intermediate", async () => {
+    const manager = createManager({ maxClosedWorkers: 0 });
+    try {
+      const root = await spawnIdle(manager, { name: "root" });
+      const sibling = await spawnIdle(manager, { name: "sibling" });
+      const child = await spawnIdle(manager, { name: "child", parent_worker_id: root });
+      const grandchild = await spawnIdle(manager, { name: "grand", parent_worker_id: child });
+
+      for (const [caller, target] of [
+        [root, sibling],
+        [child, root],
+        [grandchild, child],
+        [root, root],
+      ] as const) {
+        assert.equal(
+          await errorCode(manager, caller, "close_worker", { worker_id: target }),
+          "NOT_A_DESCENDANT",
+        );
+      }
+      assert.equal(
+        await errorCode(manager, child, "follow_up_worker", { worker_id: root, prompt: "x" }),
+        "NOT_A_DESCENDANT",
+      );
+
+      await manager.closeWorker(child, CONVERSATION);
+      assert.equal(
+        await errorCode(manager, root, "follow_up_worker", { worker_id: grandchild, prompt: "x" }),
+        undefined,
+      );
+      await waitForStatus(manager, grandchild, "idle");
+      assert.equal(
+        await errorCode(manager, root, "close_worker", { worker_id: grandchild }),
+        undefined,
+      );
+    } finally {
+      await manager.shutdown();
+    }
+  });
+
+  it("refuses to follow up a descendant since raised to a more permissive mode", async () => {
+    const manager = createManager();
+    try {
+      const parent = await spawnIdle(manager, { mode: "plan" });
+      const child = await spawnIdle(manager, { parent_worker_id: parent });
+      await manager.setWorkerConfig(child, { mode: "always-proceed" }, CONVERSATION);
+
+      assert.equal(
+        await errorCode(manager, parent, "follow_up_worker", { worker_id: child, prompt: "x" }),
+        "MODE_ESCALATION_DENIED",
+      );
+      assert.equal(
+        await errorCode(manager, parent, "close_worker", { worker_id: child }),
+        undefined,
+      );
+    } finally {
+      await manager.shutdown();
+    }
+  });
+});

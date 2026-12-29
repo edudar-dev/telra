@@ -123,7 +123,7 @@ export const TELRA_BUS_TOOLS: ToolDefinition[] = [
   {
     name: "follow_up_worker",
     description:
-      "Send a follow-up prompt to an existing worker in the current conversation. Non-blocking immediate ACK. If the worker is running and interrupt is false, steers mid-turn; if interrupt is true, cancels the active turn first.",
+      "Send a follow-up prompt to one of your child workers or their descendants, unless its mode is more permissive than yours. Non-blocking immediate ACK. If the worker is running and interrupt is false, steers mid-turn; if interrupt is true, cancels the active turn first.",
     inputSchema: {
       type: "object",
       properties: {
@@ -171,7 +171,7 @@ export const TELRA_BUS_TOOLS: ToolDefinition[] = [
   },
   {
     name: "close_worker",
-    description: "Cancel and close/archive a worker session in the current conversation.",
+    description: "Cancel and close/archive one of your child workers or their descendants.",
     inputSchema: {
       type: "object",
       properties: {

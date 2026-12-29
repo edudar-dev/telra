@@ -152,8 +152,8 @@ Each worker's tools. They act within the worker's own conversation and take no
 - **`spawn_worker`**: starts a child worker. Unlike on `telra_workers`, `prompt` is
   required, `cwd` and `mode` default to the caller's, and nesting stops at depth `2` by
   default.
-- **`follow_up_worker`**: as above, but a worker cannot follow up on itself.
-- **`get_worker_result`**, **`list_workers`**, **`close_worker`**: as above.
+- **`follow_up_worker`**, **`close_worker`**: as above, within the limits below.
+- **`get_worker_result`**, **`list_workers`**: as above.
 
 #### Worker limits
 
@@ -163,6 +163,8 @@ enforces these rules. The main agent and the sidebar are not limited.
 - A child's `cwd` is its parent's or a directory below it, with symlinks followed.
 - A child's `mode` is not more permissive than its parent's. From least to most
   permissive: `plan`, `default`, `accept-edits`, `auto`, `always-proceed`.
+- A worker follows up on and closes only its descendants: its children, their children
+  and so on. It cannot follow up on one that has since been given a more permissive mode.
 
 `cwd` is not a sandbox: these rules limit what travels through Telra, not what a worker's
 own tools reach.

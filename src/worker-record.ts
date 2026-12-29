@@ -31,6 +31,8 @@ export interface WorkerRecord {
   workerId: string;
   conversationId: string;
   parentWorkerId?: string;
+  /** Root first. Kept here because a closed intermediate can be pruned. */
+  ancestorIds: readonly string[];
   depth: number;
   name: string;
   cwd: string;

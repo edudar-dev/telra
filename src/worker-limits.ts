@@ -20,6 +20,13 @@ export function getModePermissiveness(mode: string): number | undefined {
     : undefined;
 }
 
+/** Answers yes when either mode is unknown, so that callers refuse. */
+export function isMorePermissive(mode: string, than: string): boolean {
+  const rank = getModePermissiveness(mode);
+  const limit = getModePermissiveness(than);
+  return rank === undefined || limit === undefined || rank > limit;
+}
+
 function realDirectory(directory: string): string {
   try {
     // `native` also restores the on-disk case on case-insensitive file systems.
@@ -52,4 +59,26 @@ export function resolveChildCwd(parent: WorkerRecord, requested: string): string
     );
   }
   return cwd;
+}
+
+export function assertDescendant(caller: WorkerRecord, target: WorkerRecord): void {
+  if (!target.ancestorIds.includes(caller.workerId)) {
+    throw new WorkerError(
+      "NOT_A_DESCENDANT",
+      `Worker ${target.workerId} is not a descendant of ${caller.workerId}; a worker can only follow up on or close workers it spawned, directly or indirectly`,
+      { worker_id: target.workerId },
+      403,
+    );
+  }
+}
+
+export function assertNotMorePermissive(caller: WorkerRecord, target: WorkerRecord): void {
+  if (isMorePermissive(target.mode, caller.mode)) {
+    throw new WorkerError(
+      "MODE_ESCALATION_DENIED",
+      `Cannot prompt worker ${target.workerId}: its mode "${target.mode}" is more permissive than "${caller.mode}"`,
+      { worker_id: target.workerId, caller_mode: caller.mode, target_mode: target.mode },
+      403,
+    );
+  }
 }
