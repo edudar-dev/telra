@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { fitEventToBudget, jsonByteLength } from "../src/event-limits.ts";
-import { MAX_TOOL_RESULT_BYTES, type WorkerEvent } from "../src/types.ts";
+import { MAX_POLL_MESSAGES_BYTES, MAX_TOOL_RESULT_BYTES, type WorkerEvent } from "../src/types.ts";
 import type { WorkerManager } from "../src/worker-manager.ts";
 import { emitMockSessionUpdate } from "./helpers/session-update.ts";
 import { createSidebarHarness } from "./helpers/sidebar-harness.ts";
@@ -101,6 +101,21 @@ describe("size-bounded poll_events (#151)", () => {
       assert.equal(delivered.length, 21);
       assert.match(delivered[0] ?? "", /\.\.\. \[truncated \d+ bytes\]$/);
       assert.ok(delivered[1]?.startsWith("0:"));
+    });
+  });
+
+  it("does not let messages a waiter already took hold back newer ones", async () => {
+    await withIdleWorker((manager, workerId) => {
+      const bus = manager as unknown as BusAccess;
+      const body = "w".repeat(MAX_POLL_MESSAGES_BYTES * 0.6);
+      bus.handlePostMessage(workerId, "main", `taken:${body}`);
+      // The initial inbox check of a wait takes the oldest message without acking it.
+      void manager.waitForEvent({ conversationId: CONVERSATION, mode: "until_message" });
+      bus.handlePostMessage(workerId, "main", `new:${body}`);
+
+      const [first] = manager.pollEvents(workerId, 0, CONVERSATION).main_messages;
+      assert.ok(first?.body.startsWith("new:"));
+      assert.equal(first?.delivered_to_waiter, undefined);
     });
   });
 
