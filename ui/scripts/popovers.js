@@ -364,8 +364,8 @@ function renderWarningsBar(worker) {
     els.warningsBar.classList.remove("error");
     els.warningsBar.setAttribute("role", "status");
     els.warningsBar.textContent = state.pollError
-      ? `Polling disconnected — status may be stale (${state.pollError}). Reload the panel to reconnect.`
-      : "Polling disconnected — status may be stale. Reload the panel to reconnect.";
+      ? `Polling disconnected — status may be stale (${state.pollError}). Close and reopen the Telra side pane to reconnect.`
+      : "Polling disconnected — status may be stale. Close and reopen the Telra side pane to reconnect.";
   } else {
     const parts = [];
     if (worker?.warnings && worker.warnings.length > 0) {

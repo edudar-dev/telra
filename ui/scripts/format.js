@@ -109,12 +109,12 @@ const INIT_ERROR_COPY = {
   init: {
     title: "Telra couldn't start",
     guidance:
-      "Try reloading the panel. If this persists, restart Antigravity or update the Telra plugin.",
+      "Try closing and reopening the Telra side pane. If this persists, restart Antigravity or update the Telra plugin.",
   },
   connect: {
     title: "Couldn't connect to Antigravity",
     guidance:
-      "Try reloading the panel. If this persists, restart Antigravity or update the Telra plugin.",
+      "Try closing and reopening the Telra side pane. If this persists, restart Antigravity or update the Telra plugin.",
   },
 };
 

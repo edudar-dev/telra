@@ -1334,7 +1334,7 @@ test.describe("Telra sidebar behavior", () => {
     await expect(warningsBar).toBeVisible();
     await expect(warningsBar).toContainText("Polling disconnected");
     await expect(warningsBar).toContainText("RPC connection lost");
-    await expect(warningsBar).toContainText("Reload the panel");
+    await expect(warningsBar).toContainText("Close and reopen the Telra side pane to reconnect");
     await expect(activeDot).toHaveClass(/stale/);
     const staleAnim = await activeDot.evaluate((el) => getComputedStyle(el).animationName);
     expect(staleAnim).toBe("none");
