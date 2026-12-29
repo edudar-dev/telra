@@ -1,4 +1,4 @@
-import { MAX_EVENT_FIELD_BYTES, type WorkerEvent } from "./types.ts";
+import { MAX_EVENT_FIELD_BYTES, type MainInboxMessage, type WorkerEvent } from "./types.ts";
 
 function formatTruncationMarker(omittedBytes: number): string {
   return `\n... [truncated ${omittedBytes} bytes]`;
@@ -197,4 +197,70 @@ export function truncateEventFields<T extends Omit<WorkerEvent, "seq" | "ts">>(
     }
   }
   return copy ?? event;
+}
+
+export function fitEventToBudget(event: WorkerEvent, maxBytes: number): WorkerEvent {
+  if (jsonByteLength(event) <= maxBytes) return event;
+  const fieldBudget = Math.max(256, Math.floor((maxBytes - 512) / 3));
+  const fitted = truncateEventFields(event, fieldBudget);
+  if (jsonByteLength(fitted) <= maxBytes) return fitted;
+  const marker = formatTruncationMarker(jsonByteLength(event)).trimStart();
+  return {
+    seq: event.seq,
+    ts: event.ts,
+    type: event.type,
+    ...(event.tool_call_id ? { tool_call_id: event.tool_call_id } : {}),
+    ...(event.status ? { status: event.status } : {}),
+    ...(event.title ? { title: truncateUtf8String(event.title, 256, { jsonEncoded: true }) } : {}),
+    ...(event.path ? { path: truncateUtf8String(event.path, 256, { jsonEncoded: true }) } : {}),
+    text: truncateUtf8String(marker, Math.max(0, maxBytes - 512), { jsonEncoded: true }),
+  };
+}
+
+export function sliceEventsPage(
+  events: readonly WorkerEvent[],
+  maxBytes: number,
+): { page: WorkerEvent[]; hasMore: boolean } {
+  if (events.length === 0) {
+    return { page: [], hasMore: false };
+  }
+  const page: WorkerEvent[] = [];
+  // Surrounding `[]` array brackets.
+  let usedBytes = 2;
+  for (let i = 0; i < events.length; i += 1) {
+    const ev = events[i];
+    if (!ev) continue;
+    const commaBytes = page.length > 0 ? 1 : 0;
+    const evBytes = jsonByteLength(ev);
+    if (page.length === 0 && usedBytes + evBytes > maxBytes) {
+      page.push(fitEventToBudget(ev, Math.max(0, maxBytes - 2)));
+      return { page, hasMore: i + 1 < events.length };
+    }
+    if (usedBytes + commaBytes + evBytes > maxBytes) {
+      return { page, hasMore: true };
+    }
+    page.push(ev);
+    usedBytes += commaBytes + evBytes;
+  }
+  return { page, hasMore: false };
+}
+
+/**
+ * Take the oldest messages that fit in `maxBytes`, so the rest follow once these
+ * are acknowledged. Always returns at least one, to make progress.
+ */
+export function sliceMessagesPage(
+  messages: readonly MainInboxMessage[],
+  maxBytes: number,
+): MainInboxMessage[] {
+  const page: MainInboxMessage[] = [];
+  let usedBytes = 0;
+  for (const message of messages) {
+    const body = truncateUtf8String(message.body, MAX_EVENT_FIELD_BYTES, { jsonEncoded: true });
+    const next = body === message.body ? message : { ...message, body };
+    usedBytes += jsonByteLength(next);
+    if (page.length > 0 && usedBytes > maxBytes) break;
+    page.push(next);
+  }
+  return page;
 }
