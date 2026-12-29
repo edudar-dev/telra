@@ -99,9 +99,9 @@ describe("sidebar stream rendering, file refs, permissions & fonts", () => {
     );
 
     const stream = harness.elementsById.get("stream") as {
-      children: Array<{ children: Array<{ className: string; innerHTML: string }> }>;
+      children: Array<{ className: string; innerHTML: string }>;
     };
-    const cards1 = stream.children[0]?.children ?? [];
+    const cards1 = stream.children ?? [];
     assert.equal(cards1.length, 3);
     assert.equal(cards1[0]?.className, "msg-card peer peer-sent");
     assert.match(cards1[0]?.innerHTML ?? "", /test-writer → perf-profiler/);
@@ -145,7 +145,7 @@ describe("sidebar stream rendering, file refs, permissions & fonts", () => {
       3,
     );
 
-    const cards2 = stream.children[0]?.children ?? [];
+    const cards2 = stream.children ?? [];
     assert.match(cards2[0]?.innerHTML ?? "", /test-writer \(w-1\) → perf-profiler/);
     assert.doesNotMatch(cards2[0]?.innerHTML ?? "", /perf-profiler \(w-2\)/);
   });
@@ -211,10 +211,10 @@ describe("sidebar stream rendering, file refs, permissions & fonts", () => {
     });
 
     const stream = harness.elementsById.get("stream") as {
-      children: Array<{ children: Array<{ className: string; innerHTML: string }> }>;
+      children: Array<{ className: string; innerHTML: string }>;
       listeners: Map<string, Array<(...args: unknown[]) => void>>;
     };
-    const msg = stream.children[0]?.children[0];
+    const msg = stream.children[0];
     assert.equal(msg?.className, "msg-assistant md");
     const rendered = msg?.innerHTML ?? "";
 
@@ -316,9 +316,9 @@ describe("sidebar stream rendering, file refs, permissions & fonts", () => {
     });
 
     const stream = harness.elementsById.get("stream") as {
-      children: Array<{ children: Array<{ innerHTML: string }> }>;
+      children: Array<{ innerHTML: string }>;
     };
-    const rendered = stream.children[0]?.children[0]?.innerHTML ?? "";
+    const rendered = stream.children[0]?.innerHTML ?? "";
     assert.match(rendered, /href="file:\/\/\/workspace\/My%20App\/app\.ts"/);
     assert.doesNotMatch(rendered, /%2520/);
     assert.match(rendered, /href="file:\/\/\/C:\/repo\/win\.ts"/);
@@ -710,9 +710,9 @@ describe("sidebar stream rendering, file refs, permissions & fonts", () => {
     });
 
     const stream = harness.elementsById.get("stream") as {
-      children: Array<{ children: Array<{ className: string; innerHTML: string }> }>;
+      children: Array<{ className: string; innerHTML: string }>;
     };
-    const rendered = stream.children[0]?.children[0]?.innerHTML ?? "";
+    const rendered = stream.children[0]?.innerHTML ?? "";
     assert.match(
       rendered,
       /<table><thead><tr><th>Suite<\/th><th>File<\/th><th>Tests<\/th><th>Duration<\/th><\/tr><\/thead><tbody><tr><td>Theme &amp; preset matching<\/td><td><a class="file-ref"[^>]*>.*?theme\.test\.ts.*?<\/a><\/td><td>7<\/td><td><code>12ms<\/code><\/td><\/tr><tr><td>State machine<\/td><td><a class="file-ref"[^>]*>.*?workers\.test\.ts.*?<\/a><\/td><td>5<\/td><td><code>480ms<\/code><\/td><\/tr><\/tbody><\/table>/,
@@ -809,15 +809,13 @@ describe("sidebar stream rendering, file refs, permissions & fonts", () => {
 
     const stream = harness.elementsById.get("stream") as {
       children: Array<{
+        className: string;
         children: Array<{
-          className: string;
-          children: Array<{
-            children: Array<{ className: string; innerHTML: string }>;
-          }>;
+          children: Array<{ className: string; innerHTML: string }>;
         }>;
       }>;
     };
-    const rootChildren = stream.children[0]?.children ?? [];
+    const rootChildren = stream.children ?? [];
     assert.equal(rootChildren.length, 1);
     const workGroupBody = rootChildren[0]?.children[1];
     const rows = workGroupBody?.children ?? [];
@@ -873,7 +871,7 @@ describe("sidebar stream rendering, file refs, permissions & fonts", () => {
       },
     });
 
-    const updatedRoot = stream.children[0]?.children ?? [];
+    const updatedRoot = stream.children ?? [];
     assert.equal(updatedRoot.length, 2); // work-group + assistant message (no empty trailing work-group)
     assert.equal(updatedRoot[1]?.className, "msg-assistant md");
     const updatedRows = updatedRoot[0]?.children[1]?.children ?? [];
@@ -944,13 +942,11 @@ describe("sidebar stream rendering, file refs, permissions & fonts", () => {
     const stream = harness.elementsById.get("stream") as {
       children: Array<{
         children: Array<{
-          children: Array<{
-            children: Array<{ innerHTML: string }>;
-          }>;
+          children: Array<{ innerHTML: string }>;
         }>;
       }>;
     };
-    const rows = stream.children[0]?.children[0]?.children[1]?.children ?? [];
+    const rows = stream.children[0]?.children[1]?.children ?? [];
     assert.equal(rows.length, 1);
     assert.match(rows[0]?.innerHTML ?? "", /<span class="tool-status">completed<\/span>/);
     assert.match(rows[0]?.innerHTML ?? "", /npm test/);
@@ -1057,16 +1053,14 @@ describe("sidebar stream rendering, file refs, permissions & fonts", () => {
 
     const stream = harness.elementsById.get("stream") as {
       children: Array<{
+        className: string;
+        innerHTML: string;
         children: Array<{
-          className: string;
-          innerHTML: string;
-          children: Array<{
-            children: Array<{ className: string; innerHTML: string }>;
-          }>;
+          children: Array<{ className: string; innerHTML: string }>;
         }>;
       }>;
     };
-    const rootChildren = stream.children[0]?.children ?? [];
+    const rootChildren = stream.children ?? [];
     assert.equal(rootChildren.length, 2); // 1 work-group + 1 assistant message
     assert.equal(rootChildren[0]?.className, "work-group");
     assert.equal(rootChildren[1]?.className, "msg-assistant md");

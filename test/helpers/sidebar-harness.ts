@@ -110,7 +110,12 @@ export function createSidebarHarness(opts: SidebarHarnessOptions = {}) {
       getAttribute: (k: string) => elAttrs.get(k) ?? null,
       setSelectionRange: () => {},
       appendChild: (child: Record<string, unknown>) => {
-        children.push(child);
+        // As in the DOM, appending a fragment moves its children.
+        if (child.tagName === "FRAGMENT") {
+          children.push(...(child.children as Array<Record<string, unknown>>));
+        } else {
+          children.push(child);
+        }
         return child;
       },
       contains: (target: unknown) =>

@@ -362,11 +362,9 @@ describe("sidebar @mention routing", () => {
     const toast = harness.getEl("toast") as { textContent: string };
     const stream = harness.getEl("stream") as {
       children: Array<{
+        className?: string;
         children: Array<{
-          className?: string;
-          children: Array<{
-            children: Array<{ className?: string; textContent?: string; onclick?: () => void }>;
-          }>;
+          children: Array<{ className?: string; textContent?: string; onclick?: () => void }>;
         }>;
       }>;
     };
@@ -391,7 +389,7 @@ describe("sidebar @mention routing", () => {
       );
 
     // 1) resolvePermission: error text, fallback, and success
-    const permCard = stream.children[0]?.children.find((c) => c.className === "perm-card");
+    const permCard = stream.children.find((c) => c.className === "perm-card");
     const permChoices = permCard?.children[0]?.children ?? [];
     const permActions = permCard?.children[1]?.children ?? [];
     const selectDenyClick = permChoices[1]?.onclick;
