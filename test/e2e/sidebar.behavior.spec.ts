@@ -627,6 +627,69 @@ test.describe("Telra sidebar behavior", () => {
     harness.assertHealthy();
   });
 
+  test("clamps effort flyout vertically inside viewport above 440px width", async ({ page }) => {
+    await page.setViewportSize({ width: 480, height: 660 });
+    const harness = await mountSidebar(page, {
+      initialPoll: makePollPayload({
+        workers: [WORKER_AUTH],
+        active_worker_id: WORKER_AUTH.worker_id,
+        events: AUTH_EVENTS,
+        next_seq: 10,
+      }),
+    });
+
+    await harness.frame.locator("#modelPickerBtn").click();
+    const modelPopover = harness.frame.locator("#modelPopover.open");
+    await expect(modelPopover).toBeVisible();
+    const popBox = await modelPopover.boundingBox();
+    expect(popBox).not.toBeNull();
+
+    const flyout = modelPopover.locator(".effort-flyout.open");
+    for (const modelName of ["Gemini Neon", "Gemini Carbon", "Gemini Helium", "Gemini Hydrogen"]) {
+      await modelPopover.getByRole("button", { name: new RegExp(modelName) }).hover();
+      await expect(flyout).toBeVisible();
+      const flyoutBox = await flyout.boundingBox();
+      expect(flyoutBox, `${modelName} flyout bounding box`).not.toBeNull();
+      if (flyoutBox && popBox) {
+        expect(flyoutBox.x, `${modelName} flyout left`).toBeGreaterThanOrEqual(0);
+        expect(flyoutBox.x + flyoutBox.width, `${modelName} flyout right`).toBeLessThanOrEqual(480);
+        expect(flyoutBox.y, `${modelName} flyout top`).toBeGreaterThanOrEqual(0);
+        expect(flyoutBox.y + flyoutBox.height, `${modelName} flyout bottom`).toBeLessThanOrEqual(
+          660,
+        );
+        expect(
+          flyoutBox.y + flyoutBox.height,
+          `${modelName} flyout stays above composer controls`,
+        ).toBeLessThanOrEqual(popBox.y + popBox.height + 1);
+      }
+    }
+
+    // Bottom-most row flyout remains clickable to select an effort level
+    await flyout.getByRole("button", { name: /Extra High/ }).click();
+    await expect(modelPopover).toBeHidden();
+    await expect.poll(async () => (await harness.getToolCalls("set_worker_config")).length).toBe(1);
+    const cfgCalls = await harness.getToolCalls("set_worker_config");
+    expect(cfgCalls[0]?.args).toMatchObject({
+      worker_id: WORKER_AUTH.worker_id,
+      model: "gemini-hydrogen",
+      thought_level: "xhigh",
+    });
+
+    // Short viewport still keeps the bottom-most row flyout inside viewport bounds
+    await page.setViewportSize({ width: 480, height: 260 });
+    await harness.frame.locator("#modelPickerBtn").click();
+    await expect(modelPopover).toBeVisible();
+    await modelPopover.getByRole("button", { name: /Gemini Hydrogen/ }).hover();
+    await expect(flyout).toBeVisible();
+    const shortBox = await flyout.boundingBox();
+    expect(shortBox).not.toBeNull();
+    if (shortBox) {
+      expect(shortBox.y).toBeGreaterThanOrEqual(0);
+      expect(shortBox.y + shortBox.height).toBeLessThanOrEqual(260);
+    }
+    harness.assertHealthy();
+  });
+
   test("filters and routes @mentions via keyboard navigation", async ({ page }) => {
     const harness = await mountSidebar(page, {
       initialPoll: makePollPayload({
