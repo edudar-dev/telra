@@ -7,6 +7,7 @@ import {
   type AcpMcpServerHttp,
 } from "./acp-client.ts";
 import { loadAgentRole } from "./agent-roles.ts";
+import { truncateEventFields } from "./event-limits.ts";
 import { LoopbackMcpServer } from "./loopback-mcp.ts";
 import { applySessionUpdate } from "./session-updates.ts";
 import {
@@ -315,10 +316,11 @@ export class WorkerManager extends EventEmitter {
   }
 
   private appendEvent(worker: WorkerRecord, event: Omit<WorkerEvent, "seq" | "ts">): WorkerEvent {
+    const truncated = truncateEventFields(event);
     const full: WorkerEvent = {
       seq: worker.nextSeq++,
       ts: new Date().toISOString(),
-      ...event,
+      ...truncated,
     };
     worker.events.push(full);
     worker.updatedAt = full.ts;

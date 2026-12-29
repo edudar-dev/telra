@@ -13,6 +13,9 @@ export const DEFAULT_MAX_SPAWN_DEPTH = 2;
 export const DEFAULT_MAX_AUTO_MENTION_HOPS = 10;
 export const DEFAULT_ACP_REQUEST_TIMEOUT_MS = 30_000;
 
+// Applied to each bulky event field as the event is recorded.
+export const MAX_EVENT_FIELD_BYTES = 32 * 1024;
+
 export const VALID_WAIT_MODES = ["any", "until_message", "all_idle"] as const;
 export type WaitMode = (typeof VALID_WAIT_MODES)[number];
 
