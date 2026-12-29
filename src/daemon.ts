@@ -106,7 +106,17 @@ function probeUnixSocket(socketPath: string, timeoutMs = 1_000): Promise<SocketP
     const finish = (result: SocketProbeResult) => {
       if (settled) return;
       settled = true;
-      socket.destroy();
+      if (result.status === "live") {
+        // Send a clean FIN rather than RST so a live server does not hit ECONNRESET.
+        socket.removeAllListeners("timeout");
+        socket.removeAllListeners("error");
+        socket.on("error", () => {});
+        socket.resume();
+        socket.end();
+        socket.unref();
+      } else {
+        socket.destroy();
+      }
       resolve(result);
     };
     const socket = net.createConnection(socketPath);

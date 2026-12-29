@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { type ChildProcess, spawn } from "node:child_process";
 import fs from "node:fs";
 import net from "node:net";
+import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -27,8 +28,9 @@ const DAEMON_SCRIPT = path.resolve(
 );
 
 function makeRuntimeDir(prefix = "telra-c-"): string {
-  // Keep path short so Unix domain socket paths stay under the 100-byte limit.
-  return fs.mkdtempSync(path.join("/tmp", prefix));
+  // Keep path short on POSIX so Unix domain socket paths stay under the 100-byte limit.
+  const base = process.platform === "win32" ? os.tmpdir() : "/tmp";
+  return fs.mkdtempSync(path.join(base, prefix));
 }
 
 async function getDeadPid(): Promise<number> {
@@ -231,6 +233,7 @@ describe("daemon startup concurrency and locking", () => {
     const runtimeDir = makeRuntimeDir();
     const socketPath = getSocketPath(runtimeDir);
     const server = net.createServer((socket) => {
+      socket.on("error", () => {});
       socket.end("alive");
     });
     await new Promise<void>((resolve, reject) => {
