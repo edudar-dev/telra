@@ -196,10 +196,12 @@ export function buildPaneSummaryResult(
 export function buildPollEventsResult(ctx: PollEventsContext): PollEventsResult {
   const { scope, workers, availableConversations, focusFields, worker } =
     resolveScopedPaneState(ctx);
+  const inbox = ctx.mainInbox
+    .filter((m) => m.conversation_id === scope)
+    .map((m) => projectMainMessage(m, ctx.waiterDeliveredIds));
+  // The sidebar never acknowledges waiter-delivered messages, so they must not hold up the rest.
   const scopedMessages = sliceMessagesPage(
-    ctx.mainInbox
-      .filter((m) => m.conversation_id === scope)
-      .map((m) => projectMainMessage(m, ctx.waiterDeliveredIds)),
+    [...inbox.filter((m) => !m.delivered_to_waiter), ...inbox.filter((m) => m.delivered_to_waiter)],
     MAX_POLL_MESSAGES_BYTES,
   );
 
