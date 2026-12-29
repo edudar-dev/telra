@@ -1,5 +1,4 @@
 import { expect, test } from "@playwright/test";
-import { VERSION } from "../../src/version.ts";
 import {
   AUTH_EVENTS,
   FIXED_NOW,
@@ -8,15 +7,18 @@ import {
   WORKER_AUTH,
   WORKER_UI,
 } from "./fixtures.ts";
-import { mountSidebar } from "./host.ts";
+import { mountSidebar, SIDEBAR_VERSION } from "./host.ts";
 
 const HEALTHY_DIAGNOSTICS = {
-  mcp_version: VERSION,
-  daemon_version: VERSION,
+  mcp_version: SIDEBAR_VERSION,
+  daemon_version: SIDEBAR_VERSION,
   daemon_ok: true,
   daemon_pid: 4242,
   daemon_started_at: "2026-12-27T11:45:00.000Z",
 };
+
+// The build date follows the viewer's locale and time zone, so both are pinned.
+test.use({ locale: "en-US", timezoneId: "America/New_York" });
 
 test.describe("Telra About dialog", () => {
   test("opens from active sidebar, copies sanitized diagnostics, updates live, and restores focus on Escape", async ({
@@ -64,9 +66,9 @@ test.describe("Telra About dialog", () => {
     await trigger.click();
     await expect(dialog).toBeVisible();
     await expect(dialog.getByRole("heading", { name: "About Telra" })).toBeVisible();
-    await expect(dialog.locator("#aboutVersionValue")).toHaveText(VERSION);
+    await expect(dialog.locator("#aboutVersionValue")).toHaveText(SIDEBAR_VERSION);
     await expect(dialog.locator("#aboutBuildIdValue")).toHaveText("f0b953c");
-    await expect(dialog.locator("#aboutBuildDateValue")).toHaveText("2026-12-27 11:30 UTC");
+    await expect(dialog.locator("#aboutBuildDateValue")).toHaveText(/^Dec 27, 2026, 6:30\sAM EST$/);
     await expect(dialog.locator("#aboutConnectionBadge")).toHaveText("connected");
     await expect(dialog.locator("#aboutServerVersionBadge")).toHaveText("match");
     await expect(dialog.locator("#aboutDaemonBadge")).toHaveText("healthy · PID 4242");
@@ -93,7 +95,8 @@ test.describe("Telra About dialog", () => {
             ?.copied ?? "",
       );
     expect(copied).toContain("### Telra Diagnostics");
-    expect(copied).toContain(`Version: ${VERSION} (build f0b953c, 2026-12-27T11:30:00.000Z)`);
+    expect(copied).toMatch(/\(build f0b953c, Dec 27, 2026, 6:30\sAM EST\)/);
+    expect(copied).toContain(`Version: ${SIDEBAR_VERSION} (build f0b953c, `);
     expect(copied).toContain("Connection: connected");
     expect(copied).toContain("Scope source: host");
     expect(copied).toContain("Workers: 2 open (1 active)");

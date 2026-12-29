@@ -1,4 +1,5 @@
 {
   "commit": "$Format:%H$",
-  "date": "$Format:%cI$"
+  "date": "$Format:%cI$",
+  "describe": "$Format:%(describe:tags=true,match=v*)$"
 }

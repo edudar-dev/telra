@@ -7,8 +7,12 @@ import {
   makePollPayload,
 } from "./fixtures.ts";
 
+// Pinned so screenshots do not depend on the package version or on the commit being tagged.
+export const SIDEBAR_VERSION = "0.1.0-dev";
+
 const SIDEBAR_HTML = assembleSidebarHtml(undefined, {
   buildInfo: {
+    version: SIDEBAR_VERSION,
     buildId: "f0b953c",
     buildDate: "2026-12-27T11:30:00.000Z",
   },

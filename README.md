@@ -133,7 +133,7 @@ https://github.com/edudar-dev/telra/releases/latest/download/marketplace.json
 ```
 
 Or install straight from GitHub. This takes the current `main` branch, which may be ahead
-of the latest release:
+of the latest release. Such a build reports its version as `<version>-dev`:
 
 ```bash
 agy plugin install https://github.com/edudar-dev/telra
