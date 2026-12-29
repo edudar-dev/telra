@@ -16,7 +16,7 @@ async function loadAboutModule() {
   const url = new URL("../ui/scripts/about.js", import.meta.url).href;
   return (await import(url)) as {
     sanitizeDiagnosticText: (raw: unknown, maxLength?: number) => string;
-    formatBuildDate: (iso: string) => string;
+    formatBuildDate: (iso: string, zone?: { locale?: string; timeZone?: string }) => string;
     computeConnectionState: (
       isConnected: boolean,
       initError: string | null,
@@ -226,7 +226,14 @@ describe("ui/scripts/about.js helpers", () => {
     assert.equal(about.hasVersionMismatch("0.1.0", "0.2.0"), true);
     assert.equal(about.hasVersionMismatch("0.1.0", null), false);
 
-    assert.equal(about.formatBuildDate("2026-12-27T11:30:45.000Z"), "2026-12-27 11:30 UTC");
+    const iso = "2026-12-27T11:30:45.000Z";
+    const newYork = { locale: "en-US", timeZone: "America/New_York" };
+    assert.match(about.formatBuildDate(iso, newYork), /^Dec 27, 2026, 6:30\sAM EST$/);
+    const berlin = { locale: "de-DE", timeZone: "Europe/Berlin" };
+    assert.match(about.formatBuildDate(iso, berlin), /^27\. Dez\. 2026, 12:30 MEZ$/);
+    // With no zone given, the machine's own locale and time zone apply.
+    const { locale, timeZone } = new Intl.DateTimeFormat().resolvedOptions();
+    assert.equal(about.formatBuildDate(iso), about.formatBuildDate(iso, { locale, timeZone }));
     assert.equal(about.formatBuildDate(""), "Unknown");
 
     const nowMs = Date.parse("2026-12-27T12:00:00.000Z");
@@ -265,7 +272,8 @@ describe("ui/scripts/about.js helpers", () => {
 
     const md = about.formatDiagnosticsMarkdown(snap);
     assert.match(md, /### Telra Diagnostics/);
-    assert.match(md, /Version: 0\.1\.0 \(build f0b953c, 2026-12-27T11:30:00\.000Z\)/);
+    const built = about.formatBuildDate("2026-12-27T11:30:00.000Z");
+    assert.ok(md.includes(`Version: 0.1.0 (build f0b953c, ${built})`), md);
     assert.match(md, /mismatch \(UI 0\.1\.0, MCP 0\.2\.0, daemon 0\.1\.0\)/);
     assert.match(md, /Connection: connected/);
     assert.match(md, /Daemon: unknown \(started 2026-12-27T11:00:00\.000Z\)/);

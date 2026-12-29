@@ -29,13 +29,20 @@ export function sanitizeDiagnosticText(raw, maxLength = DIAG_ERROR_MAX_LENGTH) {
   return text;
 }
 
-export function formatBuildDate(iso) {
+// The viewer's own locale and time zone unless given; the zone name keeps pasted text unambiguous.
+export function formatBuildDate(iso, { locale, timeZone } = {}) {
   if (!iso || typeof iso !== "string") return "Unknown";
   const ms = Date.parse(iso);
   if (!Number.isFinite(ms)) return iso;
-  const d = new Date(ms);
-  const pad = (n) => String(n).padStart(2, "0");
-  return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())} ${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())} UTC`;
+  return new Date(ms).toLocaleString(locale, {
+    timeZone,
+    year: "numeric",
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+    timeZoneName: "short",
+  });
 }
 
 export function computeConnectionState(isConnected, initError, pollErrorCount, pollStale = false) {
@@ -121,7 +128,7 @@ export function buildDiagnosticsSnapshot(input) {
 
 export function formatDiagnosticsMarkdown(snap) {
   const versionLine = snap.buildDate
-    ? `${snap.version} (build ${snap.buildId}, ${snap.buildDate})`
+    ? `${snap.version} (build ${snap.buildId}, ${snap.buildDateLabel})`
     : `${snap.version} (build ${snap.buildId})`;
   const serverParts = [];
   if (snap.mcpVersion) serverParts.push(`MCP ${snap.mcpVersion}`);
@@ -201,9 +208,6 @@ function renderAboutDialog() {
   setAboutText("aboutVersionValue", snap.version);
   setAboutText("aboutBuildIdValue", snap.buildId);
   setAboutText("aboutBuildDateValue", snap.buildDateLabel);
-  if (els.aboutBuildDateValue && snap.buildDate) {
-    els.aboutBuildDateValue.title = snap.buildDate;
-  }
 
   const connLevel =
     snap.connectionState === "connected"
