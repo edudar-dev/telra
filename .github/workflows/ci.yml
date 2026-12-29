@@ -166,23 +166,22 @@ jobs:
         run: |
           $ErrorActionPreference = "Stop"
 
-          # Restrict PATH to Node.js and Windows system dirs only (no Git for Windows, MSYS, or WSL).
+          # Restrict PATH to Node.js and Windows system dirs only (no Git for Windows or MSYS),
+          # and prepend a failing bash.cmd trap (System32 can contain the WSL bash.exe stub).
           $nodeDir = Split-Path -Parent (Get-Command node).Source
           $sysRoot = $env:SystemRoot
-          $env:PATH = "$nodeDir;$sysRoot\System32;$sysRoot;$sysRoot\System32\Wbem;$sysRoot\System32\WindowsPowerShell\v1.0"
-          if (Get-Command bash -ErrorAction SilentlyContinue) {
-            throw "Expected bash to be absent from PATH"
-          }
-          cmd.exe /c "where bash" 2>$null | Out-Null
-          if ($LASTEXITCODE -eq 0) {
-            throw "Expected cmd.exe 'where bash' to fail"
-          }
-
           $dist = Join-Path $env:RUNNER_TEMP "telra-dist"
           $work = Join-Path $env:RUNNER_TEMP ("telra win test " + [guid]::NewGuid().ToString("N"))
+          $trapDir = Join-Path $work "no-bash-trap"
           $plugin = Join-Path $work "plugins\telra"
           $runtime = Join-Path $work "run"
-          New-Item -ItemType Directory -Force -Path $plugin, $runtime | Out-Null
+          New-Item -ItemType Directory -Force -Path $trapDir, $plugin, $runtime | Out-Null
+          "@echo off`r`necho ERROR: bash was invoked 1>&2`r`nexit /b 99`r`n" | Set-Content -Path (Join-Path $trapDir "bash.cmd") -Encoding ASCII
+          $env:PATH = "$trapDir;$nodeDir;$sysRoot\System32;$sysRoot;$sysRoot\System32\Wbem;$sysRoot\System32\WindowsPowerShell\v1.0"
+          $bashHit = (Get-Command bash).Source
+          if ($bashHit -ne (Join-Path $trapDir "bash.cmd")) {
+            throw "Expected bash trap to shadow any system bash, got: $bashHit"
+          }
 
           try {
             $pkg = Get-Content (Join-Path $PWD "package.json") -Raw | ConvertFrom-Json
