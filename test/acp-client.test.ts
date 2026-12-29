@@ -369,4 +369,23 @@ describe("resolveSpawnCommand", () => {
       windowsVerbatimArguments: true,
     });
   });
+
+  it("prefers PATHEXT match over sibling extensionless file when command has a directory", () => {
+    const extensionless = "C:\\Users\\dev\\AppData\\Roaming\\npm\\agy";
+    const cmdShim = `${extensionless}.cmd`;
+    const files = new Set([extensionless.toLowerCase(), cmdShim.toLowerCase()]);
+    const resolved = resolveSpawnCommand(extensionless, ["acp", "C:\\My Dir\\"], {
+      platform: "win32",
+      env: {
+        PATHEXT: ".EXE;.CMD",
+        ComSpec: "C:\\Windows\\System32\\cmd.exe",
+      },
+      isFile: (candidate) => files.has(candidate.toLowerCase()),
+    });
+    assert.deepEqual(resolved, {
+      command: "C:\\Windows\\System32\\cmd.exe",
+      args: ["/d", "/s", "/c", `"${extensionless}.CMD acp "C:\\My Dir\\\\""`],
+      windowsVerbatimArguments: true,
+    });
+  });
 });

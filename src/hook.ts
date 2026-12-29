@@ -119,10 +119,11 @@ function isMainModule(metaUrl: string): boolean {
   const entry = process.argv[1];
   if (!entry) return false;
   const self = fileURLToPath(metaUrl);
+  const normalize = (p: string): string => (process.platform === "win32" ? p.toLowerCase() : p);
   try {
-    return fs.realpathSync(entry) === fs.realpathSync(self);
+    return normalize(fs.realpathSync.native(entry)) === normalize(fs.realpathSync.native(self));
   } catch {
-    return path.resolve(entry) === self;
+    return normalize(path.resolve(entry)) === normalize(self);
   }
 }
 

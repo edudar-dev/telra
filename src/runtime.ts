@@ -51,10 +51,14 @@ function assertOwnedByCurrentUser(dir: string): void {
   }
 }
 
+function windowsSystemBinary(name: string): string {
+  return path.join(process.env.SystemRoot ?? "C:\\Windows", "System32", name);
+}
+
 function restrictWindowsDirAcl(dir: string): void {
   let principal = "";
   try {
-    const out = execFileSync("whoami", ["/user", "/fo", "csv", "/nh"], {
+    const out = execFileSync(windowsSystemBinary("whoami.exe"), ["/user", "/fo", "csv", "/nh"], {
       encoding: "utf8",
       stdio: ["ignore", "pipe", "ignore"],
       windowsHide: true,
@@ -75,7 +79,7 @@ function restrictWindowsDirAcl(dir: string): void {
   if (!principal) return;
   try {
     execFileSync(
-      "icacls",
+      windowsSystemBinary("icacls.exe"),
       [
         dir,
         "/inheritance:r",

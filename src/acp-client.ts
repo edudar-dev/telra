@@ -24,8 +24,10 @@ function quoteCmdArg(arg: string): string {
     throw new Error("Refusing to pass newline argument to Windows command wrapper");
   }
   if (!arg) return '""';
+  // Note: double quotes do not prevent %VAR% expansion in cmd.exe.
   if (!/[\s"&|<>^()%!]/.test(arg)) return arg;
-  return `"${arg.replace(/"/g, '""')}"`;
+  const escaped = arg.replace(/(\\+)(?="|$)/g, "$1$1").replace(/"/g, '""');
+  return `"${escaped}"`;
 }
 
 /**
@@ -58,13 +60,11 @@ export function resolveSpawnCommand(
       .map((ext) => ext.trim())
       .filter(Boolean);
     if (hasDir) {
-      if (!isFile(command)) {
-        for (const ext of pathext) {
-          const candidate = `${command}${ext}`;
-          if (isFile(candidate)) {
-            resolved = candidate;
-            break;
-          }
+      for (const ext of pathext) {
+        const candidate = `${command}${ext}`;
+        if (isFile(candidate)) {
+          resolved = candidate;
+          break;
         }
       }
     } else {
