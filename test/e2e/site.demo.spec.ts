@@ -87,6 +87,16 @@ test.describe("without scripts", () => {
   });
 });
 
+test("shows the example call of the open tab", async ({ page }) => {
+  await openDemo(page);
+  await expect(page.locator('.tool-call[data-worker="auth"]')).toBeVisible();
+
+  await openTab(page, "ui-polisher");
+
+  await expect(page.locator('.tool-call[data-worker="ui"]')).toBeVisible();
+  await expect(page.locator('.tool-call[data-worker="auth"]')).toBeHidden();
+});
+
 test("keeps a worker closed when its turn would have ended later", async ({ page }) => {
   await openDemo(page);
   const tabs = sidebar(page).locator("#switcher .pill");

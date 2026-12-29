@@ -41,5 +41,8 @@ export const sidebarStyles = `
 .pane.live iframe { opacity: 1; }
 .pane.live picture { visibility: hidden; }
 .legend { margin-top: 1rem; font-size: .94rem; }
+@media screen {
+  ${WORKERS.map(({ id }) => `main:has(#worker-${id}:not(:checked)) [data-worker="${id}"] { display: none; }`).join("\n  ")}
+}
 @media print { .pane iframe { display: none; } .pane.live picture { visibility: visible; } }
 `;
