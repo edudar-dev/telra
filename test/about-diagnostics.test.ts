@@ -39,7 +39,7 @@ describe("build info and sidebar injection", () => {
         fallbackDate: "2026-12-28T12:00:00.000Z",
       });
       assert.deepEqual(fallback, {
-        version: "1.2.3",
+        version: "1.2.3-dev",
         buildId: "dev",
         buildDate: "2026-12-28T12:00:00.000Z",
       });
@@ -51,7 +51,7 @@ describe("build info and sidebar injection", () => {
         fallbackDate: "2026-12-28T12:00:00.000Z",
       });
       assert.deepEqual(overridden, {
-        version: "1.2.3",
+        version: "1.2.3-dev",
         buildId: "abc1234",
         buildDate: "2026-12-27T01:02:03Z",
       });
@@ -64,27 +64,59 @@ describe("build info and sidebar injection", () => {
     const install = fs.mkdtempSync(path.join(os.tmpdir(), "telra-stamped-"));
     try {
       fs.mkdirSync(path.join(install, "src"));
-      const writeStamp = (commit: string, date: string) =>
+      const writeStamp = (commit: string, date: string, describe = "") =>
         fs.writeFileSync(
           path.join(install, "src", "build-stamp.json"),
-          JSON.stringify({ commit, date }),
+          JSON.stringify({ commit, date, describe }),
         );
       const resolve = (env: NodeJS.ProcessEnv = {}) =>
         resolveBuildInfo({ version: "1.2.3", cwd: install, env, fallbackDate: "fallback" });
 
       writeStamp("0123456789abcdef0123456789abcdef01234567", "2026-12-20T10:00:00+01:00");
       assert.deepEqual(resolve(), {
-        version: "1.2.3",
+        version: "1.2.3-dev",
         buildId: "0123456",
         buildDate: "2026-12-20T10:00:00+01:00",
       });
       assert.equal(resolve({ TELRA_BUILD_ID: "override" }).buildId, "override");
 
+      const commit = "0123456789abcdef0123456789abcdef01234567";
+      const versionFor = (describe: string) => {
+        writeStamp(commit, "2026-12-20T10:00:00+01:00", describe);
+        return resolve().version;
+      };
+      assert.equal(versionFor("v1.2.3"), "1.2.3");
+      assert.equal(versionFor("v1.2.3-4-g0123456"), "1.2.3-dev");
+      assert.equal(versionFor("v1.2.2"), "1.2.3-dev");
+
       // A checkout holds the placeholders git archive would have replaced.
       writeStamp("$Format:%H$", "$Format:%cI$");
-      assert.deepEqual(resolve(), { version: "1.2.3", buildId: "dev", buildDate: "fallback" });
+      assert.deepEqual(resolve(), { version: "1.2.3-dev", buildId: "dev", buildDate: "fallback" });
     } finally {
       fs.rmSync(install, { recursive: true, force: true });
+    }
+  });
+
+  it("shows the plain version only in a checkout of the matching tag", () => {
+    const repo = fs.mkdtempSync(path.join(os.tmpdir(), "telra-tagged-"));
+    try {
+      const git = (...args: string[]) =>
+        execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", ...args], {
+          cwd: repo,
+        });
+      const commit = () => git("commit", "-q", "--no-gpg-sign", "--allow-empty", "-m", "x");
+      const version = () => resolveBuildInfo({ version: "1.2.3", cwd: repo, env: {} }).version;
+      git("init", "-q");
+      commit();
+      assert.equal(version(), "1.2.3-dev");
+      git("tag", "--no-sign", "v1.2.2");
+      assert.equal(version(), "1.2.3-dev");
+      git("tag", "--no-sign", "v1.2.3");
+      assert.equal(version(), "1.2.3");
+      commit();
+      assert.equal(version(), "1.2.3-dev");
+    } finally {
+      fs.rmSync(repo, { recursive: true, force: true });
     }
   });
 

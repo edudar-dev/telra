@@ -10,8 +10,10 @@ Release with these assets:
 | `SHA256SUMS.txt`      | Checksum of the zip                                              |
 | `marketplace.json`    | Catalog users add to Antigravity; pins the zip by URL and SHA256 |
 
-`git archive` writes the released commit and its date into `src/build-stamp.json`
-(`export-subst` in `.gitattributes`), which the About dialog shows.
+`git archive` writes the released commit, its date and its `git describe` result into
+`src/build-stamp.json` (`export-subst` in `.gitattributes`). The About dialog shows the
+commit and date. The plain version is shown only for a commit tagged `v<version>`; any
+other build, including a dry run, reports `<version>-dev`.
 
 ## Distribution channels
 

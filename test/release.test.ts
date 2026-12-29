@@ -93,10 +93,11 @@ describe("release build", () => {
     const info = resolveBuildInfo({ cwd: pluginDir, env: {}, fallbackDate: "fallback" });
     assert.equal(info.buildId, commit.slice(0, 7));
     assert.equal(info.buildDate, date);
+    assert.equal(info.version, resolveBuildInfo({ version: VERSION, cwd: ROOT, env: {} }).version);
   });
 
   it("runs once unpacked outside the repository", () => {
-    smokeRelease(release.archive, VERSION);
+    smokeRelease(release.archive, resolveBuildInfo({ version: VERSION, env: {} }).version);
   });
 
   it("fails the smoke test when the archive reports another version", () => {

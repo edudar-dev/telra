@@ -6,11 +6,10 @@ import { fileURLToPath } from "node:url";
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const STARTUP_ISO = new Date().toISOString();
 const SHORT_SHA_LENGTH = 7;
-
-/** The plugin version. `package.json` is the single source; releases check the rest against it. */
-export const VERSION: string = readPackageVersion(new URL("../package.json", import.meta.url));
+const UNRELEASED_SUFFIX = "-dev";
 
 export interface BuildInfo {
+  /** The `package.json` version, suffixed `-dev` unless the commit is tagged `v<version>`. */
   version: string;
   buildId: string;
   buildDate: string;
@@ -44,27 +43,38 @@ function isRepositoryRoot(dir: string): boolean {
 }
 
 // `git archive` fills this file in (see .gitattributes); a checkout keeps the placeholders.
-function readBuildStamp(dir: string): { buildId: string; buildDate: string } | null {
+function readBuildStamp(
+  dir: string,
+): { buildId: string; buildDate: string; describe: string } | null {
   const file = path.join(dir, "src", "build-stamp.json");
   if (!fs.existsSync(file)) return null;
-  const { commit, date } = JSON.parse(fs.readFileSync(file, "utf8")) as {
+  const { commit, date, describe } = JSON.parse(fs.readFileSync(file, "utf8")) as {
     commit: string;
     date: string;
+    describe: string;
   };
   if (!/^[0-9a-f]{40,}$/.test(commit)) return null;
-  return { buildId: commit.slice(0, SHORT_SHA_LENGTH), buildDate: date };
+  return { buildId: commit.slice(0, SHORT_SHA_LENGTH), buildDate: date, describe };
 }
 
 export function resolveBuildInfo(
   options: { version?: string; cwd?: string; env?: NodeJS.ProcessEnv; fallbackDate?: string } = {},
 ): BuildInfo {
-  const version = options.version ?? VERSION;
+  const packageVersion =
+    options.version ?? readPackageVersion(new URL("../package.json", import.meta.url));
   const cwd = options.cwd ?? REPO_ROOT;
   const env = options.env ?? process.env;
   const fallbackDate = options.fallbackDate ?? STARTUP_ISO;
 
   const stamp = readBuildStamp(cwd);
   const git = isRepositoryRoot(cwd) ? (args: string[]) => runGit(args, cwd) : () => "";
+
+  const tag = `v${packageVersion}`;
+  // A tag that cannot be seen (not fetched, no git, no stamp) counts as not released.
+  const released = stamp
+    ? stamp.describe === tag
+    : git(["tag", "--points-at", "HEAD"]).split("\n").includes(tag);
+  const version = released ? packageVersion : `${packageVersion}${UNRELEASED_SUFFIX}`;
 
   const envBuildId = env.TELRA_BUILD_ID?.trim();
   const buildId =
@@ -88,3 +98,6 @@ export function getBuildInfo(): BuildInfo {
   }
   return cachedBuildInfo;
 }
+
+/** The version the running product reports, resolved once at startup. */
+export const VERSION: string = getBuildInfo().version;
