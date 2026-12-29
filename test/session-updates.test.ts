@@ -215,3 +215,42 @@ describe("applySessionUpdate tool title preservation", () => {
     assert.equal(events[1]?.title, "Anonymous step");
   });
 });
+
+describe("buildWorkerResult turn selection", () => {
+  it("returns only the latest completed turn by default and joins all turns when allTurns is true", () => {
+    const worker = createWorkerFixture();
+    worker.status = "idle";
+    worker.inFlightPrompts = 0;
+    assert.equal(buildWorkerResult(worker, []).final_message, "");
+
+    worker.assistantChunks = ["turn:one", "turn:two\nline-two"];
+    assert.equal(buildWorkerResult(worker, []).final_message, "turn:two\nline-two");
+    assert.equal(buildWorkerResult(worker, [], 1).final_message, "line-two");
+    assert.equal(
+      buildWorkerResult(worker, [], undefined, undefined, true).final_message,
+      "turn:one\n\nturn:two\nline-two",
+    );
+    assert.equal(
+      buildWorkerResult(worker, [], 3, undefined, true).final_message,
+      "\nturn:two\nline-two",
+    );
+  });
+
+  it("returns in-progress turn text when non-blank and falls back to the last completed turn before any text arrives", () => {
+    const worker = createWorkerFixture();
+    worker.assistantChunks = ["turn:one"];
+
+    worker.currentTurnText = "";
+    assert.equal(buildWorkerResult(worker, []).final_message, "turn:one");
+
+    worker.currentTurnText = "   \n  ";
+    assert.equal(buildWorkerResult(worker, []).final_message, "turn:one");
+
+    worker.currentTurnText = "partial two";
+    assert.equal(buildWorkerResult(worker, []).final_message, "partial two");
+    assert.equal(
+      buildWorkerResult(worker, [], undefined, undefined, true).final_message,
+      "turn:one\n\npartial two",
+    );
+  });
+});

@@ -132,8 +132,68 @@ describe("telra state machine", () => {
 
       await waitForStatus(manager, spawned.worker_id, "idle");
       const res = manager.getWorkerResult(spawned.worker_id);
-      assert.match(res.final_message, /\[cancelled\]/);
+      assert.doesNotMatch(res.final_message, /\[cancelled\]/);
       assert.match(res.final_message, /echo:replacement-task/);
+
+      const allTurnsRes = manager.getWorkerResult(spawned.worker_id, undefined, undefined, true);
+      assert.match(allTurnsRes.final_message, /\[cancelled\]/);
+      assert.match(allTurnsRes.final_message, /echo:replacement-task/);
+    } finally {
+      await manager.shutdown();
+    }
+  });
+
+  it("returns only the latest turn by default across follow-ups and mid-turn streaming, and supports allTurns", async () => {
+    const manager = createManager();
+    try {
+      const spawned = await manager.spawnWorker({
+        name: "turns-test",
+        prompt: "[REPLY:turn:one\nline-1b]",
+      });
+      await waitForStatus(manager, spawned.worker_id, "idle");
+      assert.equal(manager.getWorkerResult(spawned.worker_id).final_message, "turn:one\nline-1b");
+
+      await manager.followUpWorker(spawned.worker_id, "[REPLY:turn:two\nline-2b]");
+      await waitForStatus(manager, spawned.worker_id, "idle");
+
+      const latest = manager.getWorkerResult(spawned.worker_id);
+      assert.equal(latest.final_message, "turn:two\nline-2b");
+      assert.equal(manager.getWorkerResult(spawned.worker_id, 1).final_message, "line-2b");
+
+      const full = manager.getWorkerResult(spawned.worker_id, undefined, undefined, true);
+      assert.equal(full.final_message, "turn:one\nline-1b\n\nturn:two\nline-2b");
+
+      // While a third turn is actively streaming text, default shows only the in-progress turn
+      let onEvent: ((id: string, ev: { type: string; text?: string }) => void) | undefined;
+      let timer: NodeJS.Timeout | undefined;
+      const workingChunk = new Promise<void>((resolve, reject) => {
+        timer = setTimeout(() => {
+          reject(new Error("Timed out waiting for mid-turn assistant_chunk"));
+        }, 3_000);
+        onEvent = (id: string, ev: { type: string; text?: string }) => {
+          if (
+            id === spawned.worker_id &&
+            ev.type === "assistant_chunk" &&
+            ev.text === "working..."
+          ) {
+            resolve();
+          }
+        };
+        manager.on("worker_event", onEvent);
+      });
+      try {
+        await manager.followUpWorker(spawned.worker_id, "[SLOW_TASK]");
+        await workingChunk;
+      } finally {
+        if (timer) clearTimeout(timer);
+        if (onEvent) manager.off("worker_event", onEvent);
+      }
+      const midLatest = manager.getWorkerResult(spawned.worker_id);
+      assert.equal(midLatest.status, "running");
+      assert.equal(midLatest.final_message, "working...");
+
+      const midFull = manager.getWorkerResult(spawned.worker_id, undefined, undefined, true);
+      assert.equal(midFull.final_message, "turn:one\nline-1b\n\nturn:two\nline-2b\n\nworking...");
     } finally {
       await manager.shutdown();
     }

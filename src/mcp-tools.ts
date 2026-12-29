@@ -105,7 +105,7 @@ export const TOOLS: ToolDefinition[] = [
     name: "get_worker_result",
     title: "Get Worker Result",
     description:
-      "Fetch a worker's final assistant message, modified files/tool summary, and error/warning state without dumping raw streaming logs.",
+      "Fetch a worker's latest turn assistant text (in-progress text while running, or all turns joined with blank lines when all_turns is true), modified files/tool summary, and error/warning state without dumping raw streaming logs.",
     inputSchema: {
       type: "object",
       properties: {
@@ -115,6 +115,12 @@ export const TOOLS: ToolDefinition[] = [
           type: "integer",
           minimum: 1,
           description: "Optional maximum trailing lines of final_message to return.",
+        },
+        all_turns: {
+          type: "boolean",
+          default: false,
+          description:
+            "Optional. When true, return assistant text from all turns joined with blank lines instead of only the latest turn.",
         },
       },
       required: ["worker_id"],

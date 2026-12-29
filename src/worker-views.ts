@@ -222,15 +222,20 @@ export function buildWorkerResult(
   mainInbox: readonly MainInboxMessage[],
   tailLines?: number,
   waiterDeliveredIds?: ReadonlySet<string>,
+  allTurns = false,
 ): WorkerResultPayload {
-  const combined =
-    worker.currentTurnText.trim().length > 0
+  const hasCurrentTurn = worker.currentTurnText.trim().length > 0;
+  const rawMessage = allTurns
+    ? hasCurrentTurn
       ? [...worker.assistantChunks, worker.currentTurnText].join("\n\n")
-      : worker.assistantChunks.join("\n\n");
+      : worker.assistantChunks.join("\n\n")
+    : hasCurrentTurn
+      ? worker.currentTurnText
+      : (worker.assistantChunks.at(-1) ?? "");
 
-  let finalMessage = combined;
+  let finalMessage = rawMessage;
   if (typeof tailLines === "number" && tailLines > 0) {
-    const lines = combined.split("\n");
+    const lines = rawMessage.split("\n");
     if (lines.length > tailLines) {
       finalMessage = lines.slice(lines.length - tailLines).join("\n");
     }

@@ -186,11 +186,12 @@ export async function handleToolCall(
     case "get_worker_result": {
       const workerId = encodeURIComponent(args.worker_id as string);
       const tail = typeof args.tail_lines === "number" ? `&tail_lines=${args.tail_lines}` : "";
+      const allTurns = args.all_turns === true ? "&all_turns=true" : "";
       const convParam = `&conversation_id=${encodeURIComponent(conversationId)}`;
       const res = await daemonHttpRequest<WorkerResultPayload>(
         info,
         "GET",
-        `/result?worker_id=${workerId}${tail}${convParam}`,
+        `/result?worker_id=${workerId}${tail}${allTurns}${convParam}`,
       );
       if (res.status >= 400) return toolError(res.data);
       return {
