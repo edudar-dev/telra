@@ -534,3 +534,10 @@
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
+
+.perm-opt:focus-visible,
+.popover-row:focus-visible {
+  background: var(--bg-tertiary);
+  outline: 2px solid var(--text-primary);
+  outline-offset: -2px;
+}
