@@ -1,6 +1,7 @@
-import { jsonByteLength, sliceEventsPage } from "./event-limits.ts";
+import { jsonByteLength, sliceEventsPage, sliceMessagesPage } from "./event-limits.ts";
 import {
   MAX_POLL_EVENTS_BYTES,
+  MAX_POLL_MESSAGES_BYTES,
   MAX_TOOL_RESULT_BYTES,
   normalizeConversationId,
   type CompactWorkerSummary,
@@ -138,10 +139,9 @@ export interface PollEventsContext {
   conversationId?: string;
   focusSeq?: number;
   focusConversationId?: string | null;
-  maxEventsBytes?: number;
 }
 
-function resolveScopedPaneState(ctx: Omit<PollEventsContext, "sinceSeq" | "maxEventsBytes">) {
+function resolveScopedPaneState(ctx: Omit<PollEventsContext, "sinceSeq">) {
   const scope = normalizeConversationId(ctx.conversationId);
   const availableConversations = scope
     ? undefined
@@ -180,7 +180,7 @@ function resolveScopedPaneState(ctx: Omit<PollEventsContext, "sinceSeq" | "maxEv
 }
 
 export function buildPaneSummaryResult(
-  ctx: Omit<PollEventsContext, "sinceSeq" | "maxEventsBytes">,
+  ctx: Omit<PollEventsContext, "sinceSeq">,
 ): PaneSummaryResult {
   const { scope, workers, availableConversations, focusFields, worker } =
     resolveScopedPaneState(ctx);
@@ -196,9 +196,12 @@ export function buildPaneSummaryResult(
 export function buildPollEventsResult(ctx: PollEventsContext): PollEventsResult {
   const { scope, workers, availableConversations, focusFields, worker } =
     resolveScopedPaneState(ctx);
-  const scopedMessages = ctx.mainInbox
-    .filter((m) => m.conversation_id === scope)
-    .map((m) => projectMainMessage(m, ctx.waiterDeliveredIds));
+  const scopedMessages = sliceMessagesPage(
+    ctx.mainInbox
+      .filter((m) => m.conversation_id === scope)
+      .map((m) => projectMainMessage(m, ctx.waiterDeliveredIds)),
+    MAX_POLL_MESSAGES_BYTES,
+  );
 
   if (!worker) {
     return {
@@ -227,33 +230,30 @@ export function buildPollEventsResult(ctx: PollEventsContext): PollEventsResult 
     ts: p.ts,
   }));
 
-  const basePayload: PollEventsResult = {
+  const lastSeq = Math.max(effectiveSinceSeq, worker.nextSeq - 1);
+  const payload: PollEventsResult = {
     conversation_id: scope || null,
     workers,
     active_worker_id: worker.workerId,
     events: [],
     pending_permissions: pendingPermissions,
-    next_seq: Math.max(effectiveSinceSeq, worker.nextSeq - 1),
-    has_more: true,
+    next_seq: lastSeq,
+    has_more: false,
     main_messages: scopedMessages,
     ...(availableConversations ? { available_conversations: availableConversations } : {}),
     ...focusFields,
   };
-  const baseBytes = jsonByteLength(basePayload);
-  const requestedCap = ctx.maxEventsBytes ?? MAX_POLL_EVENTS_BYTES;
-  const maxEventsBytes = Math.max(
-    512,
-    Math.min(requestedCap, MAX_TOOL_RESULT_BYTES - baseBytes - POLL_RESPONSE_HEADROOM_BYTES),
+  // Events get whatever the rest of the result leaves free.
+  const eventsBudget = Math.min(
+    MAX_POLL_EVENTS_BYTES,
+    MAX_TOOL_RESULT_BYTES - jsonByteLength(payload) - POLL_RESPONSE_HEADROOM_BYTES,
   );
-  const { page, hasMore } = sliceEventsPage(remainingEvents, maxEventsBytes);
-  const lastPageEvent = page.at(-1);
-  const nextSeq =
-    hasMore && lastPageEvent ? lastPageEvent.seq : Math.max(effectiveSinceSeq, worker.nextSeq - 1);
+  const { page, hasMore } = sliceEventsPage(remainingEvents, Math.max(512, eventsBudget));
 
   return {
-    ...basePayload,
+    ...payload,
     events: page,
-    next_seq: nextSeq,
+    next_seq: hasMore ? (page.at(-1)?.seq ?? lastSeq) : lastSeq,
     has_more: hasMore,
   };
 }
