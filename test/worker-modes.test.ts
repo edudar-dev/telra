@@ -3,9 +3,11 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
+import { daemonHttpRequest } from "../src/daemon-client.ts";
+import { startDaemon } from "../src/daemon.ts";
 import { WorkerError } from "../src/types.ts";
 import type { WorkerRegistry } from "../src/worker-registry.ts";
-import { createManager, waitForStatus } from "./helpers/worker-test-utils.ts";
+import { createManager, MOCK_ACP, waitForStatus } from "./helpers/worker-test-utils.ts";
 
 describe("worker mode enforcement", () => {
   it("rejects spawn without sending prompt when mode cannot be applied and keeps model/thought_level as warnings", async () => {
@@ -196,6 +198,118 @@ rl.on("line", (line) => {
       assert.equal(manager.listWorkers("conv-parent-mode").length, 1);
     } finally {
       await manager.shutdown();
+    }
+  });
+
+  it("rejects invalid mode for root workers at spawn, in setWorkerConfig, and over daemon HTTP", async () => {
+    const manager = createManager();
+    try {
+      await assert.rejects(
+        () => manager.spawnWorker({ conversation_id: "conv-m", prompt: "hi", mode: "bogus" }),
+        (err: unknown) =>
+          err instanceof WorkerError &&
+          err.code === "INVALID_INPUT" &&
+          err.statusCode === 400 &&
+          /mode/.test(err.message),
+      );
+      for (const protoMode of ["toString", "constructor", "__proto__"]) {
+        await assert.rejects(
+          () => manager.spawnWorker({ conversation_id: "conv-m", prompt: "hi", mode: protoMode }),
+          (err: unknown) =>
+            err instanceof WorkerError &&
+            err.code === "INVALID_INPUT" &&
+            err.statusCode === 400 &&
+            /mode/.test(err.message),
+        );
+      }
+      assert.equal(manager.listWorkers("conv-m").length, 0);
+
+      const spawned = await manager.spawnWorker({
+        conversation_id: "conv-m",
+        prompt: "hi",
+        mode: "plan",
+      });
+      await waitForStatus(manager, spawned.worker_id, "idle");
+
+      await assert.rejects(
+        () =>
+          manager.setWorkerConfig(
+            spawned.worker_id,
+            { model: "should-not-apply", mode: "toString" },
+            "conv-m",
+          ),
+        (err: unknown) =>
+          err instanceof WorkerError &&
+          err.code === "INVALID_INPUT" &&
+          err.statusCode === 400 &&
+          /mode/.test(err.message),
+      );
+
+      await assert.rejects(
+        () =>
+          manager.setWorkerConfig(
+            spawned.worker_id,
+            { model: "should-not-apply", mode: "bogus" },
+            "conv-m",
+          ),
+        (err: unknown) =>
+          err instanceof WorkerError &&
+          err.code === "INVALID_INPUT" &&
+          err.statusCode === 400 &&
+          /mode/.test(err.message),
+      );
+      const after = manager.listWorkers("conv-m").find((w) => w.worker_id === spawned.worker_id);
+      assert.equal(after?.mode, "plan");
+      assert.equal(after?.model, "");
+    } finally {
+      await manager.shutdown();
+    }
+
+    const runtimeDir = fs.mkdtempSync(path.join(os.tmpdir(), "telra-daemon-mode-"));
+    const daemon = await startDaemon({
+      runtimeDir,
+      acpCommand: process.execPath,
+      acpArgs: [MOCK_ACP],
+      sandbox: false,
+      writeRuntimeFile: false,
+    });
+    try {
+      const badSpawn = await daemonHttpRequest<{ error?: { code?: string; message?: string } }>(
+        daemon.info,
+        "POST",
+        "/workers/spawn",
+        { conversation_id: "conv-h", prompt: "hi", mode: "bogus" },
+      );
+      assert.equal(badSpawn.status, 400);
+      assert.equal(badSpawn.data.error?.code, "INVALID_INPUT");
+
+      const spawned = await daemon.manager.spawnWorker({
+        conversation_id: "conv-h",
+        prompt: "hi",
+        mode: "default",
+      });
+      await waitForStatus(daemon.manager, spawned.worker_id, "idle");
+
+      const badCfgStr = await daemonHttpRequest<{ error?: { code?: string; message?: string } }>(
+        daemon.info,
+        "POST",
+        "/workers/config",
+        { conversation_id: "conv-h", worker_id: spawned.worker_id, mode: "bogus" },
+      );
+      assert.equal(badCfgStr.status, 400);
+      assert.equal(badCfgStr.data.error?.code, "INVALID_INPUT");
+
+      const badCfgType = await daemonHttpRequest<{ error?: { code?: string; message?: string } }>(
+        daemon.info,
+        "POST",
+        "/workers/config",
+        { conversation_id: "conv-h", worker_id: spawned.worker_id, mode: 123 },
+      );
+      assert.equal(badCfgType.status, 400);
+      assert.equal(badCfgType.data.error?.code, "INVALID_INPUT");
+    } finally {
+      await daemon.close();
+      fs.rmSync(runtimeDir, { recursive: true, force: true });
     }
   });
 });

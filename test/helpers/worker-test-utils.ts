@@ -1,3 +1,4 @@
+import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
@@ -63,6 +64,28 @@ export interface BusToolRpcResponse {
     code?: number;
     message?: string;
   };
+}
+
+export interface RpcResponse {
+  id?: string | number | null;
+  result?: {
+    isError?: boolean;
+    content?: Array<{ type: string; text: string }>;
+    structuredContent?: {
+      error?: { code?: string; message?: string; details?: Record<string, unknown> };
+    };
+  };
+  error?: {
+    code?: number;
+    message?: string;
+  };
+}
+
+export function getErrorInfo(res: RpcResponse | undefined): { code?: string; message: string } {
+  assert.ok(res?.result, `expected tool result, got ${JSON.stringify(res)}`);
+  assert.equal(res.result.isError, true, `expected isError: true, got ${JSON.stringify(res)}`);
+  const err = res.result.structuredContent?.error;
+  return { code: err?.code, message: err?.message ?? "" };
 }
 
 /** Has `workerId` call a telra_bus tool, and returns the reply the mock echoes. */

@@ -5,6 +5,12 @@ import { AcpTimeoutError } from "../src/acp-client.ts";
 import type { LoopbackMcpHandlers } from "../src/bus-tool-calls.ts";
 import { LoopbackMcpServer } from "../src/loopback-mcp.ts";
 import { MAX_TOOL_RESULT_BYTES, WorkerError, type WorkerResultPayload } from "../src/types.ts";
+import { TELRA_BUS_TOOLS } from "../src/bus-tools.ts";
+import {
+  type BusToolRpcResponse,
+  getErrorInfo,
+  type RpcResponse,
+} from "./helpers/worker-test-utils.ts";
 
 /** A lost reply, abort or close must fail the test by name rather than hang the run. */
 const TEST_OPTIONS = { timeout: 5_000 };
@@ -239,4 +245,248 @@ describe("telra_bus tool calls", () => {
       );
     },
   );
+});
+
+describe("LoopbackMcpServer unit tests", () => {
+  it("exposes all worker management tools and formats validation and WorkerError responses", async () => {
+    const bus = new LoopbackMcpServer({
+      postMessage: async () => ({
+        ok: true,
+        delivered: "main_inbox",
+        message_id: "m1",
+        resolved_worker_id: "main",
+        resolved_name: "main",
+      }),
+      spawnWorker: async () => {
+        throw new WorkerError("MAX_SPAWN_DEPTH_EXCEEDED", "Depth limit reached", {
+          max_spawn_depth: 2,
+        });
+      },
+      followUpWorker: async () => ({
+        worker_id: "w-1",
+        status: "running",
+        mode: "prompt",
+        seq: 2,
+      }),
+      getWorkerResult: async () => {
+        throw new WorkerError("WORKER_NOT_FOUND", "Missing worker", undefined, 404);
+      },
+      listWorkers: async () => ({ conversation_id: "conv-1", workers: [] }),
+      closeWorker: async (_callerId, workerId) => ({ worker_id: workerId, status: "closed" }),
+    });
+
+    const url = await bus.start();
+    const token = bus.registerWorker("w-caller");
+    const post = async (body: unknown, auth = `Bearer ${token}`) => {
+      const res = await fetch(url, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          ...(auth ? { Authorization: auth } : {}),
+        },
+        body: JSON.stringify(body),
+      });
+      return { status: res.status, json: (await res.json()) as BusToolRpcResponse };
+    };
+
+    try {
+      const unauth = await post({ jsonrpc: "2.0", id: 1, method: "tools/list" }, "");
+      assert.equal(unauth.status, 401);
+
+      const listed = await post({ jsonrpc: "2.0", id: 2, method: "tools/list" });
+      assert.equal(listed.status, 200);
+      assert.deepEqual(
+        listed.json.result?.tools?.map((t) => t.name),
+        TELRA_BUS_TOOLS.map((t) => t.name),
+      );
+
+      // Missing required prompt -> structured INVALID_INPUT error
+      const badSpawn = await post({
+        jsonrpc: "2.0",
+        id: 3,
+        method: "tools/call",
+        params: { name: "spawn_worker", arguments: { name: "empty" } },
+      });
+      assert.equal(badSpawn.json.result?.isError, true);
+      assert.equal(
+        (badSpawn.json.result?.structuredContent?.error as { code?: string })?.code,
+        "INVALID_INPUT",
+      );
+
+      // WorkerError propagation -> structured error payload
+      const depthErr = await post({
+        jsonrpc: "2.0",
+        id: 4,
+        method: "tools/call",
+        params: { name: "spawn_worker", arguments: { prompt: "hi" } },
+      });
+      assert.equal(depthErr.json.result?.isError, true);
+      assert.equal(
+        (depthErr.json.result?.structuredContent?.error as { code?: string })?.code,
+        "MAX_SPAWN_DEPTH_EXCEEDED",
+      );
+
+      // Unknown tool -> JSON-RPC -32602 Invalid params protocol error
+      const unknown = await post({
+        jsonrpc: "2.0",
+        id: 5,
+        method: "tools/call",
+        params: { name: "does_not_exist", arguments: {} },
+      });
+      assert.equal(unknown.json.result, undefined);
+      assert.equal(unknown.json.error?.code, -32602);
+      assert.match(unknown.json.error?.message ?? "", /does_not_exist/);
+    } finally {
+      await bus.close();
+    }
+  });
+});
+
+describe("telra_bus schema validation", () => {
+  it("enforces schema validation and returns -32602 for unknown tools on telra_bus", async () => {
+    const seen: string[] = [];
+    const bus = new LoopbackMcpServer({
+      postMessage: async (_sender, recipient, body) => {
+        seen.push(`post_message:${recipient}:${body}`);
+        return { ok: true, delivered: "main_inbox", message_id: "m1" };
+      },
+      spawnWorker: async (_caller, input) => {
+        seen.push(`spawn_worker:${input.mode ?? ""}`);
+        return {
+          worker_id: "w-child",
+          name: "child",
+          conversation_id: "conv-1",
+          depth: 1,
+          status: "running",
+          warnings: [],
+        };
+      },
+      followUpWorker: async (_caller, workerId, _prompt, interrupt) => {
+        seen.push(`follow_up_worker:${workerId}:${String(interrupt)}`);
+        return { worker_id: workerId, status: "running", mode: "steer", seq: 1 };
+      },
+      getWorkerResult: async (_caller, workerId, tailLines, allTurns) => {
+        seen.push(`get_worker_result:${workerId}:${String(tailLines)}:${String(allTurns)}`);
+        return {
+          worker_id: workerId,
+          conversation_id: "conv-1",
+          depth: 1,
+          name: "child",
+          status: "idle",
+          model: "",
+          thought_level: "",
+          mode: "auto",
+          final_message: "ok",
+          modified_files: [],
+          tool_summary: [],
+          warnings: [],
+          last_seq: 1,
+          main_messages: [],
+        };
+      },
+      listWorkers: async () => ({ conversation_id: "conv-1", workers: [] }),
+      closeWorker: async (_caller, workerId) => ({ worker_id: workerId, status: "closed" }),
+    });
+
+    const url = await bus.start();
+    const token = bus.registerWorker("w-parent");
+    const call = async (id: number, params: Record<string, unknown>): Promise<RpcResponse> => {
+      const res = await fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ jsonrpc: "2.0", id, method: "tools/call", params }),
+      });
+      return (await res.json()) as RpcResponse;
+    };
+
+    try {
+      const unknown = await call(1, { name: "nope", arguments: {} });
+      assert.equal(unknown.result, undefined);
+      assert.equal(unknown.error?.code, -32602);
+
+      const missingName = await call(2, { name: 123, arguments: {} });
+      assert.equal(missingName.result, undefined);
+      assert.equal(missingName.error?.code, -32602);
+
+      const cases: Array<[number, Record<string, unknown>, RegExp]> = [
+        [3, { name: "spawn_worker", arguments: { prompt: "hi", mode: "bogus" } }, /mode.*default/],
+        [
+          4,
+          { name: "spawn_worker", arguments: { prompt: "hi", thought_levl: "high" } },
+          /thought_levl/,
+        ],
+        [
+          5,
+          {
+            name: "follow_up_worker",
+            arguments: { worker_id: "w-1", prompt: "hi", interrupt: "false" },
+          },
+          /interrupt.*boolean/,
+        ],
+        [6, { name: "get_worker_result", arguments: { worker_id: 5 } }, /worker_id.*string/],
+        [
+          7,
+          { name: "get_worker_result", arguments: { worker_id: "w-1", tail_lines: "5" } },
+          /tail_lines.*integer/,
+        ],
+        [
+          8,
+          { name: "get_worker_result", arguments: { worker_id: "w-1", tail_lines: 0 } },
+          /tail_lines.*>= 1/,
+        ],
+        [
+          9,
+          { name: "get_worker_result", arguments: { worker_id: "w-1", tail_lines: 1.5 } },
+          /tail_lines.*integer/,
+        ],
+        [
+          10,
+          { name: "post_message", arguments: { recipient: "   ", body: "hi" } },
+          /recipient.*blank/,
+        ],
+        [11, { name: "post_message", arguments: { recipient: "main", body: 42 } }, /body.*string/],
+        [12, { name: "list_workers", arguments: { extra: true } }, /Unknown argument "extra"/],
+        [13, { name: "close_worker", arguments: { worker_id: 99 } }, /worker_id.*string/],
+        [14, { name: "list_workers", arguments: null }, /Invalid "arguments": expected object/],
+        [
+          15,
+          { name: "get_worker_result", arguments: { worker_id: "w-1", all_turns: "true" } },
+          /all_turns.*boolean/,
+        ],
+      ];
+
+      for (const [id, params, pattern] of cases) {
+        const info = getErrorInfo(await call(id, params));
+        assert.equal(info.code, "INVALID_INPUT", `id=${id}`);
+        assert.match(info.message, pattern, `id=${id}: ${info.message}`);
+      }
+
+      // None of the invalid calls should have invoked handlers.
+      assert.deepEqual(seen, []);
+
+      // Valid calls still succeed cleanly.
+      const okFollow = await call(20, {
+        name: "follow_up_worker",
+        arguments: { worker_id: "w-1", prompt: "go" },
+      });
+      assert.equal(okFollow.result?.isError, undefined);
+      const okResult = await call(21, {
+        name: "get_worker_result",
+        arguments: { worker_id: "w-1", tail_lines: 2 },
+      });
+      assert.equal(okResult.result?.isError, undefined);
+      const okAllTurns = await call(22, {
+        name: "get_worker_result",
+        arguments: { worker_id: "w-1", all_turns: true },
+      });
+      assert.equal(okAllTurns.result?.isError, undefined);
+      assert.deepEqual(seen, [
+        "follow_up_worker:w-1:false",
+        "get_worker_result:w-1:2:false",
+        "get_worker_result:w-1:undefined:true",
+      ]);
+    } finally {
+      await bus.close();
+    }
+  });
 });
