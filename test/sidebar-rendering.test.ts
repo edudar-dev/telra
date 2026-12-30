@@ -11,20 +11,7 @@ describe("sidebar stream rendering, file refs, permissions & fonts", () => {
     assert.match(html, /\.msg-card\.peer\.peer-delivered\s*\{[^}]*var\(--success-bg\)/s);
 
     const harness = createSidebarHarness();
-    const initReq = harness.postedMessages.find(
-      (m): m is { id: number; method: string } =>
-        typeof m === "object" &&
-        m !== null &&
-        (m as { method?: string }).method === "ui/initialize",
-    );
-    assert.ok(initReq);
-
-    harness.sendFromHost({
-      jsonrpc: "2.0",
-      id: initReq.id,
-      result: { hostCapabilities: { serverTools: {} }, hostContext: { theme: "dark" } },
-    });
-    await new Promise((r) => setImmediate(r));
+    await harness.answerInit();
 
     const sendWorkersAndEvents = (
       workers: Array<Record<string, unknown>>,
@@ -159,20 +146,7 @@ describe("sidebar stream rendering, file refs, permissions & fonts", () => {
     assert.match(html, /\.file-ref:hover,[\s\S]*?background:\s*var\(--bg-tertiary\)/);
 
     const harness = createSidebarHarness();
-    const initReq = harness.postedMessages.find(
-      (m): m is { id: number; method: string } =>
-        typeof m === "object" &&
-        m !== null &&
-        (m as { method?: string }).method === "ui/initialize",
-    );
-    assert.ok(initReq);
-
-    harness.sendFromHost({
-      jsonrpc: "2.0",
-      id: initReq.id,
-      result: { hostCapabilities: { serverTools: {} }, hostContext: { theme: "dark" } },
-    });
-    await new Promise((r) => setImmediate(r));
+    await harness.answerInit();
 
     const md = [
       "Added 3 regression tests in `test/workers.test.ts` and updated [sidebar.html](file:///workspace/telra/ui/sidebar.html) (`ui/sidebar.html:42`).",
@@ -273,19 +247,10 @@ describe("sidebar stream rendering, file refs, permissions & fonts", () => {
 
   it("decodes percent-encoded file:// URLs and preserves Windows drive letters without double-encoding", async () => {
     const harness = createSidebarHarness();
-    const initReq = harness.postedMessages.find(
-      (m): m is { id: number; method: string } =>
-        typeof m === "object" &&
-        m !== null &&
-        (m as { method?: string }).method === "ui/initialize",
-    );
-    assert.ok(initReq);
-    harness.sendFromHost({
-      jsonrpc: "2.0",
-      id: initReq.id,
-      result: { hostCapabilities: { openLink: {} }, hostContext: { theme: "dark" } },
+    await harness.answerInit({
+      hostCapabilities: { openLink: {} },
+      hostContext: { theme: "dark" },
     });
-    await new Promise((r) => setImmediate(r));
 
     const md =
       "See [app.ts](file:///workspace/My%20App/app.ts) and [win.ts](file:///C:/repo/win.ts).";
@@ -335,24 +300,11 @@ describe("sidebar stream rendering, file refs, permissions & fonts", () => {
     assert.match(html, /\.perm-popover\s*\{[^}]*max-width:\s*100%/s);
 
     const harness = createSidebarHarness();
-    const initReq = harness.postedMessages.find(
-      (m): m is { id: number; method: string } =>
-        typeof m === "object" &&
-        m !== null &&
-        (m as { method?: string }).method === "ui/initialize",
-    );
-    assert.ok(initReq);
-
-    harness.sendFromHost({
-      jsonrpc: "2.0",
-      id: initReq.id,
-      result: {
-        protocolVersion: "2026-01-26",
-        hostCapabilities: {},
-        hostContext: { theme: "dark" },
-      },
+    await harness.answerInit({
+      protocolVersion: "2026-01-26",
+      hostCapabilities: {},
+      hostContext: { theme: "dark" },
     });
-    await new Promise((resolve) => setTimeout(resolve, 0));
 
     harness.sendFromHost({
       jsonrpc: "2.0",
@@ -413,31 +365,13 @@ describe("sidebar stream rendering, file refs, permissions & fonts", () => {
     // Selecting Turbo sends mode: "always-proceed" (not "accept-edits")
     permPopover.children[3]?.onclick?.({ stopPropagation() {} });
     assert.equal(permPopover.classList.contains("open"), false);
-    const setCfgReq = harness.postedMessages.find(
-      (m): m is { method: string; params: { name: string; arguments: { mode?: string } } } =>
-        typeof m === "object" &&
-        m !== null &&
-        (m as { method?: string }).method === "tools/call" &&
-        (m as { params?: { name?: string } }).params?.name === "set_worker_config",
-    );
+    const setCfgReq = harness.toolCalls("set_worker_config")[0];
     assert.equal(setCfgReq?.params.arguments.mode, "always-proceed");
   });
 
   it("keeps the previously applied mode selected and shows an error toast when the sidebar mode change is rejected", async () => {
     const harness = createSidebarHarness();
-    const initReq = harness.postedMessages.find(
-      (m): m is { id: number; method: string } =>
-        typeof m === "object" &&
-        m !== null &&
-        (m as { method?: string }).method === "ui/initialize",
-    );
-    assert.ok(initReq);
-    harness.sendFromHost({
-      jsonrpc: "2.0",
-      id: initReq.id,
-      result: { hostContext: {} },
-    });
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    await harness.answerInit({ hostContext: {} });
 
     harness.sendFromHost({
       jsonrpc: "2.0",
@@ -491,19 +425,7 @@ describe("sidebar stream rendering, file refs, permissions & fonts", () => {
     // Attempt to switch to Turbo (always-proceed) and reject it from the backend
     permPopover.children[3]?.onclick?.({ stopPropagation() {} });
     await new Promise((resolve) => setTimeout(resolve, 0));
-    const setCfgReq = harness.postedMessages.find(
-      (
-        m,
-      ): m is {
-        id: number;
-        method: string;
-        params: { name: string; arguments: { mode?: string } };
-      } =>
-        typeof m === "object" &&
-        m !== null &&
-        (m as { method?: string }).method === "tools/call" &&
-        (m as { params?: { name?: string } }).params?.name === "set_worker_config",
-    );
+    const setCfgReq = harness.toolCalls("set_worker_config")[0];
     assert.ok(setCfgReq);
     assert.equal(setCfgReq.params.arguments.mode, "always-proceed");
 
@@ -548,14 +470,6 @@ describe("sidebar stream rendering, file refs, permissions & fonts", () => {
 
   it("manages #telra-web-fonts dynamically across host fonts and variable updates", async () => {
     const harness = createSidebarHarness();
-    const initReq = harness.postedMessages.find(
-      (m): m is { id: number; method: string } =>
-        typeof m === "object" &&
-        m !== null &&
-        (m as { method?: string }).method === "ui/initialize",
-    );
-    assert.ok(initReq);
-
     const getFontLinks = () => harness.headChildren.filter((c) => c.id === "telra-web-fonts");
     const sendContext = (hostContext: Record<string, unknown>) => {
       harness.sendFromHost({
@@ -566,15 +480,10 @@ describe("sidebar stream rendering, file refs, permissions & fonts", () => {
     };
 
     // Default init without host font CSS or variables loads Google Sans + Google Sans Code
-    harness.sendFromHost({
-      jsonrpc: "2.0",
-      id: initReq.id,
-      result: {
-        hostCapabilities: {},
-        hostContext: { theme: "dark", styles: { variables: {} } },
-      },
+    await harness.answerInit({
+      hostCapabilities: {},
+      hostContext: { theme: "dark", styles: { variables: {} } },
     });
-    await new Promise((resolve) => setImmediate(resolve));
     assert.equal(getFontLinks().length, 1);
     const initialHref = String(
       (getFontLinks()[0] as { getAttribute: (k: string) => string }).getAttribute("href"),
@@ -656,24 +565,11 @@ describe("sidebar stream rendering, file refs, permissions & fonts", () => {
 
   it("renders multi-row GFM markdown tables with file-ref chips and inline code in tbody", async () => {
     const harness = createSidebarHarness();
-    const initReq = harness.postedMessages.find(
-      (m): m is { id: number; method: string } =>
-        typeof m === "object" &&
-        m !== null &&
-        (m as { method?: string }).method === "ui/initialize",
-    );
-    assert.ok(initReq);
-
-    harness.sendFromHost({
-      jsonrpc: "2.0",
-      id: initReq.id,
-      result: {
-        protocolVersion: "2026-01-26",
-        hostCapabilities: {},
-        hostContext: { theme: "dark" },
-      },
+    await harness.answerInit({
+      protocolVersion: "2026-01-26",
+      hostCapabilities: {},
+      hostContext: { theme: "dark" },
     });
-    await new Promise((resolve) => setTimeout(resolve, 0));
 
     const md = [
       "| Suite | File | Tests | Duration |",
@@ -722,20 +618,7 @@ describe("sidebar stream rendering, file refs, permissions & fonts", () => {
 
   it("updates existing tool rows in place by tool_call_id while preserving order and fallback keys", async () => {
     const harness = createSidebarHarness();
-    const initReq = harness.postedMessages.find(
-      (m): m is { id: number; method: string } =>
-        typeof m === "object" &&
-        m !== null &&
-        (m as { method?: string }).method === "ui/initialize",
-    );
-    assert.ok(initReq);
-
-    harness.sendFromHost({
-      jsonrpc: "2.0",
-      id: initReq.id,
-      result: { hostCapabilities: { serverTools: {} }, hostContext: { theme: "dark" } },
-    });
-    await new Promise((r) => setImmediate(r));
+    await harness.answerInit();
 
     harness.sendFromHost({
       jsonrpc: "2.0",
@@ -881,20 +764,7 @@ describe("sidebar stream rendering, file refs, permissions & fonts", () => {
 
   it("preserves raw_input when a tool_call_update omits raw_output", async () => {
     const harness = createSidebarHarness();
-    const initReq = harness.postedMessages.find(
-      (m): m is { id: number; method: string } =>
-        typeof m === "object" &&
-        m !== null &&
-        (m as { method?: string }).method === "ui/initialize",
-    );
-    assert.ok(initReq);
-
-    harness.sendFromHost({
-      jsonrpc: "2.0",
-      id: initReq.id,
-      result: { hostCapabilities: { serverTools: {} }, hostContext: { theme: "dark" } },
-    });
-    await new Promise((r) => setImmediate(r));
+    await harness.answerInit();
 
     harness.sendFromHost({
       jsonrpc: "2.0",
@@ -954,20 +824,7 @@ describe("sidebar stream rendering, file refs, permissions & fonts", () => {
 
   it("does not split active thought or assistant blocks when updating an existing tool row in place", async () => {
     const harness = createSidebarHarness();
-    const initReq = harness.postedMessages.find(
-      (m): m is { id: number; method: string } =>
-        typeof m === "object" &&
-        m !== null &&
-        (m as { method?: string }).method === "ui/initialize",
-    );
-    assert.ok(initReq);
-
-    harness.sendFromHost({
-      jsonrpc: "2.0",
-      id: initReq.id,
-      result: { hostCapabilities: { serverTools: {} }, hostContext: { theme: "dark" } },
-    });
-    await new Promise((r) => setImmediate(r));
+    await harness.answerInit();
 
     harness.sendFromHost({
       jsonrpc: "2.0",
