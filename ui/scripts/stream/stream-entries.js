@@ -135,13 +135,30 @@ function flushAssistant(draft) {
   div.setAttribute("data-key", streamEntryKey(draft, "a", draft.assistantSeq));
   div.innerHTML = renderMarkdown(draft.assistantBuf, draft.worker.cwd);
   draft.frag.appendChild(div);
+  appendMessageFooter(draft, {
+    sender: "assistant",
+    key: streamEntryKey(draft, "af", draft.assistantSeq),
+    text: draft.assistantBuf,
+    ts: draft.assistantTs,
+  });
   draft.assistantBuf = "";
+}
+
+function appendMessageFooter(draft, message) {
+  const footer = createMessageFooter(message);
+  if (message.sender === "assistant") draft.latestResponseFooter = footer;
+  draft.frag.appendChild(footer);
 }
 
 function appendAssistantChunk(draft, ev) {
   flushThought(draft);
   flushWorkGroup(draft, false);
-  if (!draft.assistantBuf) draft.assistantSeq = ev.seq;
+  if (!draft.assistantBuf) {
+    draft.assistantSeq = ev.seq;
+    draft.assistantTs = "";
+  }
+  // The age of a response counts from its latest text.
+  if (parseTs(ev.ts)) draft.assistantTs = ev.ts;
   draft.assistantBuf += ev.text || "";
 }
 
@@ -167,6 +184,12 @@ function appendPromptRow(draft, ev) {
   const card = createPromptCard(promptKey, ev.text || "");
   card.setAttribute("data-key", promptKey);
   draft.frag.appendChild(card);
+  appendMessageFooter(draft, {
+    sender: "user",
+    key: streamEntryKey(draft, "pf", ev.seq),
+    text: ev.text || "",
+    ts: ev.ts,
+  });
 }
 
 function appendSteerRow(draft, ev) {
@@ -324,6 +347,8 @@ function buildStreamEntries(worker, events, isStale) {
     workGroup: null,
     assistantBuf: "",
     assistantSeq: 0,
+    assistantTs: "",
+    latestResponseFooter: null,
     thoughtBuf: "",
     thoughtSeq: 0,
   };
@@ -332,5 +357,7 @@ function buildStreamEntries(worker, events, isStale) {
 
   flushAssistant(draft);
   flushWorkGroup(draft, true);
+  // The one footer that shows without being pointed at.
+  draft.latestResponseFooter?.classList.add("latest");
   return draft.frag;
 }

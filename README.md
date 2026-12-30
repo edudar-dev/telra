@@ -45,7 +45,9 @@ a sidebar UI similar to the swarm plugin, if that fits your workflow.
   displays live streaming output (thoughts, chunks, tool calls, diffs), collapses large
   prompts until clicked, shows context-usage indicators, inline permission cards, mid-turn
   steering and interruption, per-tab close buttons (hiding closed workers), and a quiet
-  waiting state with an explicit fallback conversation picker when opened unscoped.
+  waiting state with an explicit fallback conversation picker when opened unscoped. Pointing
+  at a prompt or response shows its age and a button that copies its raw text; the latest
+  response's stays visible.
 - **About dialog:** The info button shows the version and build, connection and daemon
   health, and version mismatches. **Copy diagnostics** puts a redacted summary on the
   clipboard for bug reports.
