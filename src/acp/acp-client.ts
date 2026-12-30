@@ -413,7 +413,8 @@ export class AcpClient {
     return res;
   }
 
-  async loadSession(
+  /** Reopens a session an earlier process created, without replaying its history. */
+  async resumeSession(
     params: {
       sessionId: string;
       cwd: string;
@@ -422,7 +423,7 @@ export class AcpClient {
     options?: AcpRequestOptions,
   ): Promise<unknown> {
     return this.request(
-      "session/load",
+      "session/resume",
       {
         sessionId: params.sessionId,
         cwd: params.cwd,

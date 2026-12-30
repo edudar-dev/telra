@@ -6,6 +6,7 @@ import { LoopbackMcpServer } from "../bus/loopback-mcp.ts";
 import { MainInbox } from "./main-inbox.ts";
 import { PeerMessages } from "./peer-messages.ts";
 import { PendingPermissions, type PermissionOutcome } from "./pending-permissions.ts";
+import { SessionResume } from "./session-resume.ts";
 import { applySessionUpdate } from "./session-updates.ts";
 import { planSpawn } from "./spawn-plan.ts";
 import {
@@ -81,6 +82,7 @@ export class WorkerManager extends EventEmitter {
   private permissions: PendingPermissions;
   private turns: WorkerTurns;
   private peers: PeerMessages;
+  private sessions: SessionResume;
   private focusSeq = 0;
   private focusConversationId: string | null = null;
   /** Shared by concurrent `start` callers; null while stopped or after a failed startup. */
@@ -139,7 +141,14 @@ export class WorkerManager extends EventEmitter {
       });
     }
     this.permissions = new PendingPermissions(this.activity);
+    this.sessions = new SessionResume({
+      acp: this.acp,
+      registry: this.registry,
+      activity: this.activity,
+      loopbackMcp: () => this.loopbackMcp,
+    });
     this.turns = new WorkerTurns({
+      resume: (worker) => this.sessions.resume(worker),
       acp: this.acp,
       registry: this.registry,
       activity: this.activity,
@@ -287,6 +296,7 @@ export class WorkerManager extends EventEmitter {
     const worker = this.registry.getOrThrow(workerId, conversationId);
     assertWorkerOpen(worker);
     validateWorkerMode(config.mode);
+    if (worker.detached) await this.sessions.resume(worker);
     const warnings = await applyOrderedConfig(
       { acp: this.acp, registry: this.registry, activity: this.activity },
       worker,

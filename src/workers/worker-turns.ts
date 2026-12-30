@@ -2,6 +2,7 @@
 
 import crypto from "node:crypto";
 import type { AcpClient } from "../acp/acp-client.ts";
+import type { AcpPromptResult } from "../acp/acp-messages.ts";
 import type { PendingPermissions } from "./pending-permissions.ts";
 import { WorkerError, type FollowUpWorkerResult, type WorkerStatus } from "../types.ts";
 import type { WorkerActivity } from "./worker-activity.ts";
@@ -35,6 +36,8 @@ export interface WorkerTurnsDeps {
   permissions: PendingPermissions;
   report: TurnReporter;
   cancelSettleTimeoutMs?: number;
+  /** Attaches a restored worker to its session before it is prompted. */
+  resume: (worker: WorkerRecord) => Promise<void>;
 }
 
 export function resolveAllWaiters(worker: WorkerRecord): void {
@@ -72,8 +75,7 @@ export class WorkerTurns {
     worker.error = undefined;
     activity.recomputeStatus(worker);
 
-    acp
-      .prompt({ sessionId: worker.sessionId, text })
+    this.send(worker, text)
       .then((res) => {
         if (!registry.isActive(worker)) {
           worker.inFlightPrompts = 0;
@@ -124,6 +126,19 @@ export class WorkerTurns {
         }
         activity.recomputeStatus(worker);
       });
+  }
+
+  /** Prompts at once when the session is attached, which steering's ordering relies on. */
+  private send(worker: WorkerRecord, text: string): Promise<AcpPromptResult> {
+    const prompt = () => this.deps.acp.prompt({ sessionId: worker.sessionId, text });
+    if (!worker.detached) return prompt();
+
+    const cancellations = worker.cancellations;
+    return this.deps
+      .resume(worker)
+      .then(() =>
+        worker.cancellations === cancellations ? prompt() : { stopReason: "cancelled" },
+      );
   }
 
   /** Records `prompt` as the user's and dispatches it, or `sentText` in its place. */
@@ -210,6 +225,7 @@ export class WorkerTurns {
           resolve();
         });
       });
+      worker.cancellations = (worker.cancellations ?? 0) + 1;
       acp.cancel(worker.sessionId);
       await settled;
     }

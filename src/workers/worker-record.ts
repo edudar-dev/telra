@@ -69,4 +69,8 @@ export interface WorkerRecord {
   createdAt: string;
   updatedAt: string;
   promptSettleWaiters: Array<() => void>;
+  /** Restored, and its session not yet resumed in an agent process. */
+  detached?: boolean;
+  /** Counts cancellations, so a prompt held back by a resume knows it was cancelled. */
+  cancellations?: number;
 }

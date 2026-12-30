@@ -137,8 +137,16 @@ rl.on("line", async (line) => {
     return;
   }
 
-  if (method === "session/new" && id !== undefined) {
-    const sessionId = `sess-${nextSessionNum++}`;
+  if ((method === "session/new" || method === "session/resume") && id !== undefined) {
+    // Unique across processes, as a resumed session keeps the id another one gave it.
+    const sessionId =
+      method === "session/new"
+        ? `sess-${process.pid}-${nextSessionNum++}`
+        : String(params.sessionId ?? "");
+    if (!sessionId.startsWith("sess-")) {
+      send({ jsonrpc: "2.0", id, error: { code: -32603, message: "Unknown session" } });
+      return;
+    }
     const session: MockSession = {
       sessionId,
       cwd: String(params.cwd ?? process.cwd()),
