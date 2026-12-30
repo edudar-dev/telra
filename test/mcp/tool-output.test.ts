@@ -168,3 +168,45 @@ describe("failed telra_bus calls", () => {
     }
   });
 });
+
+describe("failed telra_workers calls", () => {
+  // Clients check any structuredContent against the schema, even on an error.
+  it("carry the error as text alone when the tool has an output schema", async () => {
+    const { runtimeDir, close } = await startTestDaemon();
+    try {
+      const requests = ["get_worker_result", "close_worker", "poll_events"].map((name, i) => ({
+        jsonrpc: "2.0",
+        id: i + 2,
+        method: "tools/call",
+        params: { name, arguments: { worker_id: 1 } },
+      }));
+      const replies = await runMcpSession(
+        [
+          {
+            jsonrpc: "2.0",
+            id: 1,
+            method: "initialize",
+            params: { capabilities: UI_CAPABILITIES },
+          },
+          ...requests,
+        ],
+        { TELRA_RUNTIME_DIR: runtimeDir },
+      );
+      const reply = (id: number) =>
+        replies.find((r) => r.id === id)?.result as {
+          isError?: boolean;
+          content: { text: string }[];
+          structuredContent?: Result;
+        };
+      for (const id of [2, 3]) {
+        assert.equal(reply(id).isError, true);
+        assert.equal(reply(id).structuredContent, undefined);
+        assert.match(reply(id).content[0]?.text ?? "", /INVALID_INPUT/);
+      }
+      // poll_events declares no schema, and the sidebar reads its structured error.
+      assert.ok(reply(4).structuredContent?.error);
+    } finally {
+      await close();
+    }
+  });
+});

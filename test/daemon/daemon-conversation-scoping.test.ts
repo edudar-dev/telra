@@ -3,7 +3,12 @@ import { describe, it } from "node:test";
 import { daemonHttpRequest } from "../../src/daemon/daemon-client.ts";
 import type { WorkerManager } from "../../src/workers/worker-manager.ts";
 import { spawnScopedPair, startTestDaemon } from "../helpers/daemon-test-utils.ts";
-import { runMcpSession, UI_CAPABILITIES, waitForStatus } from "../helpers/worker-test-utils.ts";
+import {
+  runMcpSession,
+  UI_CAPABILITIES,
+  waitForStatus,
+  errorOf,
+} from "../helpers/worker-test-utils.ts";
 
 async function runSecondTurn(manager: WorkerManager, workerId: string) {
   await manager.followUpWorker(workerId, "[REPLY:second-turn]", false, "conv-ctl-a");
@@ -153,16 +158,16 @@ describe("daemon conversation scoping", () => {
       );
 
       const unscopedResult = mcpResponses.find((r) => r.id === 3)?.result as
-        | { isError?: boolean; structuredContent?: { error?: { code?: string } } }
+        | { isError?: boolean; content?: { text: string }[] }
         | undefined;
       assert.equal(unscopedResult?.isError, true);
-      assert.equal(unscopedResult?.structuredContent?.error?.code, "WORKER_NOT_FOUND");
+      assert.equal(errorOf(unscopedResult)?.code, "WORKER_NOT_FOUND");
 
       const unscopedClose = mcpResponses.find((r) => r.id === 4)?.result as
-        | { isError?: boolean; structuredContent?: { error?: { code?: string } } }
+        | { isError?: boolean; content?: { text: string }[] }
         | undefined;
       assert.equal(unscopedClose?.isError, true);
-      assert.equal(unscopedClose?.structuredContent?.error?.code, "WORKER_NOT_FOUND");
+      assert.equal(errorOf(unscopedClose)?.code, "WORKER_NOT_FOUND");
 
       const mcpLatestResult = mcpResponses.find((r) => r.id === 5)?.result as
         | { structuredContent?: { final_message?: string } }

@@ -1,4 +1,5 @@
 import readline from "node:readline";
+import type { ToolDefinition } from "./mcp/mcp-schema.ts";
 import { type ClientAccess, declaresUiSupport } from "./mcp/client-access.ts";
 import { handleToolCall, toolError } from "./mcp/mcp-handlers.ts";
 import {
@@ -111,9 +112,22 @@ function readResource(
   };
 }
 
+/**
+ * Clients check any `structuredContent` against the output schema, even on an error,
+ * so a failure of a tool that declares one is reported as text alone.
+ */
+function conformingResult(
+  tool: ToolDefinition,
+  result: Awaited<ReturnType<typeof handleToolCall>>,
+): Record<string, unknown> {
+  if (!("isError" in result) || !tool.outputSchema) return result;
+  return { isError: true, content: result.content };
+}
+
 async function callTool(params: Record<string, unknown>, access: ClientAccess): Promise<Reply> {
   const rawName = params.name;
-  if (typeof rawName !== "string" || !toolsFor(access).some((tool) => tool.name === rawName)) {
+  const tool = toolsFor(access).find((candidate) => candidate.name === rawName);
+  if (!tool) {
     const displayName = typeof rawName === "string" ? rawName : String(rawName ?? "");
     return { error: { code: INVALID_PARAMS, message: `Unknown tool: ${displayName}` } };
   }
@@ -122,16 +136,16 @@ async function callTool(params: Record<string, unknown>, access: ClientAccess): 
       ? (params._meta as Record<string, unknown>)
       : undefined;
   try {
-    return { result: await handleToolCall(rawName, params.arguments, meta, access) };
+    const result = await handleToolCall(tool.name, params.arguments, meta, access);
+    return { result: conformingResult(tool, result) };
   } catch (err) {
-    return {
-      result: toolError({
-        error: {
-          code: "DAEMON_ERROR",
-          message: err instanceof Error ? err.message : String(err),
-        },
-      }),
-    };
+    const failure = toolError({
+      error: {
+        code: "DAEMON_ERROR",
+        message: err instanceof Error ? err.message : String(err),
+      },
+    });
+    return { result: conformingResult(tool, failure) };
   }
 }
 
