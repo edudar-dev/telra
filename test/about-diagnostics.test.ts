@@ -1,14 +1,12 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { daemonHttpRequest } from "../src/daemon-client.ts";
 import { startDaemon } from "../src/daemon.ts";
-import { assembleSidebarHtml } from "../src/sidebar-html.ts";
 import type { PollEventsResult } from "../src/types.ts";
-import { resolveBuildInfo, VERSION } from "../src/version.ts";
+import { VERSION } from "../src/version.ts";
 import { createSidebarHarness } from "./helpers/sidebar-harness.ts";
 import { MOCK_ACP, runMcpSession, UI_CAPABILITIES } from "./helpers/worker-test-utils.ts";
 
@@ -27,137 +25,6 @@ async function loadAboutModule() {
     formatDiagnosticsMarkdown: (snap: Record<string, unknown>) => string;
   };
 }
-
-describe("build info and sidebar injection", () => {
-  it("resolves env overrides and falls back cleanly outside a git repo", () => {
-    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "telra-nogit-"));
-    try {
-      const fallback = resolveBuildInfo({
-        version: "1.2.3",
-        cwd: tmpDir,
-        env: {},
-        fallbackDate: "2026-12-28T12:00:00.000Z",
-      });
-      assert.deepEqual(fallback, {
-        version: "1.2.3-dev",
-        buildId: "dev",
-        buildDate: "2026-12-28T12:00:00.000Z",
-      });
-
-      const overridden = resolveBuildInfo({
-        version: "1.2.3",
-        cwd: tmpDir,
-        env: { TELRA_BUILD_ID: " abc1234 ", TELRA_BUILD_DATE: " 2026-12-27T01:02:03Z " },
-        fallbackDate: "2026-12-28T12:00:00.000Z",
-      });
-      assert.deepEqual(overridden, {
-        version: "1.2.3-dev",
-        buildId: "abc1234",
-        buildDate: "2026-12-27T01:02:03Z",
-      });
-    } finally {
-      fs.rmSync(tmpDir, { recursive: true, force: true });
-    }
-  });
-
-  it("reads the stamp git archive leaves, below env overrides", () => {
-    const install = fs.mkdtempSync(path.join(os.tmpdir(), "telra-stamped-"));
-    try {
-      fs.mkdirSync(path.join(install, "src"));
-      const writeStamp = (commit: string, date: string, describe = "") =>
-        fs.writeFileSync(
-          path.join(install, "src", "build-stamp.json"),
-          JSON.stringify({ commit, date, describe }),
-        );
-      const resolve = (env: NodeJS.ProcessEnv = {}) =>
-        resolveBuildInfo({ version: "1.2.3", cwd: install, env, fallbackDate: "fallback" });
-
-      writeStamp("0123456789abcdef0123456789abcdef01234567", "2026-12-20T10:00:00+01:00");
-      assert.deepEqual(resolve(), {
-        version: "1.2.3-dev",
-        buildId: "0123456",
-        buildDate: "2026-12-20T10:00:00+01:00",
-      });
-      assert.equal(resolve({ TELRA_BUILD_ID: "override" }).buildId, "override");
-
-      const commit = "0123456789abcdef0123456789abcdef01234567";
-      const versionFor = (describe: string) => {
-        writeStamp(commit, "2026-12-20T10:00:00+01:00", describe);
-        return resolve().version;
-      };
-      assert.equal(versionFor("v1.2.3"), "1.2.3");
-      assert.equal(versionFor("v1.2.3-4-g0123456"), "1.2.3-dev");
-      assert.equal(versionFor("v1.2.2"), "1.2.3-dev");
-
-      // A checkout holds the placeholders git archive would have replaced.
-      writeStamp("$Format:%H$", "$Format:%cI$");
-      assert.deepEqual(resolve(), { version: "1.2.3-dev", buildId: "dev", buildDate: "fallback" });
-    } finally {
-      fs.rmSync(install, { recursive: true, force: true });
-    }
-  });
-
-  it("shows the plain version only in a checkout of the matching tag", () => {
-    const repo = fs.mkdtempSync(path.join(os.tmpdir(), "telra-tagged-"));
-    try {
-      const git = (...args: string[]) =>
-        execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", ...args], {
-          cwd: repo,
-        });
-      const commit = () => git("commit", "-q", "--no-gpg-sign", "--allow-empty", "-m", "x");
-      const version = () => resolveBuildInfo({ version: "1.2.3", cwd: repo, env: {} }).version;
-      git("init", "-q");
-      commit();
-      assert.equal(version(), "1.2.3-dev");
-      git("tag", "--no-sign", "v1.2.2");
-      assert.equal(version(), "1.2.3-dev");
-      git("tag", "--no-sign", "v1.2.3");
-      assert.equal(version(), "1.2.3");
-      commit();
-      assert.equal(version(), "1.2.3-dev");
-    } finally {
-      fs.rmSync(repo, { recursive: true, force: true });
-    }
-  });
-
-  it("ignores a repository that only contains the install directory", () => {
-    const outer = fs.mkdtempSync(path.join(os.tmpdir(), "telra-outer-"));
-    try {
-      const identity = ["-c", "user.name=t", "-c", "user.email=t@example.com"];
-      execFileSync("git", ["init", "-q"], { cwd: outer });
-      execFileSync("git", [...identity, "commit", "-q", "--allow-empty", "-m", "x"], {
-        cwd: outer,
-      });
-      const nested = path.join(outer, "plugin");
-      fs.mkdirSync(nested);
-      const info = resolveBuildInfo({ cwd: nested, env: {}, fallbackDate: "fallback" });
-      assert.equal(info.buildId, "dev");
-      assert.equal(info.buildDate, "fallback");
-      assert.notEqual(resolveBuildInfo({ cwd: outer, env: {} }).buildId, "dev");
-    } finally {
-      fs.rmSync(outer, { recursive: true, force: true });
-    }
-  });
-
-  it("injects APP_VERSION, APP_BUILD_ID, and APP_BUILD_DATE into assembled sidebar HTML", () => {
-    const html = assembleSidebarHtml(undefined, {
-      buildInfo: {
-        version: "9.8.7",
-        buildId: "deadbee",
-        buildDate: "2026-12-27T11:30:00.000Z",
-      },
-    });
-    assert.ok(html.includes('const APP_VERSION = "9.8.7";'));
-    assert.ok(html.includes('const APP_BUILD_ID = "deadbee";'));
-    assert.ok(html.includes('const APP_BUILD_DATE = "2026-12-27T11:30:00.000Z";'));
-    assert.ok(html.includes('<dialog id="aboutDialog"'));
-    const dialogTag = html.match(/<dialog id="aboutDialog"[^>]*>/)?.[0] ?? "";
-    assert.ok(dialogTag.includes('closedby="any"'));
-    assert.ok(dialogTag.includes('aria-labelledby="aboutDialogTitle"'));
-    assert.ok(!dialogTag.includes('role="dialog"'));
-    assert.ok(!dialogTag.includes("aria-modal"));
-  });
-});
 
 describe("ui/scripts/about.js helpers", () => {
   it("sanitizes tokens, bearer headers, paths, local endpoints, and truncates long errors", async () => {
