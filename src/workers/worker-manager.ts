@@ -27,6 +27,7 @@ import {
   type WorkerSummary,
 } from "../types.ts";
 import { WorkerActivity } from "./worker-activity.ts";
+import { WorkerPersistence } from "./worker-persistence.ts";
 import { applyOrderedConfig, validateWorkerMode } from "./worker-config.ts";
 import { extractMentionTokens } from "./worker-mentions.ts";
 import type { WorkerRecord } from "./worker-record.ts";
@@ -36,6 +37,7 @@ import {
   compactClosedWorker,
   WorkerRegistry,
 } from "./worker-registry.ts";
+import type { WorkerStore } from "./worker-store.ts";
 import { runSpawn } from "./worker-spawn.ts";
 import { resolveAllWaiters, WorkerTurns } from "./worker-turns.ts";
 import {
@@ -63,6 +65,9 @@ export interface WorkerManagerOptions {
   agentsDir?: string;
   cancelSettleTimeoutMs?: number;
   acpRequestTimeoutMs?: number;
+  /** Keeps open workers for the next daemon; without one they live only in memory. */
+  store?: WorkerStore;
+  saveDelayMs?: number;
 }
 
 export class WorkerManager extends EventEmitter {
@@ -70,7 +75,8 @@ export class WorkerManager extends EventEmitter {
   private acp: AcpClient;
   private loopbackMcp: LoopbackMcpServer | null = null;
   private registry: WorkerRegistry;
-  private inbox = new MainInbox();
+  private inbox = new MainInbox(() => this.persistence?.mainInboxChanged());
+  private persistence: WorkerPersistence | null = null;
   private activity: WorkerActivity;
   private permissions: PendingPermissions;
   private turns: WorkerTurns;
@@ -112,7 +118,10 @@ export class WorkerManager extends EventEmitter {
       },
     });
     this.activity = new WorkerActivity({
-      eventAppended: (workerId, event) => this.emit("worker_event", workerId, event),
+      eventAppended: (workerId, event) => {
+        this.persistence?.workerChanged(workerId);
+        this.emit("worker_event", workerId, event);
+      },
       statusChanged: (worker, status) =>
         this.emit(
           "worker_status",
@@ -121,6 +130,14 @@ export class WorkerManager extends EventEmitter {
           toWorkerSummary(worker, this.inbox.messages),
         ),
     });
+    if (options.store) {
+      this.persistence = new WorkerPersistence({
+        store: options.store,
+        registry: this.registry,
+        inbox: this.inbox,
+        saveDelayMs: options.saveDelayMs,
+      });
+    }
     this.permissions = new PendingPermissions(this.activity);
     this.turns = new WorkerTurns({
       acp: this.acp,
@@ -164,6 +181,8 @@ export class WorkerManager extends EventEmitter {
     // A server still starting would otherwise be left listening. A failure is for the
     // `start` callers to report.
     await this.startup?.catch(() => {});
+    // Before anything below ends turns: the next daemon must see them as they were.
+    this.persistence?.stop();
     for (const worker of this.registry.workers.values()) {
       this.permissions.dropAll(worker);
       resolveAllWaiters(worker);
