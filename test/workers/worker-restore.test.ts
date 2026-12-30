@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { WorkerEvent } from "../../src/types.ts";
+import { workerFromSaved } from "../../src/workers/restored-worker.ts";
+import type { SavedWorker } from "../../src/workers/worker-store.ts";
 import { MemoryWorkerStore } from "../helpers/memory-worker-store.ts";
 import { createManager, waitForStatus } from "../helpers/worker-test-utils.ts";
 
@@ -24,6 +26,12 @@ async function restartAfter(work: (manager: Manager) => Promise<void>) {
     await before.shutdown();
   }
   return { store, manager: await startWith(store) };
+}
+
+function savedWorker(store: MemoryWorkerStore): SavedWorker {
+  const [worker] = store.load().workers;
+  assert.ok(worker);
+  return worker.worker;
 }
 
 async function spawn(manager: Manager, prompt: string, name?: string): Promise<string> {
@@ -94,6 +102,25 @@ describe("restoring workers", () => {
       assert.equal(interruptions.length, 1);
     } finally {
       await again.shutdown();
+    }
+  });
+
+  it("marks a steer pending at the restart as applied on the next output", async () => {
+    let id = "";
+    const { store, manager } = await restartAfter(async (before) => {
+      id = await spawn(before, "[SLOW_TASK]");
+      await waitForText(before, id);
+      await before.steerWorker(id, "[SLOW_TASK] again");
+    });
+    try {
+      const restored = store.load().workers[0]?.events ?? [];
+      const steer = restored.find((event) => event.type === "user_steer");
+      assert.equal(steer?.status, "pending");
+      assert.deepEqual(workerFromSaved(savedWorker(store), restored).pendingSteerSeqs, [
+        steer?.seq,
+      ]);
+    } finally {
+      await manager.shutdown();
     }
   });
 
