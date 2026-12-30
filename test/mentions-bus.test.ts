@@ -168,10 +168,10 @@ describe("telra_bus name resolution and @mention auto-handoff", () => {
         waitForStatus(manager, rev.worker_id, "idle"),
       ]);
 
-      // 1) Same-turn explicit post_message dedup: reviewer must only receive ONE delivered peer_message
-      const revDeliveredBefore = manager
+      // 1) Same-turn explicit post_message dedup: reviewer must only receive ONE received peer_message
+      const revReceivedBefore = manager
         .pollEvents(rev.worker_id, 0, "conv-handoff")
-        .events.filter((e) => e.type === "peer_message" && e.status === "delivered").length;
+        .events.filter((e) => e.type === "peer_message" && e.status === "received").length;
 
       await manager.followUpWorker(
         impl.worker_id,
@@ -183,10 +183,25 @@ describe("telra_bus name resolution and @mention auto-handoff", () => {
       await delay(100);
       await waitForStatus(manager, rev.worker_id, "idle");
 
-      const revDeliveredAfter = manager
+      const revReceivedAfter = manager
         .pollEvents(rev.worker_id, 0, "conv-handoff")
-        .events.filter((e) => e.type === "peer_message" && e.status === "delivered").length;
-      assert.equal(revDeliveredAfter - revDeliveredBefore, 1);
+        .events.filter((e) => e.type === "peer_message" && e.status === "received").length;
+      assert.equal(revReceivedAfter - revReceivedBefore, 1);
+
+      // Sender's event also transitions to delivered once dispatched.
+      const implEventsAfter = manager.pollEvents(impl.worker_id, 0, "conv-handoff").events;
+      const sentCard = implEventsAfter.find(
+        (e) => e.type === "peer_message" && e.text === "explicit-only",
+      );
+      assert.equal(sentCard?.status, "delivered");
+      assert.ok(
+        implEventsAfter.some(
+          (e) =>
+            e.type === "peer_message_updated" &&
+            e.target_seq === sentCard?.seq &&
+            e.status === "delivered",
+        ),
+      );
 
       // 2) Bidirectional ping-pong stops at maxAutoMentionHops (2) and emits a warning
       await manager.followUpWorker(
@@ -212,7 +227,7 @@ describe("telra_bus name resolution and @mention auto-handoff", () => {
       // 3) User follow-up resets hop counter and delivers again
       const revBeforeReset = manager
         .pollEvents(rev.worker_id, 0, "conv-handoff")
-        .events.filter((e) => e.type === "peer_message" && e.status === "delivered").length;
+        .events.filter((e) => e.type === "peer_message" && e.status === "received").length;
 
       await manager.followUpWorker(
         impl.worker_id,
@@ -226,7 +241,7 @@ describe("telra_bus name resolution and @mention auto-handoff", () => {
 
       const revAfterReset = manager
         .pollEvents(rev.worker_id, 0, "conv-handoff")
-        .events.filter((e) => e.type === "peer_message" && e.status === "delivered").length;
+        .events.filter((e) => e.type === "peer_message" && e.status === "received").length;
       assert.equal(revAfterReset - revBeforeReset, 1);
 
       // 4) Cancelled turn does not auto-handoff (even after emitting @reviewer)
@@ -242,7 +257,7 @@ describe("telra_bus name resolution and @mention auto-handoff", () => {
       await delay(80);
       const revAfterCancel = manager
         .pollEvents(rev.worker_id, 0, "conv-handoff")
-        .events.filter((e) => e.type === "peer_message" && e.status === "delivered").length;
+        .events.filter((e) => e.type === "peer_message" && e.status === "received").length;
       assert.equal(revAfterCancel, revBeforeCancel);
 
       // 5) Errored turn clears currentTurnText so stale @reviewer does not bleed into the next turn
@@ -263,7 +278,7 @@ describe("telra_bus name resolution and @mention auto-handoff", () => {
       await delay(80);
       const revAfterErrorAndClean = manager
         .pollEvents(rev.worker_id, 0, "conv-handoff")
-        .events.filter((e) => e.type === "peer_message" && e.status === "delivered").length;
+        .events.filter((e) => e.type === "peer_message" && e.status === "received").length;
       assert.equal(revAfterErrorAndClean, revBeforeCancel);
     } finally {
       await manager.shutdown();
@@ -303,10 +318,10 @@ describe("telra_bus name resolution and @mention auto-handoff", () => {
       );
       await waitForStatus(daemon.manager, impl.worker_id, "idle");
       await delay(80);
-      const revDelivered = daemon.manager
+      const revReceived = daemon.manager
         .pollEvents(rev.worker_id, 0, "conv-no-auto")
-        .events.filter((e) => e.type === "peer_message" && e.status === "delivered").length;
-      assert.equal(revDelivered, 0);
+        .events.filter((e) => e.type === "peer_message" && e.status === "received").length;
+      assert.equal(revReceived, 0);
     } finally {
       await daemon.close();
       fs.rmSync(runtimeDir, { recursive: true, force: true });

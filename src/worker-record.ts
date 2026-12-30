@@ -27,9 +27,9 @@ export interface QueuedPeerMessage {
   autoMentionHopCount?: number;
   /** Absent for Telra's own notices, which any mode may receive. */
   senderMode?: string;
-  /** Sender's `peer_message` event seq, updated if a queued message is blocked. */
+  /** Sender's `peer_message` event seq, updated when delivery completes or is blocked. */
   senderEventSeq?: number;
-  /** Recipient's `queued` `peer_message` event seq, updated on delivery or block. */
+  /** Recipient's `queued` `peer_message` event seq, updated when received or blocked. */
   recipientEventSeq?: number;
   /** `body` is Telra's text, delivered without a sender header. */
   isNotice?: boolean;

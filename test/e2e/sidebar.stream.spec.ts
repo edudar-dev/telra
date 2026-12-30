@@ -247,7 +247,35 @@ test.describe("Telra sidebar stream updates", () => {
     await expect(stream.locator(".msg-assistant pre code")).toContainText("singleFlight");
     await expect(stream.locator(".steer-divider.applied .steer-tag")).toHaveText("applied");
     await expect(stream.locator(".steer-divider:not(.applied) .steer-tag")).toHaveText("pending");
-    await expect(stream.locator(".msg-card.peer")).toContainText("ui-polisher → auth-auditor");
+    const receivedPeer = stream.locator(".msg-card.peer.peer-received");
+    await expect(receivedPeer).toContainText("ui-polisher → auth-auditor");
+    await expect(receivedPeer.locator(".peer-status")).toHaveText("received");
+    for (const locator of [
+      stream.locator(".steer-divider.applied"),
+      stream.locator(".steer-divider:not(.applied)"),
+      receivedPeer,
+    ]) {
+      await expect
+        .poll(async () => {
+          const cardBox = await locator.boundingBox();
+          const streamMetrics = await stream.evaluate((el) => {
+            const style = getComputedStyle(el);
+            const padLeft = Number.parseFloat(style.paddingLeft);
+            const padRight = Number.parseFloat(style.paddingRight);
+            const rect = el.getBoundingClientRect();
+            return {
+              right: rect.right - padRight,
+              contentWidth: el.clientWidth - padLeft - padRight,
+            };
+          });
+          if (!cardBox) return null;
+          return {
+            rightAligned: Math.abs(cardBox.x + cardBox.width - streamMetrics.right) <= 1,
+            widthIs80Pct: Math.abs(cardBox.width / streamMetrics.contentWidth - 0.8) <= 0.02,
+          };
+        })
+        .toEqual({ rightAligned: true, widthIs80Pct: true });
+    }
 
     // Expand work group to verify thought, tool call (deduped), and inline diff rendering
     await stream.locator(".work-group > summary").click();
@@ -375,17 +403,26 @@ test.describe("Telra sidebar stream updates", () => {
         sender: WORKER_UI.worker_id,
         recipient: WORKER_AUTH.worker_id,
         status: "queued",
-        text: "Delivered follow-up",
+        text: "Received follow-up",
       },
       {
         seq: 3,
+        ts: TS,
+        type: "peer_message",
+        sender: WORKER_AUTH.worker_id,
+        recipient: WORKER_UI.worker_id,
+        status: "sent",
+        text: "Outgoing status",
+      },
+      {
+        seq: 4,
         ts: TS,
         type: "assistant_chunk",
         text: "First part ",
       },
     ];
     let currentEvents: MockEvent[] = [...initialEvents];
-    let nextSeq = 3;
+    let nextSeq = 4;
 
     const harness = await mountSidebar(page, {
       initialPoll: () =>
@@ -398,18 +435,20 @@ test.describe("Telra sidebar stream updates", () => {
     });
 
     const cards = harness.frame.locator(".msg-card.peer");
-    await expect(cards).toHaveCount(2);
+    await expect(cards).toHaveCount(3);
     await expect(cards.nth(0)).toHaveClass(/peer-queued/);
     await expect(cards.nth(1)).toHaveClass(/peer-queued/);
+    await expect(cards.nth(2)).toHaveClass(/peer-sent/);
 
     currentEvents = [
       ...initialEvents,
-      { seq: 4, ts: TS, type: "peer_message_updated", target_seq: 1, status: "blocked" },
-      { seq: 5, ts: TS, type: "assistant_chunk", text: "second part." },
-      { seq: 6, ts: TS, type: "peer_message_updated", target_seq: 2, status: "delivered" },
-      { seq: 7, ts: TS, type: "assistant_chunk", text: "Delivered turn reply." },
+      { seq: 5, ts: TS, type: "peer_message_updated", target_seq: 1, status: "blocked" },
+      { seq: 6, ts: TS, type: "peer_message_updated", target_seq: 3, status: "delivered" },
+      { seq: 7, ts: TS, type: "assistant_chunk", text: "second part." },
+      { seq: 8, ts: TS, type: "peer_message_updated", target_seq: 2, status: "received" },
+      { seq: 9, ts: TS, type: "assistant_chunk", text: "Received turn reply." },
     ];
-    nextSeq = 7;
+    nextSeq = 9;
 
     await harness.sendNotification("ui/notifications/tool-result", {
       structuredContent: makePollPayload({
@@ -420,15 +459,17 @@ test.describe("Telra sidebar stream updates", () => {
       }),
     });
 
-    await expect(cards).toHaveCount(2);
+    await expect(cards).toHaveCount(3);
     await expect(cards.nth(0)).toHaveClass(/peer-blocked/);
     await expect(cards.nth(0).locator(".peer-status")).toHaveText("blocked");
-    await expect(cards.nth(1)).toHaveClass(/peer-delivered/);
-    await expect(cards.nth(1).locator(".peer-status")).toHaveText("delivered");
+    await expect(cards.nth(1)).toHaveClass(/peer-received/);
+    await expect(cards.nth(1).locator(".peer-status")).toHaveText("received");
+    await expect(cards.nth(2)).toHaveClass(/peer-delivered/);
+    await expect(cards.nth(2).locator(".peer-status")).toHaveText("delivered");
     const assistantBlocks = harness.frame.locator(".msg-assistant");
     await expect(assistantBlocks).toHaveCount(2);
     await expect(assistantBlocks.nth(0)).toContainText("First part second part.");
-    await expect(assistantBlocks.nth(1)).toContainText("Delivered turn reply.");
+    await expect(assistantBlocks.nth(1)).toContainText("Received turn reply.");
     await harness.assertNoHorizontalOverflow();
     harness.assertHealthy();
   });

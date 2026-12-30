@@ -263,7 +263,7 @@ rl.on("line", (line) => {
       const queuedCard = finalTargetEvents.find(
         (e) => e.type === "peer_message" && e.text === "peer-while-starting",
       );
-      assert.equal(queuedCard?.status, "delivered");
+      assert.equal(queuedCard?.status, "received");
       assert.equal(
         finalTargetEvents.filter((e) => e.type === "peer_message" && e.status === "queued").length,
         0,
@@ -273,6 +273,19 @@ rl.on("line", (line) => {
           (e) =>
             e.type === "peer_message_updated" &&
             e.target_seq === queuedCard?.seq &&
+            e.status === "received",
+        ),
+      );
+      const finalSenderEvents = manager.pollEvents(sender.worker_id, 0, "conv-start-queue").events;
+      const sentCard = finalSenderEvents.find(
+        (e) => e.type === "peer_message" && e.text === "peer-while-starting",
+      );
+      assert.equal(sentCard?.status, "delivered");
+      assert.ok(
+        finalSenderEvents.some(
+          (e) =>
+            e.type === "peer_message_updated" &&
+            e.target_seq === sentCard?.seq &&
             e.status === "delivered",
         ),
       );
