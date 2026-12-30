@@ -1,114 +1,107 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { createSidebarHarness } from "./helpers/sidebar-harness.ts";
+import { createSidebarHarness, pollPayload } from "./helpers/sidebar-harness.ts";
 
 describe("sidebar @mention routing", () => {
-  it("handles composer previews, !hostCapabilities.message guard, direct @worker/@main routing, PERMISSION_PENDING restore, duplicate/closed mention candidates, and peer_message labels", async () => {
-    const workers = [
-      {
-        worker_id: "w-1",
-        conversation_id: "conv-ui",
-        name: "implementer",
-        status: "idle",
-        last_seq: 2,
-      },
-      {
-        worker_id: "w-2",
-        conversation_id: "conv-ui",
-        name: "reviewer",
-        status: "running",
-        last_seq: 3,
-      },
-      { worker_id: "w-3", conversation_id: "conv-ui", name: "dup", status: "idle", last_seq: 1 },
-      { worker_id: "w-4", conversation_id: "conv-ui", name: "dup", status: "idle", last_seq: 1 },
-      {
-        worker_id: "w-5",
-        conversation_id: "conv-ui",
-        name: "closed-one",
-        status: "closed",
-        last_seq: 1,
-      },
-    ];
+  const workers = [
+    {
+      worker_id: "w-1",
+      conversation_id: "conv-ui",
+      name: "implementer",
+      status: "idle",
+      last_seq: 2,
+    },
+    {
+      worker_id: "w-2",
+      conversation_id: "conv-ui",
+      name: "reviewer",
+      status: "running",
+      last_seq: 3,
+    },
+    { worker_id: "w-3", conversation_id: "conv-ui", name: "dup", status: "idle", last_seq: 1 },
+    { worker_id: "w-4", conversation_id: "conv-ui", name: "dup", status: "idle", last_seq: 1 },
+    {
+      worker_id: "w-5",
+      conversation_id: "conv-ui",
+      name: "closed-one",
+      status: "closed",
+      last_seq: 1,
+    },
+  ];
+  const peerMessage = {
+    seq: 1,
+    ts: new Date().toISOString(),
+    type: "peer_message",
+    sender: "w-1",
+    recipient: "w-2",
+    text: "ready for review",
+    status: "sent",
+  };
 
-    const harness = createSidebarHarness({ autoInit: true, canMessage: true });
+  const openConversation = async (canMessage: boolean, events: Array<typeof peerMessage>) => {
+    const harness = createSidebarHarness({ autoInit: true, canMessage });
     await harness.flush();
-
-    const pollMsg = harness.postedMessages.find(
-      (m) => m.method === "tools/call" && (m.params as { name?: string })?.name === "poll_events",
+    await harness.answerPoll(
+      pollPayload("conv-ui", { workers, active_worker_id: "w-1", events, next_seq: events.length }),
     );
-    assert.ok(pollMsg?.id, "expected initial poll_events");
-    harness.respond(pollMsg.id, {
-      structuredContent: {
-        conversation_id: "conv-ui",
-        workers,
-        active_worker_id: "w-1",
-        events: [
-          {
-            seq: 1,
-            ts: new Date().toISOString(),
-            type: "peer_message",
-            sender: "w-1",
-            recipient: "w-2",
-            text: "ready for review",
-            status: "sent",
-          },
-        ],
-        pending_permissions: [],
-        next_seq: 1,
-      },
-    });
-    await harness.flush();
-
     const promptInput = harness.getEl("promptInput") as {
       value: string;
       selectionStart: number;
       dispatch: (type: string, ev?: Record<string, unknown>) => void;
     };
-    const steerBtn = harness.getEl("steerBtn") as {
-      title: string;
-      disabled: boolean;
-      getAttribute: (name: string) => string | null;
-    };
     const toast = harness.getEl("toast") as { textContent: string };
+    const typePrompt = (text: string) => {
+      promptInput.value = text;
+      promptInput.selectionStart = text.length;
+      promptInput.dispatch("input");
+    };
+    return { harness, promptInput, toast, typePrompt };
+  };
+
+  it("labels a peer_message card with worker names and its lifecycle status", async () => {
+    const { harness } = await openConversation(true, [peerMessage]);
     const stream = harness.getEl("stream") as {
       children: Array<{ children: Array<{ innerHTML: string }> }>;
     };
+
+    const renderedHtml = JSON.stringify(stream.children);
+    assert.ok(renderedHtml.includes("implementer → reviewer"), renderedHtml);
+    assert.ok(renderedHtml.includes('class=\\"peer-status\\">sent</span>'), renderedHtml);
+  });
+
+  it("offers open workers as @mention candidates, telling duplicate names apart by ID", async () => {
+    const { harness, typePrompt } = await openConversation(true, [peerMessage]);
     const mentionPopover = harness.getEl("mentionPopover") as {
       children: Array<{ innerHTML: string }>;
     };
 
-    // 1) peer_message card uses human-readable labels and lifecycle status pill
-    const renderedHtml = JSON.stringify(stream.children);
-    assert.ok(renderedHtml.includes("implementer → reviewer"), renderedHtml);
-    assert.ok(renderedHtml.includes('class=\\"peer-status\\">sent</span>'), renderedHtml);
-
-    // 2) getMentionCandidates filters closed workers and shows duplicate active workers
-    promptInput.value = "@";
-    promptInput.selectionStart = 1;
-    promptInput.dispatch("input");
+    typePrompt("@");
     const mentionHtml = mentionPopover.children.map((c) => c.innerHTML).join("\n");
     assert.ok(mentionHtml.includes("@main"));
     assert.ok(mentionHtml.includes("@reviewer"));
     assert.ok(mentionHtml.includes("w-3") && mentionHtml.includes("w-4"));
     assert.ok(!mentionHtml.includes("closed-one"));
+  });
 
-    // 3) Composer previews update dynamically via icon button title/aria-label
-    promptInput.value = "@reviewer please check";
-    promptInput.selectionStart = promptInput.value.length;
-    promptInput.dispatch("input");
+  it("previews the @mention target on the steer button's aria-label", async () => {
+    const { harness, typePrompt } = await openConversation(true, [peerMessage]);
+    const steerBtn = harness.getEl("steerBtn") as {
+      getAttribute: (name: string) => string | null;
+    };
+
+    typePrompt("@reviewer please check");
     assert.equal(steerBtn.getAttribute("aria-label"), "Steer → @reviewer");
 
-    promptInput.value = "@main status update";
-    promptInput.selectionStart = promptInput.value.length;
-    promptInput.dispatch("input");
+    typePrompt("@main status update");
     assert.equal(steerBtn.getAttribute("aria-label"), "Send to @main");
 
-    promptInput.value = "@dup ambiguous";
-    promptInput.selectionStart = promptInput.value.length;
-    promptInput.dispatch("input");
+    typePrompt("@dup ambiguous");
     assert.equal(steerBtn.getAttribute("aria-label"), "Ambiguous @ mention");
+  });
 
-    // 4) @main routes via ui/message
+  it("sends an @main prompt through ui/message", async () => {
+    const { harness, promptInput, toast } = await openConversation(true, [peerMessage]);
+
     promptInput.value = "@main status update";
     promptInput.dispatch("keydown", { key: "Enter", shiftKey: false, preventDefault: () => {} });
     await harness.flush();
@@ -121,26 +114,21 @@ describe("sidebar @mention routing", () => {
     harness.respond(uiMsg.id ?? 0, {});
     await harness.flush();
     assert.equal(toast.textContent, "Sent to @main");
+  });
 
-    // 5) @reviewer Enter routes via follow_up_worker while staying on active tab (w-1)
+  it("follows up an @worker prompt on Enter and restores it on PERMISSION_PENDING", async () => {
+    const { harness, promptInput, toast } = await openConversation(true, [peerMessage]);
+
+    // The active tab stays on w-1.
     promptInput.value = "@reviewer ping";
     promptInput.dispatch("keydown", { key: "Enter", shiftKey: false, preventDefault: () => {} });
     await harness.flush();
-    const followUp = harness.postedMessages.find(
-      (m) =>
-        m.method === "tools/call" && (m.params as { name?: string })?.name === "follow_up_worker",
-    );
+    const followUp = harness.toolCalls("follow_up_worker")[0];
     assert.ok(followUp?.id, "expected follow_up_worker RPC");
     assert.deepEqual(
-      { ...((followUp.params as { arguments?: Record<string, unknown> })?.arguments ?? {}) },
-      {
-        worker_id: "w-2",
-        prompt: "ping",
-        interrupt: false,
-        conversation_id: "conv-ui",
-      },
+      { ...followUp.params.arguments },
+      { worker_id: "w-2", prompt: "ping", interrupt: false, conversation_id: "conv-ui" },
     );
-    // Simulate PERMISSION_PENDING rejection -> restores input and shows toast
     harness.respond(followUp.id, {
       isError: true,
       content: [{ type: "text", text: "PERMISSION_PENDING: open permission" }],
@@ -148,8 +136,11 @@ describe("sidebar @mention routing", () => {
     await harness.flush();
     assert.equal(promptInput.value, "@reviewer ping");
     assert.equal(toast.textContent, "@reviewer has a pending permission");
+  });
 
-    // 6) @reviewer Cmd+Shift+Enter routes via interrupt_worker
+  it("interrupts the @worker on Cmd+Shift+Enter", async () => {
+    const { harness, promptInput } = await openConversation(true, [peerMessage]);
+
     promptInput.value = "@reviewer urgent";
     promptInput.dispatch("keydown", {
       key: "Enter",
@@ -158,50 +149,24 @@ describe("sidebar @mention routing", () => {
       preventDefault: () => {},
     });
     await harness.flush();
-    const interruptCall = harness.postedMessages.find(
-      (m) =>
-        m.method === "tools/call" && (m.params as { name?: string })?.name === "interrupt_worker",
-    );
+    const interruptCall = harness.toolCalls("interrupt_worker")[0];
     assert.ok(interruptCall?.id, "expected interrupt_worker RPC");
     assert.deepEqual(
-      { ...((interruptCall.params as { arguments?: Record<string, unknown> })?.arguments ?? {}) },
-      {
-        worker_id: "w-2",
-        prompt: "urgent",
-        conversation_id: "conv-ui",
-      },
+      { ...interruptCall.params.arguments },
+      { worker_id: "w-2", prompt: "urgent", conversation_id: "conv-ui" },
     );
+  });
 
-    // 7) @main Enter / Cmd+Shift+Enter is blocked when !hostCapabilities.message
-    const noMsgHarness = createSidebarHarness({ autoInit: true, canMessage: false });
-    await noMsgHarness.flush();
-    const noMsgPoll = noMsgHarness.postedMessages.find(
-      (m) => m.method === "tools/call" && (m.params as { name?: string })?.name === "poll_events",
-    );
-    assert.ok(noMsgPoll?.id);
-    noMsgHarness.respond(noMsgPoll.id, {
-      structuredContent: {
-        conversation_id: "conv-ui",
-        workers,
-        active_worker_id: "w-1",
-        events: [],
-        pending_permissions: [],
-        next_seq: 0,
-      },
-    });
-    await noMsgHarness.flush();
-    const noMsgInput = noMsgHarness.getEl("promptInput") as {
-      value: string;
-      dispatch: (type: string, ev?: Record<string, unknown>) => void;
-    };
-    const noMsgToast = noMsgHarness.getEl("toast") as { textContent: string };
-    noMsgInput.value = "@main should-stay";
-    noMsgInput.dispatch("keydown", { key: "Enter", shiftKey: false, preventDefault: () => {} });
-    await noMsgHarness.flush();
-    assert.equal(noMsgInput.value, "@main should-stay");
-    assert.equal(noMsgToast.textContent, "Main chat messaging is unavailable");
+  it("keeps an @main prompt when the host cannot send messages", async () => {
+    const { harness, promptInput, toast } = await openConversation(false, []);
+
+    promptInput.value = "@main should-stay";
+    promptInput.dispatch("keydown", { key: "Enter", shiftKey: false, preventDefault: () => {} });
+    await harness.flush();
+    assert.equal(promptInput.value, "@main should-stay");
+    assert.equal(toast.textContent, "Main chat messaging is unavailable");
     assert.equal(
-      noMsgHarness.postedMessages.some((m) => m.method === "ui/message"),
+      harness.postedMessages.some((m) => m.method === "ui/message"),
       false,
     );
   });
