@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { assembleSidebarHtml } from "../src/sidebar-html.ts";
-import { createSidebarHarness, pollWorker } from "./helpers/sidebar-harness.ts";
+import { assembleSidebarHtml } from "../../src/sidebar-html.ts";
+import { createSidebarHarness, pollWorker } from "../helpers/sidebar-harness.ts";
 
 describe("sidebar connection errors", () => {
   it("removes footer status bar and shows consistent connection error copy", async () => {

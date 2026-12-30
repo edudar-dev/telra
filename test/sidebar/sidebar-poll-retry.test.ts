@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it, mock } from "node:test";
-import { createSidebarHarness } from "./helpers/sidebar-harness.ts";
+import { createSidebarHarness } from "../helpers/sidebar-harness.ts";
 
 const CONVERSATION_ID = "conv-retry";
 const FAILURES_BEFORE_STALE = 3;

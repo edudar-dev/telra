@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 async function loadUiModule<T>(name: string): Promise<T> {
-  const url = new URL(`../ui/scripts/${name}.js`, import.meta.url).href;
+  const url = new URL(`../../ui/scripts/${name}.js`, import.meta.url).href;
   return (await import(url)) as T;
 }
 

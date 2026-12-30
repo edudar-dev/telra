@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { assembleSidebarHtml } from "../src/sidebar-html.ts";
-import { createSidebarHarness } from "./helpers/sidebar-harness.ts";
+import { assembleSidebarHtml } from "../../src/sidebar-html.ts";
+import { createSidebarHarness } from "../helpers/sidebar-harness.ts";
 
 describe("sidebar fonts and typography", () => {
   it("derives inline code accent and file-ref color from host SEP-1865 tokens and binds typography variables", () => {

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { assembleSidebarHtml } from "../src/sidebar-html.ts";
-import { createSidebarHarness } from "./helpers/sidebar-harness.ts";
+import { assembleSidebarHtml } from "../../src/sidebar-html.ts";
+import { createSidebarHarness } from "../helpers/sidebar-harness.ts";
 
 describe("sidebar peer messages", () => {
   it("styles peer messages by lifecycle status and shows agent names with IDs only on duplicates", async () => {

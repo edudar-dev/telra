@@ -328,6 +328,10 @@ npm run check:version
 npm run build:release
 ```
 
+Tests live in folders under `test/`, grouped by subject, with shared code in
+`test/helpers/` and the Playwright suite in `test/e2e/`. `npm test` runs every
+`*.test.ts` below `test/`.
+
 CodeQL (`.github/workflows/codeql.yml`) scans the `actions` and `javascript-typescript`
 code on `main` daily when it has moved, and on manual dispatch
 (`gh workflow run codeql.yml --ref main`), with the `security-extended` queries. Pull

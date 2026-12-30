@@ -10,7 +10,7 @@ import {
   SCRIPT_FILES,
   STYLE_FILES,
   stripModuleSyntax,
-} from "../src/sidebar-html.ts";
+} from "../../src/sidebar-html.ts";
 
 describe("sidebar HTML assembly", () => {
   it("assembles a self-contained HTML document with valid inline JS and no external runtime fetches", () => {

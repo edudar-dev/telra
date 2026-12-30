@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { createSidebarHarness, pollPayload } from "./helpers/sidebar-harness.ts";
+import { createSidebarHarness, pollPayload } from "../helpers/sidebar-harness.ts";
 
 describe("sidebar @mention routing", () => {
   const workers = [

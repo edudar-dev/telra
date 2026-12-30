@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import vm from "node:vm";
-import { assembleSidebarHtml } from "../src/sidebar-html.ts";
-import { createSidebarHarness } from "./helpers/sidebar-harness.ts";
+import { assembleSidebarHtml } from "../../src/sidebar-html.ts";
+import { createSidebarHarness } from "../helpers/sidebar-harness.ts";
 
 describe("sidebar Antigravity theme & preset matching", () => {
   it("declares color-scheme meta, oklab color-mix, theme-aware shadows, and dynamic warning contrast", () => {

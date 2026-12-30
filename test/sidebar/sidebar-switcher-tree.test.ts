@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { assembleSidebarHtml } from "../src/sidebar-html.ts";
-import { createSidebarHarness } from "./helpers/sidebar-harness.ts";
+import { assembleSidebarHtml } from "../../src/sidebar-html.ts";
+import { createSidebarHarness } from "../helpers/sidebar-harness.ts";
 
 interface SwitcherWorker {
   worker_id: string;
@@ -28,7 +28,7 @@ interface MockTabEl {
 }
 
 async function loadOrderOpenWorkers() {
-  const url = new URL("../ui/scripts/switcher.js", import.meta.url).href;
+  const url = new URL("../../ui/scripts/switcher.js", import.meta.url).href;
   return ((await import(url)) as { orderOpenWorkers: (w?: SwitcherWorker[]) => OrderedEntry[] })
     .orderOpenWorkers;
 }

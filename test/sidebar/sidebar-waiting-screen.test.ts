@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { createSidebarHarness, pollPayload, pollWorker } from "./helpers/sidebar-harness.ts";
+import { createSidebarHarness, pollPayload, pollWorker } from "../helpers/sidebar-harness.ts";
 
 describe("sidebar waiting screen", () => {
   it("waits instead of auto-attaching a sole conversation, and binds immediately on host tool-input", async () => {

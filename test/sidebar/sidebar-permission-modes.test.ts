@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { assembleSidebarHtml } from "../src/sidebar-html.ts";
-import { createSidebarHarness } from "./helpers/sidebar-harness.ts";
+import { assembleSidebarHtml } from "../../src/sidebar-html.ts";
+import { createSidebarHarness } from "../helpers/sidebar-harness.ts";
 
 describe("sidebar permission modes", () => {
   it("renders all 4 CLI permission modes matching the app style without 'From settings'", async () => {

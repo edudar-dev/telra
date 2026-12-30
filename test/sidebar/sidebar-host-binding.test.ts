@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { createSidebarHarness } from "./helpers/sidebar-harness.ts";
+import { createSidebarHarness } from "../helpers/sidebar-harness.ts";
 
 describe("sidebar host binding", () => {
   it("baselines focus_seq (incl. daemon restart & Switch), auto-binds without @main leak, and upgrades to host", async () => {

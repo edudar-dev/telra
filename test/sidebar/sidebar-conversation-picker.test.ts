@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { createSidebarHarness } from "./helpers/sidebar-harness.ts";
+import { createSidebarHarness } from "../helpers/sidebar-harness.ts";
 
 describe("sidebar conversation picker", () => {
   it("shows waiting fallback by default, opens picker only on explicit action, supports Back and Switch detach", async () => {

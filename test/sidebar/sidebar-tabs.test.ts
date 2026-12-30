@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { assembleSidebarHtml } from "../src/sidebar-html.ts";
-import { createSidebarHarness, pollPayload, pollWorker } from "./helpers/sidebar-harness.ts";
+import { assembleSidebarHtml } from "../../src/sidebar-html.ts";
+import { createSidebarHarness, pollPayload, pollWorker } from "../helpers/sidebar-harness.ts";
 
 describe("Sidebar tab close button", () => {
   it("removes trailing #closeWorkerBtn from sidebar markup", () => {
