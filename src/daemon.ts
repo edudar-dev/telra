@@ -69,6 +69,14 @@ function sendJson(res: http.ServerResponse, status: number, body: unknown): void
   res.end(payload);
 }
 
+/** A limit set in the environment: a non-negative integer, or undefined for anything else. */
+function readLimitFromEnv(name: string): number | undefined {
+  const raw = process.env[name]?.trim();
+  if (!raw) return undefined;
+  const limit = Number(raw);
+  return Number.isInteger(limit) && limit >= 0 ? limit : undefined;
+}
+
 interface DaemonStartupState {
   manager: WorkerManager | null;
   managerStarted: boolean;
@@ -143,27 +151,9 @@ async function startDaemonWithLock(
   const { token, socketPath } = state;
   const processPerSession =
     options.processPerSession ?? process.env.TELRA_PROCESS_PER_SESSION === "1";
-  const envMaxSpawnDepthRaw = process.env.TELRA_MAX_SPAWN_DEPTH;
-  const envMaxSpawnDepth =
-    envMaxSpawnDepthRaw !== undefined && envMaxSpawnDepthRaw.trim() !== ""
-      ? Number(envMaxSpawnDepthRaw)
-      : undefined;
-  const maxSpawnDepth =
-    options.maxSpawnDepth ??
-    (typeof envMaxSpawnDepth === "number" &&
-    Number.isInteger(envMaxSpawnDepth) &&
-    envMaxSpawnDepth >= 0
-      ? envMaxSpawnDepth
-      : undefined);
-
-  const envMaxHopsRaw = process.env.TELRA_MAX_AUTO_MENTION_HOPS;
-  const envMaxHops =
-    envMaxHopsRaw !== undefined && envMaxHopsRaw.trim() !== "" ? Number(envMaxHopsRaw) : undefined;
+  const maxSpawnDepth = options.maxSpawnDepth ?? readLimitFromEnv("TELRA_MAX_SPAWN_DEPTH");
   const maxAutoMentionHops =
-    options.maxAutoMentionHops ??
-    (typeof envMaxHops === "number" && Number.isInteger(envMaxHops) && envMaxHops >= 0
-      ? envMaxHops
-      : undefined);
+    options.maxAutoMentionHops ?? readLimitFromEnv("TELRA_MAX_AUTO_MENTION_HOPS");
 
   const manager = new WorkerManager({
     acpCommand: options.acpCommand,
