@@ -33,4 +33,16 @@ describe("confirmed conversations", () => {
       fs.rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  it("starts empty when the file holds something else", () => {
+    const other = fs.mkdtempSync(path.join(os.tmpdir(), "agy-c-"));
+    try {
+      for (const contents of ["{}", "null", "[1]"]) {
+        fs.writeFileSync(path.join(other, "conversations.json"), contents);
+        assert.equal(new ConfirmedConversations(other).has("kept"), false);
+      }
+    } finally {
+      fs.rmSync(other, { recursive: true, force: true });
+    }
+  });
 });

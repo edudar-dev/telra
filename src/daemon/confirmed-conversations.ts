@@ -3,6 +3,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { writeJson } from "./file-worker-store.ts";
+import { checkedConversationIds } from "./saved-shapes.ts";
 
 export class ConfirmedConversations {
   private filePath: string;
@@ -29,7 +30,7 @@ export class ConfirmedConversations {
 
   private read(): string[] {
     try {
-      return JSON.parse(fs.readFileSync(this.filePath, "utf8")) as string[];
+      return checkedConversationIds(JSON.parse(fs.readFileSync(this.filePath, "utf8")));
     } catch (err) {
       if ((err as NodeJS.ErrnoException).code !== "ENOENT") {
         process.stderr.write(`Could not read ${this.filePath}: ${err}\n`);

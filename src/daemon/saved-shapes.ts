@@ -56,6 +56,13 @@ export function checkedEvent(value: unknown): WorkerEvent {
   return value as unknown as WorkerEvent;
 }
 
+export function checkedConversationIds(value: unknown): string[] {
+  if (!Array.isArray(value) || !value.every((id) => typeof id === "string")) {
+    throw new Error("not a list of conversation ids");
+  }
+  return value;
+}
+
 export function checkedInbox(value: unknown): SavedInbox {
   if (!isObject(value) || !hasArrays(value, ["messages", "deliveredIds"])) {
     throw new Error("not a saved inbox");
