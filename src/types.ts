@@ -32,8 +32,16 @@ export const DEFAULT_MAX_CLOSED_WORKERS = 100;
 export const VALID_WAIT_MODES = ["any", "until_message", "all_idle"] as const;
 export type WaitMode = (typeof VALID_WAIT_MODES)[number];
 
-export type WorkerStatus =
-  "starting" | "running" | "steering" | "needs_permission" | "idle" | "error" | "closed";
+export const WORKER_STATUSES = [
+  "starting",
+  "running",
+  "steering",
+  "needs_permission",
+  "idle",
+  "error",
+  "closed",
+] as const;
+export type WorkerStatus = (typeof WORKER_STATUSES)[number];
 
 export type WorkerEventType =
   | "status"
@@ -160,10 +168,12 @@ export interface SpawnWorkerResult {
   warnings: string[];
 }
 
+export const FOLLOW_UP_MODES = ["interrupt", "steer", "prompt"] as const;
+
 export interface FollowUpWorkerResult {
   worker_id: string;
   status: WorkerStatus;
-  mode: "interrupt" | "steer" | "prompt";
+  mode: (typeof FOLLOW_UP_MODES)[number];
   seq: number;
 }
 
@@ -193,14 +203,16 @@ export interface AckMainMessagesResult {
   remaining: number;
 }
 
-export type PostMessageDelivery =
-  | "main_inbox"
-  | "immediate"
-  | "queued"
-  | "recipient_not_found"
-  | "ambiguous_recipient"
-  | "recipient_closed"
-  | "recipient_more_permissive";
+export const POST_MESSAGE_DELIVERIES = [
+  "main_inbox",
+  "immediate",
+  "queued",
+  "recipient_not_found",
+  "ambiguous_recipient",
+  "recipient_closed",
+  "recipient_more_permissive",
+] as const;
+export type PostMessageDelivery = (typeof POST_MESSAGE_DELIVERIES)[number];
 
 export interface PostMessageResult {
   ok: boolean;

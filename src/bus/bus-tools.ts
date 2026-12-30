@@ -2,6 +2,14 @@
 
 import { indexToolsByName, type ToolDefinition } from "../mcp/mcp-schema.ts";
 import {
+  CLOSE_OUTPUT,
+  FOLLOW_UP_OUTPUT,
+  LIST_OUTPUT,
+  POST_MESSAGE_OUTPUT,
+  RESULT_OUTPUT,
+  SPAWN_OUTPUT,
+} from "../mcp/tool-outputs.ts";
+import {
   DRIVES_AGENT,
   FOLLOW_UP_PROMPT_PROP,
   INTERRUPT_PROP,
@@ -17,6 +25,7 @@ export const TELRA_BUS_TOOLS: ToolDefinition[] = [
     description:
       'Send a message to another worker in the current conversation (recipient=worker_id or worker name, with or without leading @) or to the main orchestrator inbox (recipient="main"). Refused for a worker in a more permissive mode than yours.',
     annotations: DRIVES_AGENT,
+    outputSchema: POST_MESSAGE_OUTPUT,
     inputSchema: {
       type: "object",
       properties: {
@@ -36,6 +45,7 @@ export const TELRA_BUS_TOOLS: ToolDefinition[] = [
     description:
       "Spawn a child agy acp worker session in the same conversation with optional agent role loading and exact model, thought_level (effort), and mode settings. Non-blocking; returns { worker_id, name, conversation_id, parent_worker_id, depth, status, warnings }.",
     annotations: DRIVES_AGENT,
+    outputSchema: SPAWN_OUTPUT,
     inputSchema: {
       type: "object",
       properties: {
@@ -80,6 +90,7 @@ export const TELRA_BUS_TOOLS: ToolDefinition[] = [
     description:
       "Send a follow-up prompt to one of your child workers or their descendants, unless its mode is more permissive than yours. Non-blocking immediate ACK. If the worker is running and interrupt is false, steers mid-turn; if interrupt is true, cancels the active turn first.",
     annotations: DRIVES_AGENT,
+    outputSchema: FOLLOW_UP_OUTPUT,
     inputSchema: {
       type: "object",
       properties: {
@@ -96,6 +107,7 @@ export const TELRA_BUS_TOOLS: ToolDefinition[] = [
     description:
       "Fetch a worker's latest turn assistant text (in-progress text while running, or all turns joined with blank lines when all_turns is true), modified files/tool summary, and error/warning state without dumping raw streaming logs.",
     annotations: READS_STATE,
+    outputSchema: RESULT_OUTPUT,
     inputSchema: {
       type: "object",
       properties: {
@@ -121,6 +133,7 @@ export const TELRA_BUS_TOOLS: ToolDefinition[] = [
     description:
       "List compact status summaries for active and recent worker sessions in the current conversation.",
     annotations: READS_STATE,
+    outputSchema: LIST_OUTPUT,
     inputSchema: {
       type: "object",
       properties: {},
@@ -131,6 +144,7 @@ export const TELRA_BUS_TOOLS: ToolDefinition[] = [
     name: "close_worker",
     description: "Cancel and close/archive one of your child workers or their descendants.",
     annotations: REMOVES_STATE,
+    outputSchema: CLOSE_OUTPUT,
     inputSchema: {
       type: "object",
       properties: {
