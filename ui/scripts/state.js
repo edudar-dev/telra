@@ -89,6 +89,10 @@ export function applyWorkerEvents(eventsByWorker, cursorByWorker, targetId, even
         const marker = existing.find((x) => x.seq === ev.target_seq);
         if (marker) marker.status = "applied";
       }
+      if (ev.type === "peer_message_updated" && ev.target_seq && ev.status) {
+        const marker = existing.find((x) => x.seq === ev.target_seq);
+        if (marker && marker.type === "peer_message") marker.status = ev.status;
+      }
       if (!seenSeq.has(ev.seq)) {
         existing.push(ev);
         seenSeq.add(ev.seq);

@@ -50,7 +50,8 @@ export type WorkerEventType =
   | "config_updated"
   | "warning"
   | "error"
-  | "peer_message";
+  | "peer_message"
+  | "peer_message_updated";
 
 export interface WorkerEvent {
   seq: number;

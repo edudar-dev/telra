@@ -32,6 +32,7 @@ export interface MockEvent {
     | "user_steer"
     | "user_steer_applied"
     | "peer_message"
+    | "peer_message_updated"
     | "error"
     | "status";
   text?: string;

@@ -96,17 +96,19 @@ export class PeerMessages {
       }
       return { ok: false, delivered: "recipient_more_permissive", message_id: messageId, message };
     }
+    let senderEventSeq: number | undefined;
     if (sender) {
       if (!options?.isAutoMention) {
         sender.messagedRecipientsThisTurn.add(target.workerId);
       }
-      activity.appendEvent(sender, {
+      const sentEvent = activity.appendEvent(sender, {
         type: "peer_message",
         sender: senderWorkerId,
         recipient: target.workerId,
         text: body,
         status: "sent",
       });
+      senderEventSeq = sentEvent.seq;
     }
 
     const delivered = this.deliver(
@@ -114,6 +116,7 @@ export class PeerMessages {
       {
         sender: senderWorkerId,
         senderMode: sender?.mode,
+        senderEventSeq,
         body,
         ts,
         autoMentionHopCount: options?.autoMentionHopCount,
@@ -165,6 +168,12 @@ export class PeerMessages {
       const warning = `Dropped a queued message from ${next.sender}: this worker is now more permissive than its sender.`;
       worker.warnings.push(warning);
       this.deps.activity.appendEvent(worker, { type: "warning", text: warning });
+      this.updatePeerMessageStatus(worker, next.recipientEventSeq, "blocked");
+      this.updatePeerMessageStatus(
+        this.deps.registry.workers.get(next.sender),
+        next.senderEventSeq,
+        "blocked",
+      );
       this.drainQueueIfIdle(worker);
       return;
     }
@@ -210,26 +219,50 @@ export class PeerMessages {
       this.start(target, message, promptId);
       return "immediate";
     }
-    target.peerQueue.push(message);
-    this.deps.activity.appendEvent(target, {
+    const queuedEvent = this.deps.activity.appendEvent(target, {
       type: "peer_message",
       sender: message.sender,
       recipient: target.workerId,
       text: message.body,
       status: "queued",
     });
+    target.peerQueue.push({ ...message, recipientEventSeq: queuedEvent.seq });
     return "queued";
+  }
+
+  private updatePeerMessageStatus(
+    worker: WorkerRecord | undefined,
+    targetSeq: number | undefined,
+    status: "delivered" | "blocked",
+  ): void {
+    if (!worker || worker.status === "closed" || targetSeq === undefined) {
+      return;
+    }
+    const target = worker.events.find((e) => e.seq === targetSeq);
+    if (target?.type !== "peer_message" || target.status === status) {
+      return;
+    }
+    target.status = status;
+    this.deps.activity.appendEvent(worker, {
+      type: "peer_message_updated",
+      target_seq: targetSeq,
+      status,
+    });
   }
 
   private start(target: WorkerRecord, message: QueuedPeerMessage, promptId: string): void {
     const { registry, activity, turns } = this.deps;
-    activity.appendEvent(target, {
-      type: "peer_message",
-      sender: message.sender,
-      recipient: target.workerId,
-      text: message.body,
-      status: "delivered",
-    });
+    if (message.recipientEventSeq !== undefined) {
+      this.updatePeerMessageStatus(target, message.recipientEventSeq, "delivered");
+    } else {
+      activity.appendEvent(target, {
+        type: "peer_message",
+        sender: message.sender,
+        recipient: target.workerId,
+        text: message.body,
+        status: "delivered",
+      });
+    }
     const text = message.isNotice
       ? message.body
       : `[Message from ${formatPeerSender(registry.workers, message.sender)}]\n${message.body}`;

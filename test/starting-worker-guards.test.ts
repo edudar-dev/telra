@@ -258,6 +258,24 @@ rl.on("line", (line) => {
       assert.equal(targetEntries[1]?.text, "initial-task");
       assert.equal(targetEntries[2]?.method, "session/prompt");
       assert.match(targetEntries[2]?.text ?? "", /peer-while-starting$/);
+
+      const finalTargetEvents = manager.pollEvents(target.worker_id, 0, "conv-start-queue").events;
+      const queuedCard = finalTargetEvents.find(
+        (e) => e.type === "peer_message" && e.text === "peer-while-starting",
+      );
+      assert.equal(queuedCard?.status, "delivered");
+      assert.equal(
+        finalTargetEvents.filter((e) => e.type === "peer_message" && e.status === "queued").length,
+        0,
+      );
+      assert.ok(
+        finalTargetEvents.some(
+          (e) =>
+            e.type === "peer_message_updated" &&
+            e.target_seq === queuedCard?.seq &&
+            e.status === "delivered",
+        ),
+      );
     } finally {
       await manager.shutdown();
       fs.rmSync(tmpDir, { recursive: true, force: true });
@@ -313,6 +331,35 @@ rl.on("line", (line) => {
       assert.ok(
         events.some((e) => e.type === "warning" && (e.text ?? "").includes("Dropped a queued")),
         "expected warning event for dropped queued message",
+      );
+      const targetMsg = events.find(
+        (e) => e.type === "peer_message" && e.text === "must-be-dropped",
+      );
+      assert.equal(targetMsg?.status, "blocked");
+      assert.ok(
+        events.some(
+          (e) =>
+            e.type === "peer_message_updated" &&
+            e.target_seq === targetMsg?.seq &&
+            e.status === "blocked",
+        ),
+      );
+      assert.equal(
+        events.some((e) => e.type === "peer_message" && e.status === "queued"),
+        false,
+      );
+      const senderEvents = manager.pollEvents(sender.worker_id, 0, "conv-start-drop").events;
+      const senderMsg = senderEvents.find(
+        (e) => e.type === "peer_message" && e.text === "must-be-dropped",
+      );
+      assert.equal(senderMsg?.status, "blocked");
+      assert.ok(
+        senderEvents.some(
+          (e) =>
+            e.type === "peer_message_updated" &&
+            e.target_seq === senderMsg?.seq &&
+            e.status === "blocked",
+        ),
       );
     } finally {
       await manager.shutdown();
