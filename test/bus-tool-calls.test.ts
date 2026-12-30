@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import http from "node:http";
 import { describe, it } from "node:test";
 import { AcpTimeoutError } from "../src/acp-client.ts";
-import { LoopbackMcpServer, type LoopbackMcpHandlers } from "../src/loopback-mcp.ts";
+import type { LoopbackMcpHandlers } from "../src/bus-tool-calls.ts";
+import { LoopbackMcpServer } from "../src/loopback-mcp.ts";
 import { MAX_TOOL_RESULT_BYTES, WorkerError, type WorkerResultPayload } from "../src/types.ts";
 
 interface ToolReply {

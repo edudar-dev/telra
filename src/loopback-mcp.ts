@@ -1,59 +1,14 @@
 import crypto from "node:crypto";
 import http from "node:http";
 import { AcpTimeoutError } from "./acp-client.ts";
+import type { BusSpawnWorkerInput, LoopbackMcpHandlers } from "./bus-tool-calls.ts";
 import { TELRA_BUS_TOOLS, TELRA_BUS_TOOLS_BY_NAME } from "./bus-tools.ts";
 import { boundWorkerResultPayload } from "./event-limits.ts";
 import { negotiateProtocolVersion, STREAMABLE_HTTP_PROTOCOL_VERSIONS } from "./mcp-protocol.ts";
 import { type ToolDefinition, validateToolArguments } from "./mcp-schema.ts";
 import { readRequestBody } from "./request-body.ts";
-import {
-  MAX_TOOL_RESULT_BYTES,
-  WorkerError,
-  type CloseWorkerResult,
-  type CompactWorkerSummary,
-  type FollowUpWorkerResult,
-  type PostMessageResult,
-  type SpawnWorkerInput,
-  type SpawnWorkerResult,
-  type WorkerResultPayload,
-} from "./types.ts";
+import { MAX_TOOL_RESULT_BYTES, WorkerError } from "./types.ts";
 import { VERSION } from "./version.ts";
-
-export type BusSpawnWorkerInput = Omit<SpawnWorkerInput, "conversation_id" | "parent_worker_id">;
-
-export interface LoopbackMcpHandlers {
-  postMessage: (
-    senderWorkerId: string,
-    recipient: string,
-    body: string,
-  ) => Promise<PostMessageResult> | PostMessageResult;
-  spawnWorker: (
-    callerWorkerId: string,
-    input: BusSpawnWorkerInput,
-    options?: { signal?: AbortSignal },
-  ) => Promise<SpawnWorkerResult> | SpawnWorkerResult;
-  followUpWorker: (
-    callerWorkerId: string,
-    workerId: string,
-    prompt: string,
-    interrupt?: boolean,
-  ) => Promise<FollowUpWorkerResult> | FollowUpWorkerResult;
-  getWorkerResult: (
-    callerWorkerId: string,
-    workerId: string,
-    tailLines?: number,
-    allTurns?: boolean,
-  ) => Promise<WorkerResultPayload> | WorkerResultPayload;
-  listWorkers: (
-    callerWorkerId: string,
-  ) =>
-    | Promise<{ conversation_id: string | null; workers: CompactWorkerSummary[] }>
-    | { conversation_id: string | null; workers: CompactWorkerSummary[] };
-  closeWorker: (
-    callerWorkerId: string,
-    workerId: string,
-  ) => Promise<CloseWorkerResult> | CloseWorkerResult;
-}
 
 const INVALID_REQUEST = -32600;
 const INTERNAL_ERROR = -32603;
