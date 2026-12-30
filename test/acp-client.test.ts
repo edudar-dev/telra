@@ -693,38 +693,57 @@ rl.on("line", (line) => {
     const script = `
 const fs = require("node:fs");
 const readline = require("node:readline");
-const countFile = process.argv[1];
-const count = fs.existsSync(countFile) ? Number(fs.readFileSync(countFile, "utf8")) + 1 : 1;
-fs.writeFileSync(countFile, String(count));
-if (count === 1) {
+const [markerFile, pidFile] = process.argv.slice(1);
+let isFirst = false;
+try {
+  fs.closeSync(fs.openSync(markerFile, "wx"));
+  isFirst = true;
+} catch (err) {
+  if (!err || err.code !== "EEXIST") throw err;
+}
+if (isFirst) {
+  fs.writeFileSync(pidFile, String(process.pid));
   process.on("SIGTERM", () => {
-    setTimeout(() => process.exit(0), 180);
+    setTimeout(() => process.exit(0), 250);
   });
 }
 const rl = readline.createInterface({ input: process.stdin });
 rl.on("line", (line) => {
   const msg = JSON.parse(line);
-  if (msg.method === "initialize" && count >= 2) {
+  if (msg.method === "initialize" && !isFirst) {
     process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { protocolVersion: 1 } }) + "\\n");
   }
 });
 `;
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "telra-stale-exit-"));
-    const countFile = path.join(tmpDir, "count");
+    const markerFile = path.join(tmpDir, "first-started");
+    const pidFile = path.join(tmpDir, "first-pid");
     const exitCalls: Array<{ code: number | null; signal: NodeJS.Signals | null }> = [];
     const client = new AcpClient({
       command: process.execPath,
-      args: ["-e", script, countFile],
-      requestTimeoutMs: 400,
+      args: ["-e", script, markerFile, pidFile],
+      requestTimeoutMs: 1_500,
       onExit: (code, signal) => {
         exitCalls.push({ code, signal });
       },
     });
     try {
       await assert.rejects(() => client.ensureStarted(), AcpTimeoutError);
+      const stalePid = Number(fs.readFileSync(pidFile, "utf8"));
+      assert.ok(stalePid > 0, "expected stale process to record its pid before timing out");
       // Restart immediately while proc1 is still delaying its SIGTERM exit.
       await client.ensureStarted();
-      await new Promise((resolve) => setTimeout(resolve, 350));
+      const deadline = Date.now() + 5_000;
+      while (Date.now() < deadline) {
+        try {
+          process.kill(stalePid, 0);
+        } catch {
+          break;
+        }
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+      assert.throws(() => process.kill(stalePid, 0));
+      await new Promise((resolve) => setTimeout(resolve, 50));
       assert.deepEqual(exitCalls, []);
       assert.equal(client.isAlive, true);
     } finally {
