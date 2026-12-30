@@ -91,7 +91,15 @@ export class FileWorkerStore implements WorkerStore {
 
   appendEvents(workerId: string, events: readonly WorkerEvent[]): void {
     const lines = events.map((event) => `${JSON.stringify(event)}\n`).join("");
-    fs.appendFileSync(this.eventsPath(workerId), lines, { mode: PRIVATE_FILE_MODE });
+    const filePath = this.eventsPath(workerId);
+    const size = fs.statSync(filePath, { throwIfNoEntry: false })?.size ?? 0;
+    try {
+      fs.appendFileSync(filePath, lines, { mode: PRIVATE_FILE_MODE });
+    } catch (err) {
+      // The caller retries the whole batch, which must not continue half a line.
+      if (fs.existsSync(filePath)) fs.truncateSync(filePath, size);
+      throw err;
+    }
   }
 
   saveWorker(worker: SavedWorker): void {
