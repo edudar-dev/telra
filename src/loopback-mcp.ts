@@ -1,59 +1,11 @@
 import crypto from "node:crypto";
 import http from "node:http";
-import { AcpTimeoutError } from "./acp-client.ts";
+import { callBusTool, type BusConnection, type LoopbackMcpHandlers } from "./bus-tool-calls.ts";
 import { TELRA_BUS_TOOLS, TELRA_BUS_TOOLS_BY_NAME } from "./bus-tools.ts";
-import { boundWorkerResultPayload } from "./event-limits.ts";
 import { negotiateProtocolVersion, STREAMABLE_HTTP_PROTOCOL_VERSIONS } from "./mcp-protocol.ts";
-import { type ToolDefinition, validateToolArguments } from "./mcp-schema.ts";
 import { readRequestBody } from "./request-body.ts";
-import {
-  MAX_TOOL_RESULT_BYTES,
-  WorkerError,
-  type CloseWorkerResult,
-  type CompactWorkerSummary,
-  type FollowUpWorkerResult,
-  type PostMessageResult,
-  type SpawnWorkerInput,
-  type SpawnWorkerResult,
-  type WorkerResultPayload,
-} from "./types.ts";
+import { WorkerError } from "./types.ts";
 import { VERSION } from "./version.ts";
-
-export type BusSpawnWorkerInput = Omit<SpawnWorkerInput, "conversation_id" | "parent_worker_id">;
-
-export interface LoopbackMcpHandlers {
-  postMessage: (
-    senderWorkerId: string,
-    recipient: string,
-    body: string,
-  ) => Promise<PostMessageResult> | PostMessageResult;
-  spawnWorker: (
-    callerWorkerId: string,
-    input: BusSpawnWorkerInput,
-    options?: { signal?: AbortSignal },
-  ) => Promise<SpawnWorkerResult> | SpawnWorkerResult;
-  followUpWorker: (
-    callerWorkerId: string,
-    workerId: string,
-    prompt: string,
-    interrupt?: boolean,
-  ) => Promise<FollowUpWorkerResult> | FollowUpWorkerResult;
-  getWorkerResult: (
-    callerWorkerId: string,
-    workerId: string,
-    tailLines?: number,
-    allTurns?: boolean,
-  ) => Promise<WorkerResultPayload> | WorkerResultPayload;
-  listWorkers: (
-    callerWorkerId: string,
-  ) =>
-    | Promise<{ conversation_id: string | null; workers: CompactWorkerSummary[] }>
-    | { conversation_id: string | null; workers: CompactWorkerSummary[] };
-  closeWorker: (
-    callerWorkerId: string,
-    workerId: string,
-  ) => Promise<CloseWorkerResult> | CloseWorkerResult;
-}
 
 const INVALID_REQUEST = -32600;
 const INTERNAL_ERROR = -32603;
@@ -83,25 +35,17 @@ function sendJsonRpcError(
   res.end(JSON.stringify({ jsonrpc: "2.0", id, error: { code, message } }));
 }
 
-function sendStructuredToolError(
-  res: http.ServerResponse,
-  id: string | number | null,
-  code: string,
-  message: string,
-  details?: Record<string, unknown>,
-): void {
-  const payload = {
-    error: {
-      code,
-      message,
-      ...(details ? { details } : {}),
+function connectionOf(res: http.ServerResponse): BusConnection {
+  return {
+    isClosed: () => res.destroyed || res.writableEnded,
+    onDisconnect: (listener) => {
+      const onClose = () => {
+        if (!res.writableEnded) listener();
+      };
+      res.on("close", onClose);
+      return () => res.off("close", onClose);
     },
   };
-  sendJsonRpcResult(res, id, {
-    isError: true,
-    content: [{ type: "text", text: JSON.stringify(payload) }],
-    structuredContent: payload,
-  });
 }
 
 export class LoopbackMcpServer {
@@ -129,220 +73,6 @@ export class LoopbackMcpServer {
       if (id === workerId) {
         this.tokens.delete(token);
       }
-    }
-  }
-
-  private async handleToolCall(
-    res: http.ServerResponse,
-    id: string | number | null,
-    callerWorkerId: string,
-    tool: ToolDefinition,
-    rawArgs: unknown,
-  ): Promise<void> {
-    const validation = validateToolArguments(tool.inputSchema, rawArgs);
-    if (!validation.ok) {
-      sendStructuredToolError(res, id, "INVALID_INPUT", validation.message, validation.details);
-      return;
-    }
-    const args = validation.args;
-
-    try {
-      switch (tool.name) {
-        case "post_message": {
-          const recipient = (args.recipient as string).trim();
-          const body = args.body as string;
-          if (!recipient) {
-            sendStructuredToolError(
-              res,
-              id,
-              "INVALID_INPUT",
-              'Invalid argument "recipient": must not be blank',
-            );
-            return;
-          }
-          const outcome = await this.handlers.postMessage(callerWorkerId, recipient, body);
-          sendJsonRpcResult(res, id, {
-            ...(outcome.ok ? {} : { isError: true }),
-            content: [{ type: "text", text: JSON.stringify(outcome) }],
-            structuredContent: outcome,
-          });
-          return;
-        }
-
-        case "spawn_worker": {
-          const prompt = args.prompt as string;
-          if (!prompt.trim()) {
-            sendStructuredToolError(
-              res,
-              id,
-              "INVALID_INPUT",
-              'Invalid argument "prompt": must not be blank',
-            );
-            return;
-          }
-          if (res.destroyed || res.writableEnded) {
-            return;
-          }
-          const input: BusSpawnWorkerInput = {
-            prompt,
-            ...(args.agent !== undefined ? { agent: args.agent as string } : {}),
-            ...(args.name !== undefined ? { name: args.name as string } : {}),
-            ...(args.cwd !== undefined ? { cwd: args.cwd as string } : {}),
-            ...(args.model !== undefined ? { model: args.model as string } : {}),
-            ...(args.thought_level !== undefined
-              ? { thought_level: args.thought_level as string }
-              : {}),
-            ...(args.mode !== undefined ? { mode: args.mode as string } : {}),
-          };
-          const abortController = new AbortController();
-          const onClose = () => {
-            if (!res.writableEnded) {
-              abortController.abort(new Error("Client disconnected before spawn completed"));
-            }
-          };
-          res.on("close", onClose);
-          try {
-            const outcome = await this.handlers.spawnWorker(callerWorkerId, input, {
-              signal: abortController.signal,
-            });
-            if (res.destroyed || res.writableEnded) {
-              if (!res.writableEnded) {
-                try {
-                  await this.handlers.closeWorker(callerWorkerId, outcome.worker_id);
-                } catch (closeErr) {
-                  if (!(closeErr instanceof WorkerError && closeErr.code === "WORKER_NOT_FOUND")) {
-                    throw closeErr;
-                  }
-                }
-              }
-              return;
-            }
-            sendJsonRpcResult(res, id, {
-              content: [{ type: "text", text: JSON.stringify(outcome) }],
-              structuredContent: outcome,
-            });
-          } finally {
-            res.off("close", onClose);
-          }
-          return;
-        }
-
-        case "follow_up_worker": {
-          const workerId = (args.worker_id as string).trim();
-          const prompt = args.prompt as string;
-          if (!workerId) {
-            sendStructuredToolError(
-              res,
-              id,
-              "INVALID_INPUT",
-              'Invalid argument "worker_id": must not be blank',
-            );
-            return;
-          }
-          if (!prompt.trim()) {
-            sendStructuredToolError(
-              res,
-              id,
-              "INVALID_INPUT",
-              'Invalid argument "prompt": must not be blank',
-            );
-            return;
-          }
-          const interrupt = (args.interrupt as boolean | undefined) ?? false;
-          const outcome = await this.handlers.followUpWorker(
-            callerWorkerId,
-            workerId,
-            prompt,
-            interrupt,
-          );
-          sendJsonRpcResult(res, id, {
-            content: [{ type: "text", text: JSON.stringify(outcome) }],
-            structuredContent: outcome,
-          });
-          return;
-        }
-
-        case "get_worker_result": {
-          const workerId = (args.worker_id as string).trim();
-          if (!workerId) {
-            sendStructuredToolError(
-              res,
-              id,
-              "INVALID_INPUT",
-              'Invalid argument "worker_id": must not be blank',
-            );
-            return;
-          }
-          const tailLines = args.tail_lines as number | undefined;
-          const allTurns = (args.all_turns as boolean | undefined) ?? false;
-          const outcome = await this.handlers.getWorkerResult(
-            callerWorkerId,
-            workerId,
-            tailLines,
-            allTurns,
-          );
-          const bounded = boundWorkerResultPayload(outcome, MAX_TOOL_RESULT_BYTES, {
-            keepTail: typeof tailLines === "number",
-          });
-          sendJsonRpcResult(res, id, {
-            content: [{ type: "text", text: JSON.stringify(bounded) }],
-            structuredContent: bounded,
-          });
-          return;
-        }
-
-        case "list_workers": {
-          const outcome = await this.handlers.listWorkers(callerWorkerId);
-          sendJsonRpcResult(res, id, {
-            content: [{ type: "text", text: JSON.stringify(outcome.workers) }],
-            structuredContent: outcome,
-          });
-          return;
-        }
-
-        case "close_worker": {
-          const workerId = (args.worker_id as string).trim();
-          if (!workerId) {
-            sendStructuredToolError(
-              res,
-              id,
-              "INVALID_INPUT",
-              'Invalid argument "worker_id": must not be blank',
-            );
-            return;
-          }
-          const outcome = await this.handlers.closeWorker(callerWorkerId, workerId);
-          sendJsonRpcResult(res, id, {
-            content: [{ type: "text", text: JSON.stringify(outcome) }],
-            structuredContent: outcome,
-          });
-          return;
-        }
-
-        default: {
-          sendJsonRpcError(res, id, -32602, `Unknown tool: ${tool.name}`);
-          return;
-        }
-      }
-    } catch (err) {
-      if (res.headersSent || res.destroyed || res.writableEnded) {
-        return;
-      }
-      if (err instanceof WorkerError) {
-        const payload = err.toJSON();
-        sendJsonRpcResult(res, id, {
-          isError: true,
-          content: [{ type: "text", text: JSON.stringify(payload) }],
-          structuredContent: payload,
-        });
-        return;
-      }
-      if (err instanceof AcpTimeoutError) {
-        sendStructuredToolError(res, id, err.code, err.message);
-        return;
-      }
-      const message = err instanceof Error ? err.message : String(err);
-      sendStructuredToolError(res, id, "INTERNAL_ERROR", message);
     }
   }
 
@@ -388,7 +118,12 @@ export class LoopbackMcpServer {
         sendJsonRpcError(res, id, -32602, `Unknown tool: ${displayName}`);
         return;
       }
-      await this.handleToolCall(res, id, callerWorkerId, tool, params.arguments);
+      const result = await callBusTool(tool, params.arguments, {
+        handlers: this.handlers,
+        callerWorkerId,
+        connection: connectionOf(res),
+      });
+      if (result) sendJsonRpcResult(res, id, result);
       return;
     }
 
