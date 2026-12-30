@@ -4,6 +4,7 @@ import { callBusTool, type BusConnection, type LoopbackMcpHandlers } from "./bus
 import { TELRA_BUS_TOOLS, TELRA_BUS_TOOLS_BY_NAME } from "./bus-tools.ts";
 import {
   negotiateProtocolVersion,
+  type RpcError,
   STREAMABLE_HTTP_PROTOCOL_VERSIONS,
 } from "../mcp/mcp-protocol.ts";
 import { readRequestBody } from "../request-body.ts";
@@ -11,7 +12,20 @@ import { WorkerError } from "../types.ts";
 import { VERSION } from "../version.ts";
 
 const INVALID_REQUEST = -32600;
+const METHOD_NOT_FOUND = -32601;
+const INVALID_PARAMS = -32602;
 const INTERNAL_ERROR = -32603;
+const SERVER_CAPABILITIES = { tools: {} };
+
+type Reply = { result: object } | { error: RpcError };
+
+function serverInfo(): { name: string; version: string } {
+  return { name: "telra_bus", version: VERSION };
+}
+
+function methodNotFound(method: unknown): Reply {
+  return { error: { code: METHOD_NOT_FOUND, message: `Method not found: ${String(method)}` } };
+}
 
 function sendJsonRpcResult(
   res: http.ServerResponse,
@@ -28,14 +42,13 @@ function sendJsonRpcResult(
 function sendJsonRpcError(
   res: http.ServerResponse,
   id: string | number | null,
-  code: number,
-  message: string,
+  error: RpcError,
 ): void {
   if (res.headersSent || res.destroyed || res.writableEnded) {
     return;
   }
   res.writeHead(200, { "Content-Type": "application/json" });
-  res.end(JSON.stringify({ jsonrpc: "2.0", id, error: { code, message } }));
+  res.end(JSON.stringify({ jsonrpc: "2.0", id, error }));
 }
 
 function connectionOf(res: http.ServerResponse): BusConnection {
@@ -79,58 +92,63 @@ export class LoopbackMcpServer {
     }
   }
 
+  /** The methods beyond the handshake. Undefined when the caller has disconnected. */
+  private async answerToolMethod(
+    method: unknown,
+    params: Record<string, unknown>,
+    callerWorkerId: string,
+    res: http.ServerResponse,
+  ): Promise<Reply | undefined> {
+    if (method === "tools/list") return { result: { tools: TELRA_BUS_TOOLS } };
+    if (method !== "tools/call") return methodNotFound(method);
+    const rawName = params.name;
+    const tool = typeof rawName === "string" ? TELRA_BUS_TOOLS_BY_NAME.get(rawName) : undefined;
+    if (!tool) {
+      const displayName = typeof rawName === "string" ? rawName : String(rawName ?? "");
+      return { error: { code: INVALID_PARAMS, message: `Unknown tool: ${displayName}` } };
+    }
+    const result = await callBusTool(tool, params.arguments, {
+      handlers: this.handlers,
+      callerWorkerId,
+      connection: connectionOf(res),
+    });
+    return result && { result };
+  }
+
+  private async answerHandshakeClient(
+    method: unknown,
+    params: Record<string, unknown>,
+    callerWorkerId: string,
+    res: http.ServerResponse,
+  ): Promise<Reply | undefined> {
+    if (method === "initialize") {
+      const protocolVersion = negotiateProtocolVersion(
+        params.protocolVersion,
+        STREAMABLE_HTTP_PROTOCOL_VERSIONS,
+      );
+      return {
+        result: { protocolVersion, capabilities: SERVER_CAPABILITIES, serverInfo: serverInfo() },
+      };
+    }
+    if (method === "ping") return { result: {} };
+    return this.answerToolMethod(method, params, callerWorkerId, res);
+  }
+
   private async dispatch(
     res: http.ServerResponse,
-    id: string | number | null,
     callerWorkerId: string,
-    msg: { method?: unknown; params?: unknown },
+    msg: { id?: string | number | null; method?: unknown; params?: unknown },
   ): Promise<void> {
+    const id = msg.id ?? null;
     const params =
       msg.params && typeof msg.params === "object" && !Array.isArray(msg.params)
         ? (msg.params as Record<string, unknown>)
         : {};
 
-    if (msg.method === "initialize") {
-      const protocolVersion = negotiateProtocolVersion(
-        params.protocolVersion,
-        STREAMABLE_HTTP_PROTOCOL_VERSIONS,
-      );
-      sendJsonRpcResult(res, id, {
-        protocolVersion,
-        capabilities: { tools: {} },
-        serverInfo: { name: "telra_bus", version: VERSION },
-      });
-      return;
-    }
-
-    if (msg.method === "ping") {
-      sendJsonRpcResult(res, id, {});
-      return;
-    }
-
-    if (msg.method === "tools/list") {
-      sendJsonRpcResult(res, id, { tools: TELRA_BUS_TOOLS });
-      return;
-    }
-
-    if (msg.method === "tools/call") {
-      const rawName = params.name;
-      const tool = typeof rawName === "string" ? TELRA_BUS_TOOLS_BY_NAME.get(rawName) : undefined;
-      if (!tool) {
-        const displayName = typeof rawName === "string" ? rawName : String(rawName ?? "");
-        sendJsonRpcError(res, id, -32602, `Unknown tool: ${displayName}`);
-        return;
-      }
-      const result = await callBusTool(tool, params.arguments, {
-        handlers: this.handlers,
-        callerWorkerId,
-        connection: connectionOf(res),
-      });
-      if (result) sendJsonRpcResult(res, id, result);
-      return;
-    }
-
-    sendJsonRpcError(res, id, -32601, `Method not found: ${String(msg.method)}`);
+    const reply = await this.answerHandshakeClient(msg.method, params, callerWorkerId, res);
+    if (!reply) return;
+    if ("result" in reply) sendJsonRpcResult(res, id, reply.result);
+    else sendJsonRpcError(res, id, reply.error);
   }
 
   async start(): Promise<string> {
@@ -225,12 +243,12 @@ export class LoopbackMcpServer {
       }
 
       try {
-        await this.dispatch(res, msg.id, callerWorkerId, msg);
+        await this.dispatch(res, callerWorkerId, msg);
       } catch (err) {
         // One bad request must not take the daemon down with it.
         const message = err instanceof Error ? err.message : String(err);
         process.stderr.write(`telra_bus request failed: ${message}\n`);
-        sendJsonRpcError(res, msg.id, INTERNAL_ERROR, message);
+        sendJsonRpcError(res, msg.id, { code: INTERNAL_ERROR, message });
       }
     });
 
