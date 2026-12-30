@@ -10,6 +10,7 @@ import {
   type BusToolRpcResponse,
   getErrorInfo,
   type RpcResponse,
+  errorOf,
 } from "../helpers/worker-test-utils.ts";
 
 /** A lost reply, abort or close must fail the test by name rather than hang the run. */
@@ -17,6 +18,7 @@ const TEST_OPTIONS = { timeout: 5_000 };
 
 interface ToolReply {
   isError?: boolean;
+  content: { text: string }[];
   structuredContent: Record<string, unknown>;
 }
 
@@ -111,11 +113,9 @@ describe("telra_bus tool calls", () => {
       for (const [name, args, argument] of cases) {
         const reply = await call(name, args);
         assert.equal(reply.isError, true, name);
-        assert.deepEqual(reply.structuredContent, {
-          error: {
-            code: "INVALID_INPUT",
-            message: `Invalid argument "${argument}": must not be blank`,
-          },
+        assert.deepEqual(errorOf(reply), {
+          code: "INVALID_INPUT",
+          message: `Invalid argument "${argument}": must not be blank`,
         });
       }
     });
@@ -156,7 +156,7 @@ describe("telra_bus tool calls", () => {
         for (let i = 0; i < 3; i++) {
           const reply = await call("close_worker", { worker_id: "w-1" });
           assert.equal(reply.isError, true);
-          bodies.push(reply.structuredContent.error);
+          bodies.push(errorOf(reply));
         }
         assert.deepEqual(bodies, [
           { code: "WORKER_BUSY", message: "Busy", details: { worker_id: "w-1" } },
@@ -308,10 +308,7 @@ describe("LoopbackMcpServer unit tests", () => {
         params: { name: "spawn_worker", arguments: { name: "empty" } },
       });
       assert.equal(badSpawn.json.result?.isError, true);
-      assert.equal(
-        (badSpawn.json.result?.structuredContent?.error as { code?: string })?.code,
-        "INVALID_INPUT",
-      );
+      assert.equal(errorOf(badSpawn.json.result)?.code, "INVALID_INPUT");
 
       // WorkerError propagation -> structured error payload
       const depthErr = await post({
@@ -321,10 +318,7 @@ describe("LoopbackMcpServer unit tests", () => {
         params: { name: "spawn_worker", arguments: { prompt: "hi" } },
       });
       assert.equal(depthErr.json.result?.isError, true);
-      assert.equal(
-        (depthErr.json.result?.structuredContent?.error as { code?: string })?.code,
-        "MAX_SPAWN_DEPTH_EXCEEDED",
-      );
+      assert.equal(errorOf(depthErr.json.result)?.code, "MAX_SPAWN_DEPTH_EXCEEDED");
 
       // Unknown tool -> JSON-RPC -32602 Invalid params protocol error
       const unknown = await post({

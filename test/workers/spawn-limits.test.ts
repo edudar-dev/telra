@@ -9,6 +9,7 @@ import {
   MOCK_ACP,
   runBusCall,
   waitForStatus,
+  errorOf,
 } from "../helpers/worker-test-utils.ts";
 
 describe("Nested worker spawning and management via telra_bus", () => {
@@ -70,15 +71,8 @@ describe("Nested worker spawning and management via telra_bus", () => {
         },
       );
       assert.equal(tooDeepRpc.result?.isError, true);
-      const errObj = tooDeepRpc.result?.structuredContent?.error as {
-        code: string;
-        details: {
-          max_spawn_depth: number;
-          current_depth: number;
-          requested_depth: number;
-          parent_worker_id: string;
-        };
-      };
+      const errObj = errorOf(tooDeepRpc.result);
+      assert.ok(errObj?.details);
       assert.equal(errObj.code, "MAX_SPAWN_DEPTH_EXCEEDED");
       assert.equal(errObj.details.max_spawn_depth, 2);
       assert.equal(errObj.details.current_depth, 2);
@@ -122,10 +116,7 @@ describe("Nested worker spawning and management via telra_bus", () => {
         prompt: "blocked",
       });
       assert.equal(blockedRpc.result?.isError, true);
-      assert.equal(
-        (blockedRpc.result?.structuredContent?.error as { code?: string })?.code,
-        "MAX_SPAWN_DEPTH_EXCEEDED",
-      );
+      assert.equal(errorOf(blockedRpc.result)?.code, "MAX_SPAWN_DEPTH_EXCEEDED");
       assert.equal(daemon.manager.listWorkers("conv-d1").length, 2);
     } finally {
       await daemon.close();
@@ -199,10 +190,7 @@ describe("Nested worker spawning and management via telra_bus", () => {
         },
       );
       assert.equal(escalateAuto.result?.isError, true);
-      assert.equal(
-        (escalateAuto.result?.structuredContent?.error as { code?: string })?.code,
-        "MODE_ESCALATION_DENIED",
-      );
+      assert.equal(errorOf(escalateAuto.result)?.code, "MODE_ESCALATION_DENIED");
 
       const escalateTurbo = await runBusCall(
         manager,
@@ -216,10 +204,7 @@ describe("Nested worker spawning and management via telra_bus", () => {
         },
       );
       assert.equal(escalateTurbo.result?.isError, true);
-      assert.equal(
-        (escalateTurbo.result?.structuredContent?.error as { code?: string })?.code,
-        "MODE_ESCALATION_DENIED",
-      );
+      assert.equal(errorOf(escalateTurbo.result)?.code, "MODE_ESCALATION_DENIED");
 
       // Only the 2 parents + 2 allowed children exist
       assert.equal(manager.listWorkers("conv-mode").length, 4);

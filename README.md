@@ -129,6 +129,8 @@ read-only; `poll_events` remembers the worker it last fetched. Tools that hand a
 an approval to an agent are marked destructive and open-world.
 The model-visible and worker-visible tools also publish an `outputSchema` for their
 successful results.
+A failed call to one of them reports its error as JSON text only, since clients check any
+`structuredContent` against the schema.
 
 ### Model-visible (`telra_workers`)
 
