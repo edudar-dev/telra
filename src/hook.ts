@@ -1,7 +1,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { readRuntimeInfo, syncLsConnectionFromEnv } from "./runtime.ts";
+import { syncLsConnectionFromEnv } from "./daemon-client.ts";
+import { readRuntimeInfo } from "./runtime.ts";
 
 const TELRA_SERVER_NAME = "telra_workers";
 const TELRA_TOOLS = new Set([
