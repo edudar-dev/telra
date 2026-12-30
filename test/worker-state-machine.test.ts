@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { WorkerError } from "../src/types.ts";
+import type { WorkerRegistry } from "../src/worker-registry.ts";
 import { createManager, delay, waitForStatus } from "./helpers/worker-test-utils.ts";
 
 describe("telra state machine", () => {
@@ -937,8 +938,8 @@ rl.on("line", (line) => {
       await waitForStatus(manager, parent.worker_id, "idle");
 
       // Simulate an unapplied mode on the internal WorkerRecord (e.g. concurrent spawn mid-config)
-      const workersMap = (manager as unknown as { workers: Map<string, { mode: string }> }).workers;
-      const parentRecord = workersMap.get(parent.worker_id);
+      const { registry } = manager as unknown as { registry: WorkerRegistry };
+      const parentRecord = registry.workers.get(parent.worker_id);
       assert.ok(parentRecord);
       parentRecord.mode = "";
 
