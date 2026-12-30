@@ -1,6 +1,6 @@
 import readline from "node:readline";
-import { type ClientAccess, declaresUiSupport } from "./client-access.ts";
-import { handleToolCall, toolError } from "./mcp-handlers.ts";
+import { type ClientAccess, declaresUiSupport } from "./mcp/client-access.ts";
+import { handleToolCall, toolError } from "./mcp/mcp-handlers.ts";
 import {
   completeStatelessResult,
   negotiateProtocolVersion,
@@ -8,8 +8,8 @@ import {
   type RpcError,
   STATELESS_PROTOCOL_VERSIONS,
   STDIO_PROTOCOL_VERSIONS,
-} from "./mcp-protocol.ts";
-import { SIDEBAR_RESOURCE_META, toolsFor } from "./mcp-tools.ts";
+} from "./mcp/mcp-protocol.ts";
+import { SIDEBAR_RESOURCE_META, toolsFor } from "./mcp/mcp-tools.ts";
 import { readSidebarHtml } from "./sidebar-html.ts";
 import { UI_MIME_TYPE, UI_RESOURCE_URI } from "./types.ts";
 import { VERSION } from "./version.ts";

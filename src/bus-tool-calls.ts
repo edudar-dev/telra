@@ -2,7 +2,7 @@
 
 import { AcpTimeoutError } from "./acp-messages.ts";
 import { boundWorkerResultPayload } from "./event-limits.ts";
-import { type ToolDefinition, validateToolArguments } from "./mcp-schema.ts";
+import { type ToolDefinition, validateToolArguments } from "./mcp/mcp-schema.ts";
 import {
   MAX_TOOL_RESULT_BYTES,
   WorkerError,

@@ -1,6 +1,6 @@
 import type { ClientAccess } from "./client-access.ts";
 import { indexToolsByName, type JsonSchemaProperty, type ToolDefinition } from "./mcp-schema.ts";
-import { AUX_PANE_TAB_KEY, AUX_PANE_TITLE, UI_RESOURCE_URI, VALID_MODES } from "./types.ts";
+import { AUX_PANE_TAB_KEY, AUX_PANE_TITLE, UI_RESOURCE_URI, VALID_MODES } from "../types.ts";
 
 export const PANE_META = {
   ui: { resourceUri: UI_RESOURCE_URI },

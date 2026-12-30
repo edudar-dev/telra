@@ -1,4 +1,4 @@
-import { UI_MIME_TYPE } from "./types.ts";
+import { UI_MIME_TYPE } from "../types.ts";
 
 const UI_EXTENSION_ID = "io.modelcontextprotocol/ui";
 
