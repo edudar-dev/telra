@@ -1,4 +1,4 @@
-import type { WorkerMode } from "../src/types.ts";
+import type { WorkerMode } from "../../src/types.ts";
 import type { DemoScenario, DemoToolStep } from "./demo-acp-server.ts";
 import type { SeedCliOptions } from "./demo-args.ts";
 import { CONVERSATION_TOPICS, MODELS, MODES, WORKER_BLUEPRINTS } from "./demo-blueprints.ts";

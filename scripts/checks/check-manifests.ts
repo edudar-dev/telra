@@ -1,5 +1,5 @@
 import fs from "node:fs";
-import { assembleSidebarHtml } from "../src/sidebar-html.ts";
+import { assembleSidebarHtml } from "../../src/sidebar-html.ts";
 
 const MANIFEST_FILES = [
   "package.json",

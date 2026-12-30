@@ -33,7 +33,7 @@ export function findVersionMismatches(rootDir: string, tag?: string): string[] {
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
   const mismatches = findVersionMismatches(root, process.argv[2]);
   for (const mismatch of mismatches) console.error(mismatch);
   if (mismatches.length > 0) process.exitCode = 1;
