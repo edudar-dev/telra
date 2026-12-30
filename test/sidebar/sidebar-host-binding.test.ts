@@ -58,9 +58,9 @@ describe("sidebar host binding", () => {
       },
     ];
     const stream = harness.getEl("stream") as { children: Array<{ className?: string }> };
+    const warningsText = harness.getEl("warningsText") as { textContent: string };
     const warningsBar = harness.getEl("warningsBar") as {
       style: Record<string, string>;
-      textContent: string;
       getAttribute: (name: string) => string | null;
     };
     const switchBtn = harness.getEl("switchConvBtn") as {
@@ -93,7 +93,7 @@ describe("sidebar host binding", () => {
     assert.equal(switchBtn.style.display, "inline-flex");
     assert.equal(warningsBar.style.display, "block");
     assert.equal(warningsBar.getAttribute("role"), "status");
-    assert.match(warningsBar.textContent, /Auto-attached to conv-new \(no host scope\)/);
+    assert.match(warningsText.textContent, /Auto-attached to conv-new \(no host scope\)/);
     await flush();
     assert.equal(hasUiMsg(), false);
 
@@ -168,9 +168,9 @@ describe("sidebar host binding", () => {
       last_activity_at: nowIso,
     });
     const stream = harness.getEl("stream") as { children: Array<{ className?: string }> };
+    const warningsText = harness.getEl("warningsText") as { textContent: string };
     const warningsBar = harness.getEl("warningsBar") as {
       style: Record<string, string>;
-      textContent: string;
     };
 
     // Baseline focus_seq=1 with conv-108 already active
@@ -282,8 +282,8 @@ describe("sidebar host binding", () => {
     });
     await flush();
     assert.equal(warningsBar.style.display, "block");
-    assert.match(warningsBar.textContent, /Effort downgraded/);
-    assert.match(warningsBar.textContent, /Auto-attached to conv-108… \(no host scope\)/);
+    assert.match(warningsText.textContent, /Effort downgraded/);
+    assert.match(warningsText.textContent, /Auto-attached to conv-108… \(no host scope\)/);
   });
 
   it("extracts conversation_id from JSON-stringified tool-input args, wrapper Arguments, tool-result _meta, and text content", async () => {

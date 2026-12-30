@@ -17,7 +17,12 @@
       <div id="switcher" class="switcher"></div>
       <button id="switchConvBtn" class="icon-btn neutral" type="button" title="Switch conversation" aria-label="Switch conversation" style="display:none"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 5.5h8m0 0L10 3m2.5 2.5L10 8"/><path d="M11.5 10.5h-8m0 0L6 8m-2.5 2.5L6 13"/></svg></button>
     </div>
-    <div id="warningsBar" class="warnings" style="display:none"></div>
+    <div id="warningsBar" class="warnings" style="display:none">
+      <div class="warnings-row">
+        <span id="warningsText" class="warnings-text"></span>
+        <button id="autoAttachDismissBtn" class="warnings-dismiss" type="button" title="Dismiss auto-attach notice" aria-label="Dismiss auto-attach notice" hidden><svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg></button>
+      </div>
+    </div>
   </header>
 
   <main id="stream" class="stream">

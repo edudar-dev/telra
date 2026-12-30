@@ -76,6 +76,12 @@ document.addEventListener("keydown", (e) => {
   }
 });
 els.switchConvBtn.addEventListener("click", () => detachConversation());
+els.autoAttachDismissBtn.addEventListener("click", () => {
+  state.autoAttachNoticeDismissed = true;
+  render();
+  // The button just disappeared; Switch is the control the notice pointed at.
+  els.switchConvBtn.focus();
+});
 els.errorDismissBtn.addEventListener("click", () => {
   dismissError();
   if (!els.promptInput.disabled) els.promptInput.focus();

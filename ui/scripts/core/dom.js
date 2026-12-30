@@ -10,6 +10,8 @@ const els = {
   permPickerBtn: document.getElementById("permPickerBtn"),
   permPickerLabel: document.getElementById("permPickerLabel"),
   warningsBar: document.getElementById("warningsBar"),
+  warningsText: document.getElementById("warningsText"),
+  autoAttachDismissBtn: document.getElementById("autoAttachDismissBtn"),
   stream: document.getElementById("stream"),
   composerWrap: document.getElementById("composerWrap"),
   mentionPopover: document.getElementById("mentionPopover"),

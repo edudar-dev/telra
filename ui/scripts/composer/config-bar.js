@@ -46,39 +46,44 @@ function renderPermPopover(worker) {
   if (hadFocus) focusMenuItem(els.permPopover, "checked");
 }
 
+function showWarnings(text, { role = "status", dismissible = false } = {}) {
+  els.warningsBar.style.display = "block";
+  els.warningsBar.classList.toggle("error", role === "alert");
+  els.warningsBar.setAttribute("role", role);
+  els.warningsText.textContent = text;
+  els.autoAttachDismissBtn.hidden = !dismissible;
+}
+
+function hideWarnings() {
+  els.warningsBar.style.display = "none";
+  els.warningsBar.classList.remove("error");
+  els.warningsBar.removeAttribute("role");
+}
+
 function renderWarningsBar(worker) {
   if (state.initError) {
-    els.warningsBar.style.display = "block";
-    els.warningsBar.classList.add("error");
-    els.warningsBar.setAttribute("role", "alert");
-    els.warningsBar.textContent = formatInitErrorWarning(state.initError);
+    showWarnings(formatInitErrorWarning(state.initError), { role: "alert" });
   } else if (state.pollStale) {
-    els.warningsBar.style.display = "block";
-    els.warningsBar.classList.remove("error");
-    els.warningsBar.setAttribute("role", "status");
     const cause = state.pollError ? ` (${state.pollError})` : "";
     const reloadHint =
       getPollRetryDelayMs() >= POLL_RETRY_MAX_DELAY_MS ? " Close and reopen the Telra side pane if this persists." : "";
-    els.warningsBar.textContent = `Polling disconnected — status may be stale${cause}. Retrying automatically (attempt ${getPollRetryAttempt()}).${reloadHint}`;
+    showWarnings(
+      `Polling disconnected — status may be stale${cause}. Retrying automatically (attempt ${getPollRetryAttempt()}).${reloadHint}`,
+    );
   } else {
-    const parts = [];
-    if (worker?.warnings && worker.warnings.length > 0) {
-      parts.push(...worker.warnings.slice(-2));
-    }
-    if (state.conversationId && state.scopeSource === "auto") {
+    const parts = worker?.warnings?.slice(-2) ?? [];
+    const announceAutoAttach = Boolean(
+      state.conversationId && state.scopeSource === "auto" && !state.autoAttachNoticeDismissed,
+    );
+    if (announceAutoAttach) {
       parts.push(
         `Auto-attached to ${formatShortConvId(state.conversationId)} (no host scope). Use Switch to choose another conversation.`,
       );
     }
     if (parts.length > 0) {
-      els.warningsBar.style.display = "block";
-      els.warningsBar.classList.remove("error");
-      els.warningsBar.setAttribute("role", "status");
-      els.warningsBar.textContent = parts.join(" · ");
+      showWarnings(parts.join(" · "), { dismissible: announceAutoAttach });
     } else {
-      els.warningsBar.style.display = "none";
-      els.warningsBar.classList.remove("error");
-      els.warningsBar.removeAttribute("role");
+      hideWarnings();
     }
   }
 }

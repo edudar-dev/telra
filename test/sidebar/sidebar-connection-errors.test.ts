@@ -18,10 +18,10 @@ describe("sidebar connection errors", () => {
     });
     await harness.flush();
 
+    const warningsText = harness.elementsById.get("warningsText") as { textContent: string };
     const warningsBar = harness.elementsById.get("warningsBar") as {
       style: { display?: string };
       className: string;
-      textContent: string;
     };
     const stream = harness.elementsById.get("stream") as {
       children: Array<{
@@ -32,7 +32,7 @@ describe("sidebar connection errors", () => {
     };
     assert.equal(warningsBar.style.display, "block");
     assert.ok(warningsBar.className.includes("error"));
-    assert.equal(warningsBar.textContent, "Couldn't connect to Antigravity: bridge timeout");
+    assert.equal(warningsText.textContent, "Couldn't connect to Antigravity: bridge timeout");
     const topbar = harness.elementsById.get("topbar") as { style: { display?: string } };
     assert.equal(topbar.style.display, "");
 
@@ -48,7 +48,7 @@ describe("sidebar connection errors", () => {
     );
     assert.doesNotMatch(errorBox.children[0]?.textContent ?? "", /\bhost\b/i);
     assert.doesNotMatch(errorBox.children[1]?.textContent ?? "", /\bhost\b/i);
-    assert.doesNotMatch(warningsBar.textContent, /\bInit failed:/i);
+    assert.doesNotMatch(warningsText.textContent, /\bInit failed:/i);
   });
 
   it("distinguishes local initialization errors from connection failures", async () => {
@@ -63,10 +63,10 @@ describe("sidebar connection errors", () => {
 
     assert.equal(harness.postedMessages.length, 0);
 
+    const warningsText = harness.elementsById.get("warningsText") as { textContent: string };
     const warningsBar = harness.elementsById.get("warningsBar") as {
       style: { display?: string };
       className: string;
-      textContent: string;
     };
     const stream = harness.elementsById.get("stream") as {
       children: Array<{
@@ -77,7 +77,7 @@ describe("sidebar connection errors", () => {
     };
     assert.equal(warningsBar.style.display, "block");
     assert.ok(warningsBar.className.includes("error"));
-    assert.equal(warningsBar.textContent, "Telra couldn't start: local init boom");
+    assert.equal(warningsText.textContent, "Telra couldn't start: local init boom");
     const topbar = harness.elementsById.get("topbar") as { style: { display?: string } };
     assert.equal(topbar.style.display, "");
 
@@ -105,10 +105,10 @@ describe("sidebar connection errors", () => {
     });
     await harness.answerInit({ hostCapabilities: {}, hostContext: { theme: "dark" } });
 
+    const warningsText = harness.elementsById.get("warningsText") as { textContent: string };
     const warningsBar = harness.elementsById.get("warningsBar") as {
       style: { display?: string };
       className: string;
-      textContent: string;
     };
     const stream = harness.elementsById.get("stream") as {
       children: Array<{
@@ -119,7 +119,7 @@ describe("sidebar connection errors", () => {
     };
     assert.equal(warningsBar.style.display, "block");
     assert.ok(warningsBar.className.includes("error"));
-    assert.equal(warningsBar.textContent, "Telra couldn't start: theme setup boom");
+    assert.equal(warningsText.textContent, "Telra couldn't start: theme setup boom");
     assert.equal(stream.children[0]?.children[0]?.textContent, "Telra couldn't start");
   });
 });
@@ -154,10 +154,10 @@ describe("polling error handling and stale status", () => {
     });
     await harness.flush();
 
+    const warningsText = harness.getEl("warningsText") as { textContent: string };
     const warningsBar = harness.getEl("warningsBar") as {
       style: { display?: string };
       className: string;
-      textContent: string;
       getAttribute: (k: string) => string | null;
     };
     const switcher = harness.getEl("switcher") as {
@@ -216,10 +216,10 @@ describe("polling error handling and stale status", () => {
     assert.equal(warningsBar.style.display, "block");
     assert.ok(!warningsBar.className.includes("error"));
     assert.equal(warningsBar.getAttribute("role"), "status");
-    assert.match(warningsBar.textContent, /Polling disconnected/);
-    assert.match(warningsBar.textContent, /RPC timeout: poll_events/);
-    assert.match(warningsBar.textContent, /Retrying automatically/);
-    assert.doesNotMatch(warningsBar.textContent, /reload/i);
+    assert.match(warningsText.textContent, /Polling disconnected/);
+    assert.match(warningsText.textContent, /RPC timeout: poll_events/);
+    assert.match(warningsText.textContent, /Retrying automatically/);
+    assert.doesNotMatch(warningsText.textContent, /reload/i);
 
     const tabBtn = switcher.children[0]?.children[0];
     assert.match(tabBtn?.innerHTML ?? "", /class="dot running stale"/);
@@ -273,9 +273,9 @@ describe("polling error handling and stale status", () => {
     const harness = createSidebarHarness({ autoInit: true, conversationId: "conv-err-res" });
     await harness.flush();
 
+    const warningsText = harness.getEl("warningsText") as { textContent: string };
     const warningsBar = harness.getEl("warningsBar") as {
       style: { display?: string };
-      textContent: string;
     };
 
     const replyPoll = async (result: unknown) => {
@@ -326,9 +326,9 @@ describe("polling error handling and stale status", () => {
       content: [{ type: "text", text: longErr }],
     });
     assert.equal(warningsBar.style.display, "block");
-    assert.match(warningsBar.textContent, /Polling disconnected/);
-    assert.match(warningsBar.textContent, /MCP error: x+…\)\. Retrying automatically/);
-    assert.ok(warningsBar.textContent.length < 220);
+    assert.match(warningsText.textContent, /Polling disconnected/);
+    assert.match(warningsText.textContent, /MCP error: x+…\)\. Retrying automatically/);
+    assert.ok(warningsText.textContent.length < 220);
   });
 
   it("ignores in-flight poll failure from a previous conversation scope", async () => {
