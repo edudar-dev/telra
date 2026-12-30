@@ -1,0 +1,48 @@
+// The conversations ConversationService has answered for, kept across daemons.
+
+import fs from "node:fs";
+import path from "node:path";
+
+export class ConfirmedConversations {
+  private filePath: string;
+  private ids: Set<string>;
+
+  constructor(stateDir: string) {
+    this.filePath = path.join(stateDir, "conversations.json");
+    this.ids = new Set(this.read());
+  }
+
+  has(conversationId: string): boolean {
+    return this.ids.has(conversationId);
+  }
+
+  add(conversationId: string): void {
+    if (this.ids.has(conversationId)) return;
+    this.ids.add(conversationId);
+    this.write();
+  }
+
+  delete(conversationId: string): void {
+    if (this.ids.delete(conversationId)) this.write();
+  }
+
+  private read(): string[] {
+    try {
+      return JSON.parse(fs.readFileSync(this.filePath, "utf8")) as string[];
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== "ENOENT") {
+        process.stderr.write(`Could not read ${this.filePath}: ${err}\n`);
+      }
+      return [];
+    }
+  }
+
+  private write(): void {
+    try {
+      fs.writeFileSync(this.filePath, JSON.stringify([...this.ids]), { mode: 0o600 });
+    } catch (err) {
+      // Only deleted conversations depend on it, and the next one confirmed writes it all.
+      process.stderr.write(`Could not write ${this.filePath}: ${err}\n`);
+    }
+  }
+}

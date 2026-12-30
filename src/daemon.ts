@@ -4,6 +4,7 @@ import http from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { ConversationArchiveWatcher } from "./daemon/archive-watcher.ts";
+import { ConfirmedConversations } from "./daemon/confirmed-conversations.ts";
 import { type BuildIdentity, runningBuild } from "./daemon/daemon-build.ts";
 import { createRequestHandler } from "./daemon/daemon-routes.ts";
 import { acquireDaemonLock, listenUnixSocketSafely } from "./daemon/daemon-socket.ts";
@@ -157,6 +158,7 @@ async function startDaemonWithLock(
     onConversationArchived: (conversationId) => {
       manager.closeConversation(conversationId);
     },
+    confirmedConversations: new ConfirmedConversations(stateDir),
     intervalMs: options.archivePollIntervalMs,
     getLsAddress: options.lsAddress !== undefined ? () => options.lsAddress ?? "" : undefined,
     getCsrfToken: options.csrfToken !== undefined ? () => options.csrfToken ?? "" : undefined,
