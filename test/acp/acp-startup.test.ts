@@ -3,8 +3,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
-import { AcpClient } from "../../src/acp-client.ts";
-import { AcpJsonRpcError } from "../../src/acp-messages.ts";
+import { AcpClient } from "../../src/acp/acp-client.ts";
+import { AcpJsonRpcError } from "../../src/acp/acp-messages.ts";
 import { WorkerManager } from "../../src/worker-manager.ts";
 
 async function waitForMicrotasks(): Promise<void> {

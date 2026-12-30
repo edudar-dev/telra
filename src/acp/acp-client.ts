@@ -11,8 +11,8 @@ import {
   type JsonRpcResponse,
 } from "./acp-messages.ts";
 import { agentEnvironment, resolveSpawnCommand } from "./agent-process.ts";
-import { DEFAULT_ACP_REQUEST_TIMEOUT_MS } from "./types.ts";
-import { VERSION } from "./version.ts";
+import { DEFAULT_ACP_REQUEST_TIMEOUT_MS } from "../types.ts";
+import { VERSION } from "../version.ts";
 
 function toAbortError(signal: AbortSignal, method: string): Error {
   const reason: unknown = signal.reason;

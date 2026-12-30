@@ -116,7 +116,7 @@ try {
   "@echo off`r`nnode `"%~dp0echo.cjs`" %*`r`n" | Set-Content -Path $shimPath -Encoding ASCII
   $env:PATH = "$shimDir;$env:PATH"
   $acpScript = Join-Path $work "check-acp.mjs"
-  $acpModuleUrl = ([Uri](Join-Path $plugin "src\acp-client.ts")).AbsoluteUri
+  $acpModuleUrl = ([Uri](Join-Path $plugin "src\acp\acp-client.ts")).AbsoluteUri
   @(
     "import { AcpClient } from `"$acpModuleUrl`";",
     'const client = new AcpClient({ command: "fake-agy", args: ["acp"] });',
