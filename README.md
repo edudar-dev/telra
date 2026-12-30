@@ -11,6 +11,31 @@ token burn.
   <img alt="Telra sidebar showing active worker tabs, a user prompt, an expanded thought block, a completed tool call, a diff, an applied mid-turn steer, assistant findings, a delivered peer message, and the prompt composer" src="docs/images/sidebar-light.png" width="440">
 </picture>
 
+## Why Telra?
+
+Subagent support across today's agent harness apps is uneven, and none of them get it
+quite right:
+
+- **Codex** names its subagents and draws a clear visual line between subagents and
+  background commands, but the subagents aren't interactive: steering one has to go
+  through the main session, burning tokens there.
+- **Claude** handles interoperability better, with the option to message an agent, but
+  visually you can't tell a background command run apart from a subagent.
+- **Antigravity** doesn't have a good subagent concept at all. It has a swarm option,
+  which serves a similar but different purpose: interchangeable in some contexts, and
+  the wrong tool in many others.
+
+That's how Telra was born (originally meant to be called *Tether*, before that name
+turned out to be overcrowded). It targets Antigravity's lack of built-in subagent
+support, something that really ought to be native (shouldn't be that hard with AI,
+right?). It came out of my own workflows and the lack of visibility into what delegated
+work is actually doing.
+
+With Telra, your main session can start a subagent for a task with a different model and
+effort level, while staying tethered to the main chat. A subagent can spawn its own
+subagents and pass messages across to peers or back to main. All of it is right there in
+a sidebar UI similar to the swarm plugin, if that fits your workflow.
+
 ## Features
 
 - **Exact per-worker configuration:** Applies `model` -> `thought_level` -> `mode`
