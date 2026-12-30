@@ -29,7 +29,10 @@ export function workerFromSaved(saved: SavedWorker, events: WorkerEvent[]): Work
     // Events can be newer than the worker if a save stopped between the two.
     nextSeq: Math.max(fields.nextSeq, (events.at(-1)?.seq ?? 0) + 1),
     events,
-    pendingSteerSeqs: [],
+    // The next output marks them applied, as it would have without the restart.
+    pendingSteerSeqs: events
+      .filter((event) => event.type === "user_steer" && event.status === "pending")
+      .map((event) => event.seq),
     // Nothing is left to answer: the process that asked is gone.
     pendingPermissions: new Map(
       pendingPermissions.map((p) => [String(p.requestId), { ...p, resolve: () => {} }]),
