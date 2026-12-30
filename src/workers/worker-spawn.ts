@@ -179,6 +179,7 @@ export async function runSpawn(
     name: resolvedName,
     conversation_id: conversationId,
     ...(parentWorkerId ? { parent_worker_id: parentWorkerId } : {}),
+    session_id: sessionId,
     depth,
     status: worker.status,
     warnings,

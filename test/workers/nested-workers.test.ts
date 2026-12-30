@@ -60,12 +60,19 @@ describe("Nested worker spawning and management via telra_bus", () => {
         worker_id: string;
         conversation_id: string;
         parent_worker_id: string;
+        session_id: string;
         depth: number;
+      };
+      const childSpawnText = JSON.parse(spawnRpc.result?.content?.[0]?.text ?? "{}") as {
+        session_id?: string;
       };
       assert.ok(childSpawn.worker_id);
       assert.equal(childSpawn.conversation_id, "conv-nested");
       assert.equal(childSpawn.parent_worker_id, parent.worker_id);
       assert.equal(childSpawn.depth, 1);
+      assert.equal(typeof childSpawn.session_id, "string");
+      assert.ok(childSpawn.session_id.length > 0);
+      assert.equal(childSpawnText.session_id, childSpawn.session_id);
 
       await waitForStatus(manager, childSpawn.worker_id, "idle");
 
@@ -75,6 +82,7 @@ describe("Nested worker spawning and management via telra_bus", () => {
       assert.equal(childSummary?.cwd, "/tmp");
       assert.equal(childSummary?.parent_worker_id, parent.worker_id);
       assert.equal(childSummary?.depth, 1);
+      assert.equal(childSpawn.session_id, childSummary?.session_id);
 
       // Retrieve child result via get_worker_result (with tail_lines)
       const resRpc = await runBusCall(

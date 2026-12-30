@@ -62,6 +62,7 @@ describe("telra_workers results", () => {
   it("match their output schemas", async () => {
     const { daemon, runtimeDir, close } = await startTestDaemon();
     const { manager } = daemon;
+    let lastText = "";
     const call = async (
       name: string,
       args: Result = {},
@@ -84,10 +85,11 @@ describe("telra_workers results", () => {
         { TELRA_RUNTIME_DIR: runtimeDir },
       );
       const result = replies.find((r) => r.id === 2)?.result as
-        | { isError?: boolean; structuredContent?: Result }
+        | { isError?: boolean; content?: { text: string }[]; structuredContent?: Result }
         | undefined;
       assert.ok(result?.structuredContent && !result.isError, JSON.stringify(result));
       assertConforms(TOOLS_BY_NAME, name, result.structuredContent);
+      lastText = result.content?.[0]?.text ?? "";
       return result.structuredContent;
     };
     try {
@@ -103,8 +105,16 @@ describe("telra_workers results", () => {
 
       const spawned = await call("spawn_worker", { prompt: "quick" });
       assert.equal(typeof spawned.worker_id, "string");
+      const spawnedText = JSON.parse(lastText) as Result;
+      const spawnedSummary = manager
+        .listWorkers(CONVERSATION)
+        .find((w) => w.worker_id === spawned.worker_id);
+      assert.ok(spawnedSummary?.session_id);
+      assert.equal(spawned.session_id, spawnedSummary.session_id);
+      assert.equal(spawnedText.session_id, spawnedSummary.session_id);
       const pane = await call("spawn_worker");
       assert.equal(pane.worker_id, undefined);
+      assert.equal(pane.session_id, undefined);
       await call("open_workers_pane");
       const picker = await call("open_workers_pane", {}, "", UI_CAPABILITIES);
       assert.ok(picker.available_conversations);
@@ -128,15 +138,23 @@ describe("telra_bus results", () => {
     const manager = createManager();
     try {
       const parent = await spawn(manager, "ready", "idle");
+      let lastBusText = "";
       const call = async (name: string, args: Result = {}): Promise<Result> => {
         const rpc = await runBusCall(manager, parent, CONVERSATION, name, args);
         const result = rpc.result?.structuredContent as Result | undefined;
         assert.ok(result && !result.error, JSON.stringify(rpc));
         assertConforms(TELRA_BUS_TOOLS_BY_NAME, name, result);
+        lastBusText = rpc.result?.content?.[0]?.text ?? "";
         return result;
       };
 
-      const child = String((await call("spawn_worker", { prompt: "child" })).worker_id);
+      const childSpawn = await call("spawn_worker", { prompt: "child" });
+      const child = String(childSpawn.worker_id);
+      const childText = JSON.parse(lastBusText) as Result;
+      const childSummary = manager.listWorkers(CONVERSATION).find((w) => w.worker_id === child);
+      assert.ok(childSummary?.session_id);
+      assert.equal(childSpawn.session_id, childSummary.session_id);
+      assert.equal(childText.session_id, childSummary.session_id);
       await waitForStatus(manager, child, "idle");
       await call("post_message", { recipient: "main", body: "hello" });
       await call("post_message", { recipient: child, body: "hello" });

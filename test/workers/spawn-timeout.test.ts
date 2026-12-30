@@ -323,6 +323,7 @@ describe("spawn_worker timeouts and disconnect cancellation", () => {
               worker_id: "w-late",
               name: "late",
               conversation_id: "conv-bus",
+              session_id: "s-late",
               depth: 1,
               status: "running",
               warnings: [],

@@ -43,7 +43,7 @@ export const TELRA_BUS_TOOLS: ToolDefinition[] = [
   {
     name: "spawn_worker",
     description:
-      "Spawn a child agy acp worker session in the same conversation with optional agent role loading and exact model, thought_level (effort), and mode settings. Non-blocking; returns { worker_id, name, conversation_id, parent_worker_id, depth, status, warnings }.",
+      "Spawn a child agy acp worker session in the same conversation with optional agent role loading and exact model, thought_level (effort), and mode settings. Non-blocking; returns { worker_id, name, conversation_id, parent_worker_id, session_id, depth, status, warnings }.",
     annotations: DRIVES_AGENT,
     outputSchema: SPAWN_OUTPUT,
     inputSchema: {
