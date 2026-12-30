@@ -1,20 +1,14 @@
 import crypto from "node:crypto";
 import { EventEmitter } from "node:events";
-import {
-  AcpClient,
-  AcpTimeoutError,
-  pickPermissionOption,
-  type AcpMcpServerHttp,
-} from "./acp-client.ts";
+import { AcpClient, AcpTimeoutError, type AcpMcpServerHttp } from "./acp-client.ts";
 import { loadAgentRole } from "./agent-roles.ts";
-import { truncateEventFields, truncateUtf8String } from "./event-limits.ts";
 import { LoopbackMcpServer } from "./loopback-mcp.ts";
 import { MainInbox } from "./main-inbox.ts";
+import { PeerMessages } from "./peer-messages.ts";
+import { PendingPermissions, type PermissionOutcome } from "./pending-permissions.ts";
 import { applySessionUpdate } from "./session-updates.ts";
 import {
-  DEFAULT_MAX_AUTO_MENTION_HOPS,
   DEFAULT_MAX_SPAWN_DEPTH,
-  MAX_PERMISSION_TITLE_BYTES,
   extractOrderedConfigEntries,
   normalizeConversationId,
   WorkerError,
@@ -25,14 +19,12 @@ import {
   type FollowUpWorkerResult,
   type MainInboxMessage,
   type PaneSummaryResult,
-  type PermissionOption,
   type PollEventsResult,
   type PostMessageResult,
   type SpawnWorkerInput,
   type SpawnWorkerResult,
   type WaitMode,
   type WorkerConfigInput,
-  type WorkerEvent,
   type WorkerMode,
   type WorkerResultPayload,
   type WorkerStatus,
@@ -41,25 +33,20 @@ import {
 import {
   assertDescendant,
   assertNotMorePermissive,
-  formatCompletionNotice,
   getModePermissiveness,
-  isMorePermissive,
   MODE_PERMISSIVENESS,
   resolveChildCwd,
 } from "./worker-limits.ts";
-import {
-  dispatchAutoMentions,
-  extractMentionTokens,
-  formatPeerSender,
-  resolvePeerRecipient,
-} from "./worker-mentions.ts";
-import type { QueuedPeerMessage, WorkerRecord } from "./worker-record.ts";
+import { WorkerActivity } from "./worker-activity.ts";
+import { extractMentionTokens } from "./worker-mentions.ts";
+import type { WorkerRecord } from "./worker-record.ts";
 import {
   assertWorkerNotStarting,
   assertWorkerOpen,
   compactClosedWorker,
   WorkerRegistry,
 } from "./worker-registry.ts";
+import { resolveAllWaiters, WorkerTurns } from "./worker-turns.ts";
 import {
   buildConversationSummaries,
   buildPaneSummaryResult,
@@ -158,6 +145,10 @@ export class WorkerManager extends EventEmitter {
   private loopbackMcp: LoopbackMcpServer | null = null;
   private registry: WorkerRegistry;
   private inbox = new MainInbox();
+  private activity: WorkerActivity;
+  private permissions: PendingPermissions;
+  private turns: WorkerTurns;
+  private peers: PeerMessages;
   private focusSeq = 0;
   private focusConversationId: string | null = null;
   private started = false;
@@ -183,24 +174,47 @@ export class WorkerManager extends EventEmitter {
       onExit: (code, signal) => {
         for (const worker of this.registry.workers.values()) {
           if (worker.status === "closed") continue;
-          for (const [key, perm] of Array.from(worker.pendingPermissions.entries())) {
-            worker.pendingPermissions.delete(key);
-            perm.resolve({ outcome: { outcome: "cancelled" } });
-            this.appendEvent(worker, {
-              type: "permission_resolved",
-              request_id: perm.requestId,
-              decision: "cancelled",
-              status: "cancelled",
-            });
-          }
+          this.permissions.cancelAll(worker);
           if (worker.status !== "idle") {
             worker.error = `ACP process exited (code=${code}, signal=${signal})`;
             worker.inFlightPrompts = 0;
-            this.resolveAllWaiters(worker);
-            this.setWorkerStatus(worker, "error");
+            resolveAllWaiters(worker);
+            this.activity.setStatus(worker, "error");
           }
         }
       },
+    });
+    this.activity = new WorkerActivity({
+      eventAppended: (workerId, event) => this.emit("worker_event", workerId, event),
+      statusChanged: (worker, status) =>
+        this.emit(
+          "worker_status",
+          worker.workerId,
+          status,
+          toWorkerSummary(worker, this.inbox.messages),
+        ),
+    });
+    this.permissions = new PendingPermissions(this.activity);
+    this.turns = new WorkerTurns({
+      acp: this.acp,
+      registry: this.registry,
+      activity: this.activity,
+      permissions: this.permissions,
+      cancelSettleTimeoutMs: options.cancelSettleTimeoutMs,
+      report: {
+        turnCompleted: (worker, turn) => this.peers.turnCompleted(worker, turn),
+        turnFailed: (worker) => this.peers.notifyParentOfFinishedTurn(worker),
+        promptSettled: (...args) => this.emit("prompt_settled", ...args),
+      },
+    });
+    this.peers = new PeerMessages({
+      registry: this.registry,
+      inbox: this.inbox,
+      activity: this.activity,
+      turns: this.turns,
+      onMainMessage: (message) => this.emit("main_message", message),
+      enableAutoMentionHandoff: options.enableAutoMentionHandoff,
+      maxAutoMentionHops: options.maxAutoMentionHops,
     });
   }
 
@@ -264,11 +278,8 @@ export class WorkerManager extends EventEmitter {
 
   async shutdown(): Promise<void> {
     for (const worker of this.registry.workers.values()) {
-      for (const perm of worker.pendingPermissions.values()) {
-        perm.resolve({ outcome: { outcome: "cancelled" } });
-      }
-      worker.pendingPermissions.clear();
-      this.resolveAllWaiters(worker);
+      this.permissions.dropAll(worker);
+      resolveAllWaiters(worker);
     }
     await this.acp.close();
     if (this.loopbackMcp) {
@@ -294,80 +305,6 @@ export class WorkerManager extends EventEmitter {
     return this.loopbackMcp?.url ?? null;
   }
 
-  private appendEvent(worker: WorkerRecord, event: Omit<WorkerEvent, "seq" | "ts">): WorkerEvent {
-    const truncated = truncateEventFields(event);
-    const full: WorkerEvent = {
-      seq: worker.nextSeq++,
-      ts: new Date().toISOString(),
-      ...truncated,
-    };
-    worker.events.push(full);
-    worker.updatedAt = full.ts;
-    this.emit("worker_event", worker.workerId, full);
-    return full;
-  }
-
-  private setWorkerStatus(worker: WorkerRecord, status: WorkerStatus): void {
-    const prev = worker.status;
-    worker.status = status;
-    worker.updatedAt = new Date().toISOString();
-    if (prev !== status) {
-      this.appendEvent(worker, {
-        type: "status",
-        worker_status: status,
-        text: `${prev} -> ${status}`,
-      });
-      this.emit(
-        "worker_status",
-        worker.workerId,
-        status,
-        toWorkerSummary(worker, this.inbox.messages),
-      );
-    }
-  }
-
-  private recomputeStatus(worker: WorkerRecord): void {
-    if (worker.status === "closed") return;
-    if (worker.pendingPermissions.size > 0) {
-      this.setWorkerStatus(worker, "needs_permission");
-      return;
-    }
-    if (worker.inFlightPrompts > 1) {
-      this.setWorkerStatus(worker, "steering");
-      return;
-    }
-    if (worker.inFlightPrompts === 1) {
-      this.setWorkerStatus(worker, "running");
-      return;
-    }
-    if (worker.error) {
-      this.setWorkerStatus(worker, "error");
-      return;
-    }
-    this.setWorkerStatus(worker, "idle");
-  }
-
-  private resolveAllWaiters(worker: WorkerRecord): void {
-    const waiters = worker.promptSettleWaiters.splice(0, worker.promptSettleWaiters.length);
-    for (const fn of waiters) fn();
-  }
-
-  private markPendingSteersApplied(worker: WorkerRecord): void {
-    if (worker.pendingSteerSeqs.length === 0) return;
-    const seqs = worker.pendingSteerSeqs.splice(0, worker.pendingSteerSeqs.length);
-    for (const targetSeq of seqs) {
-      const target = worker.events.find((e) => e.seq === targetSeq);
-      if (target && target.type === "user_steer" && target.status === "pending") {
-        target.status = "applied";
-      }
-      this.appendEvent(worker, {
-        type: "user_steer_applied",
-        target_seq: targetSeq,
-        status: "applied",
-      });
-    }
-  }
-
   private handleSessionUpdate(params: Record<string, unknown>): void {
     const sessionId = typeof params.sessionId === "string" ? params.sessionId : "";
     const worker = this.registry.findOpenBySession(sessionId);
@@ -375,54 +312,22 @@ export class WorkerManager extends EventEmitter {
 
     const update = (params.update ?? params) as Record<string, unknown>;
     applySessionUpdate(worker, update, {
-      markPendingSteersApplied: (w) => this.markPendingSteersApplied(w),
-      appendEvent: (w, ev) => this.appendEvent(w, ev),
+      markPendingSteersApplied: (w) => this.activity.markPendingSteersApplied(w),
+      appendEvent: (w, ev) => this.activity.appendEvent(w, ev),
     });
   }
 
   private async handlePermissionRequest(
     requestId: string | number,
     params: Record<string, unknown>,
-  ): Promise<{ outcome: { outcome: "selected"; optionId: string } | { outcome: "cancelled" } }> {
+  ): Promise<PermissionOutcome> {
     const sessionId = typeof params.sessionId === "string" ? params.sessionId : "";
     const worker = this.registry.findOpenBySession(sessionId);
     if (!worker) {
       return { outcome: { outcome: "cancelled" } };
     }
 
-    const toolCall = (params.toolCall ?? {}) as Record<string, unknown>;
-    const toolCallId = typeof toolCall.toolCallId === "string" ? toolCall.toolCallId : undefined;
-    const title = truncateUtf8String(
-      typeof toolCall.title === "string" ? toolCall.title : "Permission requested",
-      MAX_PERMISSION_TITLE_BYTES,
-      { jsonEncoded: true },
-    );
-    const options: PermissionOption[] = Array.isArray(params.options)
-      ? (params.options as PermissionOption[])
-      : [];
-
-    const key = String(requestId);
-    const ts = new Date().toISOString();
-
-    return new Promise((resolve) => {
-      worker.pendingPermissions.set(key, {
-        requestId,
-        toolCallId,
-        title,
-        options,
-        ts,
-        resolve,
-      });
-      this.appendEvent(worker, {
-        type: "permission_request",
-        request_id: requestId,
-        tool_call_id: toolCallId,
-        title,
-        options,
-        status: "pending",
-      });
-      this.recomputeStatus(worker);
-    });
+    return this.permissions.request(worker, requestId, params);
   }
 
   private async applyOrderedConfig(
@@ -458,7 +363,7 @@ export class WorkerManager extends EventEmitter {
         if (key === "model") worker.model = value;
         if (key === "thought_level") worker.thoughtLevel = value;
         if (key === "mode") worker.mode = value;
-        this.appendEvent(worker, {
+        this.activity.appendEvent(worker, {
           type: "config_updated",
           config_key: key,
           config_value: value,
@@ -491,7 +396,7 @@ export class WorkerManager extends EventEmitter {
             : `Failed to set ${key}="${value}": ${msg}`;
         warnings.push(warning);
         worker.warnings.push(warning);
-        this.appendEvent(worker, {
+        this.activity.appendEvent(worker, {
           type: "warning",
           config_key: key,
           config_value: value,
@@ -508,186 +413,8 @@ export class WorkerManager extends EventEmitter {
     this.registry.remove(worker);
     worker.peerQueue.length = 0;
     worker.inFlightPrompts = 0;
-    this.resolveAllWaiters(worker);
+    resolveAllWaiters(worker);
     worker.status = "closed";
-  }
-
-  private dispatchPrompt(
-    worker: WorkerRecord,
-    text: string,
-    promptId: string,
-    options?: { isPeerDelivery?: boolean; autoMentionHopCount?: number },
-  ): void {
-    if (!this.registry.isActive(worker)) {
-      return;
-    }
-    if (options?.isPeerDelivery) {
-      if (typeof options.autoMentionHopCount === "number") {
-        worker.autoMentionHopCount = options.autoMentionHopCount;
-      }
-    } else {
-      worker.autoMentionHopCount = 0;
-    }
-
-    worker.inFlightPrompts += 1;
-    worker.error = undefined;
-    this.recomputeStatus(worker);
-
-    this.acp
-      .prompt({ sessionId: worker.sessionId, text })
-      .then((res) => {
-        if (!this.registry.isActive(worker)) {
-          worker.inFlightPrompts = 0;
-          return;
-        }
-        const stopReason = typeof res?.stopReason === "string" ? res.stopReason : "end_turn";
-        worker.inFlightPrompts = Math.max(0, worker.inFlightPrompts - 1);
-        if (worker.inFlightPrompts === 0) {
-          const completedTurnText = worker.currentTurnText;
-          const messagedThisTurn = new Set(worker.messagedRecipientsThisTurn);
-          worker.messagedRecipientsThisTurn.clear();
-          if (completedTurnText.trim().length > 0) {
-            worker.assistantChunks.push(completedTurnText);
-          }
-          worker.currentTurnText = "";
-          this.resolveAllWaiters(worker);
-          if (stopReason !== "cancelled" && this.options.enableAutoMentionHandoff !== false) {
-            dispatchAutoMentions({
-              workers: this.registry.workers,
-              worker,
-              turnText: completedTurnText,
-              messagedThisTurn,
-              maxHops: this.options.maxAutoMentionHops ?? DEFAULT_MAX_AUTO_MENTION_HOPS,
-              appendEvent: (w, ev) => this.appendEvent(w, ev),
-              postMessage: (senderId, recipient, body, opts) =>
-                this.handlePostMessage(senderId, recipient, body, opts),
-            });
-          }
-          this.drainPeerQueueIfIdle(worker);
-          if (stopReason !== "cancelled") this.notifyParentOfFinishedTurn(worker);
-        }
-        this.recomputeStatus(worker);
-        this.emit("prompt_settled", worker.workerId, promptId, stopReason, worker.inFlightPrompts);
-      })
-      .catch((err: unknown) => {
-        if (!this.registry.isActive(worker)) {
-          worker.inFlightPrompts = 0;
-          return;
-        }
-        worker.inFlightPrompts = Math.max(0, worker.inFlightPrompts - 1);
-        const message = err instanceof Error ? err.message : String(err);
-        this.appendEvent(worker, {
-          type: "error",
-          prompt_id: promptId,
-          text: message,
-        });
-        if (worker.inFlightPrompts === 0) {
-          worker.messagedRecipientsThisTurn.clear();
-          if (worker.currentTurnText.trim().length > 0) {
-            worker.assistantChunks.push(worker.currentTurnText);
-          }
-          worker.currentTurnText = "";
-          worker.error = message;
-          this.resolveAllWaiters(worker);
-          // Without a process the notice cannot run, and would only fail the parent too.
-          if (this.acp.pid !== null) this.notifyParentOfFinishedTurn(worker);
-        }
-        this.recomputeStatus(worker);
-      });
-  }
-
-  private drainPeerQueueIfIdle(worker: WorkerRecord): void {
-    if (
-      worker.status === "closed" ||
-      worker.status === "starting" ||
-      worker.inFlightPrompts > 0 ||
-      worker.pendingPermissions.size > 0 ||
-      worker.peerQueue.length === 0
-    ) {
-      return;
-    }
-    const next = worker.peerQueue.shift();
-    if (!next) return;
-    // The recipient's mode may have been raised while the message waited.
-    if (next.senderMode !== undefined && isMorePermissive(worker.mode, next.senderMode)) {
-      const warning = `Dropped a queued message from ${next.sender}: this worker is now more permissive than its sender.`;
-      worker.warnings.push(warning);
-      this.appendEvent(worker, { type: "warning", text: warning });
-      this.drainPeerQueueIfIdle(worker);
-      return;
-    }
-    this.dispatchPeerMessage(worker, next, `peer-${crypto.randomUUID().slice(0, 8)}`);
-  }
-
-  private dispatchPeerMessage(
-    target: WorkerRecord,
-    message: QueuedPeerMessage,
-    promptId: string,
-  ): void {
-    this.appendEvent(target, {
-      type: "peer_message",
-      sender: message.sender,
-      recipient: target.workerId,
-      text: message.body,
-      status: "delivered",
-    });
-    const text = message.isNotice
-      ? message.body
-      : `[Message from ${formatPeerSender(this.registry.workers, message.sender)}]\n${message.body}`;
-    this.dispatchPrompt(target, text, promptId, {
-      isPeerDelivery: true,
-      autoMentionHopCount: message.autoMentionHopCount,
-    });
-  }
-
-  /** Starts the message's turn now if the target is free, and queues it otherwise. */
-  private deliverPeerMessage(
-    target: WorkerRecord,
-    message: QueuedPeerMessage,
-    promptId: string,
-  ): "immediate" | "queued" {
-    if (
-      target.inFlightPrompts === 0 &&
-      target.pendingPermissions.size === 0 &&
-      target.status !== "closed" &&
-      target.status !== "starting"
-    ) {
-      this.dispatchPeerMessage(target, message, promptId);
-      return "immediate";
-    }
-    target.peerQueue.push(message);
-    this.appendEvent(target, {
-      type: "peer_message",
-      sender: message.sender,
-      recipient: target.workerId,
-      text: message.body,
-      status: "queued",
-    });
-    return "queued";
-  }
-
-  /** A child that may not message its parent still has to be able to say it is done. */
-  private notifyParentOfFinishedTurn(child: WorkerRecord): void {
-    if (child.inFlightPrompts > 0 || !child.parentWorkerId) return;
-    const parent = this.registry.workers.get(child.parentWorkerId);
-    if (!parent || parent.status === "closed" || !isMorePermissive(parent.mode, child.mode)) {
-      return;
-    }
-    // Only the latest notice about a child is worth a turn.
-    parent.peerQueue = parent.peerQueue.filter(
-      (queued) => !(queued.isNotice && queued.sender === child.workerId),
-    );
-    this.deliverPeerMessage(
-      parent,
-      {
-        sender: child.workerId,
-        body: formatCompletionNotice(child),
-        ts: new Date().toISOString(),
-        autoMentionHopCount: child.autoMentionHopCount,
-        isNotice: true,
-      },
-      `notice-${crypto.randomUUID().slice(0, 8)}`,
-    );
   }
 
   async spawnWorker(
@@ -888,13 +615,7 @@ export class WorkerManager extends EventEmitter {
 
     this.registry.activeWorkerByConversation.set(conversationId, workerId);
 
-    const promptId = `p-${crypto.randomUUID().slice(0, 8)}`;
-    this.appendEvent(worker, {
-      type: "user_prompt",
-      prompt_id: promptId,
-      text: input.prompt,
-    });
-    this.dispatchPrompt(worker, effectivePrompt, promptId);
+    this.turns.prompt(worker, input.prompt, effectivePrompt);
 
     return {
       worker_id: workerId,
@@ -937,56 +658,7 @@ export class WorkerManager extends EventEmitter {
     assertWorkerOpen(worker);
     assertWorkerNotStarting(worker);
 
-    const deniedIds: string[] = [];
-    if (worker.pendingPermissions.size > 0) {
-      if (!options?.denyPendingAndSteer) {
-        const pendingIds = Array.from(worker.pendingPermissions.values()).map((p) => p.requestId);
-        throw new WorkerError(
-          "PERMISSION_PENDING",
-          `Cannot steer while ${pendingIds.length} permission request(s) are open. Resolve them or pass deny_pending_and_steer: true.`,
-          { pending_permission_ids: pendingIds },
-          409,
-        );
-      }
-
-      // Deny all open permissions first so agy acp does not reject P2 with -32603.
-      for (const [key, perm] of Array.from(worker.pendingPermissions.entries())) {
-        worker.pendingPermissions.delete(key);
-        deniedIds.push(key);
-        const outcome = pickPermissionOption(perm.options, "deny");
-        perm.resolve(outcome);
-        this.appendEvent(worker, {
-          type: "permission_resolved",
-          request_id: perm.requestId,
-          decision: "deny",
-          status: outcome.outcome.outcome === "cancelled" ? "cancelled" : "denied",
-        });
-      }
-      // Flush the microtask queue so permission JSON-RPC responses are written
-      // to acp.stdin strictly before the subsequent session/prompt (P2).
-      await new Promise<void>((resolve) => setImmediate(resolve));
-      assertWorkerOpen(worker);
-      this.recomputeStatus(worker);
-    }
-
-    const promptId = `p-${crypto.randomUUID().slice(0, 8)}`;
-    const steerEvent = this.appendEvent(worker, {
-      type: "user_steer",
-      prompt_id: promptId,
-      status: "pending",
-      text: prompt,
-    });
-    worker.pendingSteerSeqs.push(steerEvent.seq);
-
-    this.dispatchPrompt(worker, prompt, promptId);
-
-    return {
-      worker_id: workerId,
-      status: worker.status,
-      seq: steerEvent.seq,
-      in_flight_prompts: worker.inFlightPrompts,
-      denied_permission_ids: deniedIds,
-    };
+    return this.turns.steer(worker, prompt, Boolean(options?.denyPendingAndSteer));
   }
 
   async interruptWorker(
@@ -998,55 +670,7 @@ export class WorkerManager extends EventEmitter {
     assertWorkerOpen(worker);
     assertWorkerNotStarting(worker);
 
-    // Cancel open permissions as well so cancellation settles cleanly.
-    for (const [key, perm] of Array.from(worker.pendingPermissions.entries())) {
-      worker.pendingPermissions.delete(key);
-      perm.resolve({ outcome: { outcome: "cancelled" } });
-      this.appendEvent(worker, {
-        type: "permission_resolved",
-        request_id: perm.requestId,
-        decision: "cancelled",
-        status: "cancelled",
-      });
-    }
-
-    let cancelled = false;
-    if (worker.inFlightPrompts > 0) {
-      cancelled = true;
-      const settled = new Promise<void>((resolve) => {
-        const timeoutMs = this.options.cancelSettleTimeoutMs ?? 5_000;
-        const timer = setTimeout(resolve, timeoutMs);
-        worker.promptSettleWaiters.push(() => {
-          clearTimeout(timer);
-          resolve();
-        });
-      });
-      this.acp.cancel(worker.sessionId);
-      await settled;
-    }
-
-    assertWorkerOpen(worker);
-
-    let seq = worker.nextSeq - 1;
-    if (typeof prompt === "string" && prompt.trim().length > 0) {
-      const promptId = `p-${crypto.randomUUID().slice(0, 8)}`;
-      const ev = this.appendEvent(worker, {
-        type: "user_prompt",
-        prompt_id: promptId,
-        text: prompt,
-      });
-      seq = ev.seq;
-      this.dispatchPrompt(worker, prompt, promptId);
-    } else {
-      this.recomputeStatus(worker);
-    }
-
-    return {
-      worker_id: workerId,
-      status: worker.status,
-      cancelled,
-      seq,
-    };
+    return this.turns.interrupt(worker, prompt);
   }
 
   async followUpWorker(
@@ -1058,22 +682,7 @@ export class WorkerManager extends EventEmitter {
     const worker = this.registry.getOrThrow(workerId, conversationId);
     assertWorkerOpen(worker);
     assertWorkerNotStarting(worker);
-    if (interrupt) {
-      const res = await this.interruptWorker(workerId, prompt, conversationId);
-      return { worker_id: res.worker_id, status: res.status, mode: "interrupt", seq: res.seq };
-    }
-    if (worker.inFlightPrompts > 0) {
-      const res = await this.steerWorker(workerId, prompt, { conversationId });
-      return { worker_id: res.worker_id, status: res.status, mode: "steer", seq: res.seq };
-    }
-    const promptId = `p-${crypto.randomUUID().slice(0, 8)}`;
-    const ev = this.appendEvent(worker, {
-      type: "user_prompt",
-      prompt_id: promptId,
-      text: prompt,
-    });
-    this.dispatchPrompt(worker, prompt, promptId);
-    return { worker_id: workerId, status: worker.status, mode: "prompt", seq: ev.seq };
+    return this.turns.followUp(worker, prompt, interrupt);
   }
 
   resolvePermission(
@@ -1083,40 +692,19 @@ export class WorkerManager extends EventEmitter {
     conversationId?: string,
   ): { worker_id: string; request_id: string | number; decision: string; status: WorkerStatus } {
     const worker = this.registry.getOrThrow(workerId, conversationId);
-    const key = String(requestId);
-    const perm = worker.pendingPermissions.get(key);
-    if (!perm) {
-      throw new WorkerError(
-        "PERMISSION_NOT_FOUND",
-        `Pending permission ${key} not found on worker ${workerId}`,
-        undefined,
-        404,
-      );
-    }
-    worker.pendingPermissions.delete(key);
-    const outcome = pickPermissionOption(perm.options, decision);
-    perm.resolve(outcome);
-    this.appendEvent(worker, {
-      type: "permission_resolved",
-      request_id: perm.requestId,
-      decision,
-      status: outcome.outcome.outcome === "cancelled" ? "cancelled" : decision,
-    });
-    this.recomputeStatus(worker);
-    this.drainPeerQueueIfIdle(worker);
+    const resolvedId = this.permissions.resolve(worker, requestId, decision);
+    this.activity.recomputeStatus(worker);
+    this.peers.drainQueueIfIdle(worker);
     return {
       worker_id: workerId,
-      request_id: perm.requestId,
+      request_id: resolvedId,
       decision,
       status: worker.status,
     };
   }
 
   private closeWorkerRecord(worker: WorkerRecord): void {
-    for (const [key, perm] of Array.from(worker.pendingPermissions.entries())) {
-      worker.pendingPermissions.delete(key);
-      perm.resolve({ outcome: { outcome: "cancelled" } });
-    }
+    this.permissions.dropAll(worker);
     if (worker.inFlightPrompts > 0) {
       this.acp.cancel(worker.sessionId);
     }
@@ -1124,8 +712,8 @@ export class WorkerManager extends EventEmitter {
     this.registry.releaseSession(worker);
     worker.peerQueue.length = 0;
     worker.inFlightPrompts = 0;
-    this.resolveAllWaiters(worker);
-    this.setWorkerStatus(worker, "closed");
+    resolveAllWaiters(worker);
+    this.activity.setStatus(worker, "closed");
     compactClosedWorker(worker);
   }
 
@@ -1243,101 +831,13 @@ export class WorkerManager extends EventEmitter {
     );
   }
 
-  async handlePostMessage(
+  handlePostMessage(
     senderWorkerId: string,
     recipient: string,
     body: string,
     options?: { isAutoMention?: boolean; autoMentionHopCount?: number },
   ): Promise<PostMessageResult> {
-    const messageId = `msg-${crypto.randomUUID().slice(0, 8)}`;
-    const ts = new Date().toISOString();
-
-    const sender = this.registry.workers.get(senderWorkerId);
-    const senderConv = sender?.conversationId ?? "";
-    const resolved = resolvePeerRecipient(this.registry.workers, recipient, senderConv);
-
-    if (resolved.kind === "error") {
-      return {
-        ok: false,
-        delivered: resolved.code,
-        message_id: messageId,
-        ...(resolved.candidates ? { candidates: resolved.candidates } : {}),
-      };
-    }
-
-    if (resolved.kind === "main") {
-      if (sender) {
-        if (!options?.isAutoMention) {
-          sender.messagedRecipientsThisTurn.add("main");
-        }
-        this.appendEvent(sender, {
-          type: "peer_message",
-          sender: senderWorkerId,
-          recipient: "main",
-          text: body,
-          status: "sent",
-        });
-      }
-      const msg: MainInboxMessage = {
-        id: messageId,
-        conversation_id: senderConv,
-        sender: senderWorkerId,
-        ...(sender?.name && sender.name !== sender.workerId ? { sender_name: sender.name } : {}),
-        body,
-        ts,
-      };
-      this.inbox.add(msg);
-      this.emit("main_message", msg);
-      return {
-        ok: true,
-        delivered: "main_inbox",
-        message_id: messageId,
-        resolved_worker_id: "main",
-        resolved_name: "main",
-      };
-    }
-
-    const target = resolved.worker;
-    // Defer the mode check until drainPeerQueueIfIdle while mode is still being applied.
-    if (sender && target.status !== "starting" && isMorePermissive(target.mode, sender.mode)) {
-      const message = `Cannot message ${target.name} (${target.workerId}): its mode "${target.mode}" is more permissive than yours ("${sender.mode}"). Put it in your answer instead.`;
-      if (options?.isAutoMention) {
-        sender.warnings.push(message);
-        this.appendEvent(sender, { type: "warning", text: message });
-      }
-      return { ok: false, delivered: "recipient_more_permissive", message_id: messageId, message };
-    }
-    if (sender) {
-      if (!options?.isAutoMention) {
-        sender.messagedRecipientsThisTurn.add(target.workerId);
-      }
-      this.appendEvent(sender, {
-        type: "peer_message",
-        sender: senderWorkerId,
-        recipient: target.workerId,
-        text: body,
-        status: "sent",
-      });
-    }
-
-    const delivered = this.deliverPeerMessage(
-      target,
-      {
-        sender: senderWorkerId,
-        senderMode: sender?.mode,
-        body,
-        ts,
-        autoMentionHopCount: options?.autoMentionHopCount,
-      },
-      `peer-${messageId}`,
-    );
-    return {
-      ok: true,
-      delivered,
-      message_id: messageId,
-      resolved_worker_id: target.workerId,
-      resolved_name: target.name,
-    };
+    return this.peers.post(senderWorkerId, recipient, body, options);
   }
 
   getMainMessages(clear = false, conversationId?: string): MainInboxMessage[] {
