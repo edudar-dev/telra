@@ -5,7 +5,7 @@ import type { AddressInfo } from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
-import { declaresUiSupport } from "../../src/client-access.ts";
+import { declaresUiSupport } from "../../src/mcp/client-access.ts";
 import { startDaemon } from "../../src/daemon.ts";
 import { writeRuntimeInfo } from "../../src/runtime.ts";
 import {

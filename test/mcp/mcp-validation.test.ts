@@ -4,8 +4,8 @@ import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { TELRA_BUS_TOOLS, TELRA_BUS_TOOLS_BY_NAME } from "../../src/bus-tools.ts";
-import { validateToolArguments } from "../../src/mcp-schema.ts";
-import { TOOLS, TOOLS_BY_NAME } from "../../src/mcp-tools.ts";
+import { validateToolArguments } from "../../src/mcp/mcp-schema.ts";
+import { TOOLS, TOOLS_BY_NAME } from "../../src/mcp/mcp-tools.ts";
 import { VALID_MODES } from "../../src/types.ts";
 import {
   getErrorInfo,

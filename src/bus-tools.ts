@@ -1,6 +1,6 @@
 // The tools telra_bus offers to workers.
 
-import { indexToolsByName, type ToolDefinition } from "./mcp-schema.ts";
+import { indexToolsByName, type ToolDefinition } from "./mcp/mcp-schema.ts";
 import { VALID_MODES } from "./types.ts";
 
 export const TELRA_BUS_TOOLS: ToolDefinition[] = [
