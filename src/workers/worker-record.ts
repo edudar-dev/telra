@@ -45,6 +45,8 @@ export interface WorkerRecord {
   name: string;
   cwd: string;
   sessionId: string;
+  /** The name this worker's session knows telra_bus by. Absent without the bus. */
+  busServerName?: string;
   model: string;
   thoughtLevel: string;
   mode: string;
