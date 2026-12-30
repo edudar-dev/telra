@@ -144,21 +144,31 @@ export function runCtl(
   });
 }
 
+/**
+ * The environment for a `telra_workers` stdio server spawned by a test. Without its own
+ * runtime directory the server would probe the developer's daemon. Call
+ * `removeRuntimeDir` once the server has exited; it keeps a directory given in `extraEnv`.
+ */
+export function isolatedMcpEnv(extraEnv?: Record<string, string>): {
+  env: NodeJS.ProcessEnv;
+  removeRuntimeDir: () => void;
+} {
+  const env: NodeJS.ProcessEnv = { ...process.env, ...extraEnv };
+  if (!extraEnv || !("ANTIGRAVITY_CONVERSATION_ID" in extraEnv)) {
+    delete env.ANTIGRAVITY_CONVERSATION_ID;
+  }
+  if (extraEnv?.TELRA_RUNTIME_DIR) return { env, removeRuntimeDir: () => {} };
+  const runtimeDir = fs.mkdtempSync(path.join(os.tmpdir(), "telra-mcp-"));
+  env.TELRA_RUNTIME_DIR = runtimeDir;
+  return { env, removeRuntimeDir: () => fs.rmSync(runtimeDir, { recursive: true, force: true }) };
+}
+
 export function runMcpSession(
   requests: unknown[],
   extraEnv?: Record<string, string>,
 ): Promise<Array<{ id?: number; result?: unknown }>> {
   return new Promise((resolve, reject) => {
-    const env = { ...process.env, ...extraEnv };
-    if (!extraEnv || !("ANTIGRAVITY_CONVERSATION_ID" in extraEnv)) {
-      delete env.ANTIGRAVITY_CONVERSATION_ID;
-    }
-    // Without its own runtime directory the server would probe the developer's daemon.
-    let isolatedDir: string | undefined;
-    if (!extraEnv?.TELRA_RUNTIME_DIR) {
-      isolatedDir = fs.mkdtempSync(path.join(os.tmpdir(), "agy-mcp-"));
-      env.TELRA_RUNTIME_DIR = isolatedDir;
-    }
+    const { env, removeRuntimeDir } = isolatedMcpEnv(extraEnv);
     const child =
       process.platform === "win32"
         ? spawn(process.execPath, [MCP_BIN], { env })
@@ -179,7 +189,7 @@ export function runMcpSession(
     });
     child.on("error", reject);
     child.on("close", () => {
-      if (isolatedDir) fs.rmSync(isolatedDir, { recursive: true, force: true });
+      removeRuntimeDir();
       resolve(out);
     });
     for (const r of requests) {
