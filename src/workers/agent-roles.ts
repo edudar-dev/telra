@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { WorkerError } from "./types.ts";
+import { WorkerError } from "../types.ts";
 
 const SAFE_AGENT_NAME_RE = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 

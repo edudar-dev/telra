@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { jsonByteLength } from "../src/event-limits.ts";
+import { jsonByteLength } from "../src/workers/event-limits.ts";
 import { MAX_CLOSED_WORKER_ENTRIES, MAX_EVENT_FIELD_BYTES, WorkerError } from "../src/types.ts";
-import { WorkerManager } from "../src/worker-manager.ts";
-import type { WorkerRecord } from "../src/worker-record.ts";
-import type { WorkerRegistry } from "../src/worker-registry.ts";
+import { WorkerManager } from "../src/workers/worker-manager.ts";
+import type { WorkerRecord } from "../src/workers/worker-record.ts";
+import type { WorkerRegistry } from "../src/workers/worker-registry.ts";
 import { emitMockSessionUpdate } from "./helpers/session-update.ts";
 import { createManager, MOCK_ACP, waitForStatus } from "./helpers/worker-test-utils.ts";
 

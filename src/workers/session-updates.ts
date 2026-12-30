@@ -1,4 +1,4 @@
-import type { WorkerEvent } from "./types.ts";
+import type { WorkerEvent } from "../types.ts";
 import type { WorkerRecord } from "./worker-record.ts";
 
 export interface SessionUpdateCallbacks {

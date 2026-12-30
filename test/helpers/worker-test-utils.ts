@@ -4,7 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { WorkerManager } from "../../src/worker-manager.ts";
+import { WorkerManager } from "../../src/workers/worker-manager.ts";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 export const MOCK_ACP = path.resolve(__dirname, "..", "mock-acp-server.ts");

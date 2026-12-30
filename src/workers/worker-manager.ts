@@ -1,7 +1,7 @@
 import { EventEmitter } from "node:events";
-import { AcpClient } from "./acp-client.ts";
-import { createBusHandlers } from "./bus-handlers.ts";
-import { LoopbackMcpServer } from "./loopback-mcp.ts";
+import { AcpClient } from "../acp-client.ts";
+import { createBusHandlers } from "../bus-handlers.ts";
+import { LoopbackMcpServer } from "../loopback-mcp.ts";
 import { MainInbox } from "./main-inbox.ts";
 import { PeerMessages } from "./peer-messages.ts";
 import { PendingPermissions, type PermissionOutcome } from "./pending-permissions.ts";
@@ -24,7 +24,7 @@ import {
   type WorkerResultPayload,
   type WorkerStatus,
   type WorkerSummary,
-} from "./types.ts";
+} from "../types.ts";
 import { WorkerActivity } from "./worker-activity.ts";
 import { applyOrderedConfig, validateWorkerMode } from "./worker-config.ts";
 import { extractMentionTokens } from "./worker-mentions.ts";

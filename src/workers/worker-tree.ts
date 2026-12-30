@@ -1,4 +1,4 @@
-import type { WorkerStatus } from "./types.ts";
+import type { WorkerStatus } from "../types.ts";
 
 /** Minimal worker fields needed to render a CLI hierarchy tree. */
 export interface WorkerTreeEntry {

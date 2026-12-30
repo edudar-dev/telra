@@ -7,7 +7,7 @@ import {
   MAX_EVENT_FIELD_BYTES,
   normalizeConversationId,
   WorkerError,
-} from "./types.ts";
+} from "../types.ts";
 import type { WorkerRecord } from "./worker-record.ts";
 
 export function assertWorkerOpen(worker: WorkerRecord): void {

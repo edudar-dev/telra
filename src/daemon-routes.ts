@@ -11,7 +11,7 @@ import {
   WorkerError,
 } from "./types.ts";
 import { VERSION } from "./version.ts";
-import type { WorkerManager } from "./worker-manager.ts";
+import type { WorkerManager } from "./workers/worker-manager.ts";
 
 /** Lets the reply to `/shutdown` leave before the daemon stops listening. */
 const SHUTDOWN_DELAY_MS = 50;

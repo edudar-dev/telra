@@ -13,7 +13,7 @@ import {
   type WorkerResultPayload,
   type WorkerStatus,
   type WorkerSummary,
-} from "./types.ts";
+} from "../types.ts";
 import type { WorkerRecord } from "./worker-record.ts";
 
 // Headroom reserved for MCP `content` text, `diagnostics`, and JSON-RPC framing.

@@ -6,7 +6,7 @@ import { startDaemon } from "../src/daemon.ts";
 import { isProcessAlive } from "../src/file-lock.ts";
 import { getRuntimeDir, readRuntimeInfo } from "../src/runtime.ts";
 import type { WorkerMode, WorkerStatus } from "../src/types.ts";
-import type { WorkerManager } from "../src/worker-manager.ts";
+import type { WorkerManager } from "../src/workers/worker-manager.ts";
 import type { DemoScenario } from "./demo-acp-server.ts";
 import { parseArgs, type SeedCliOptions } from "./demo-args.ts";
 import { buildDemoPlan, type TargetState } from "./demo-plan.ts";

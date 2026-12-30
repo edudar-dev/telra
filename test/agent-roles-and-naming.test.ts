@@ -3,7 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
-import { loadAgentRole, stripYamlFrontmatter } from "../src/agent-roles.ts";
+import { loadAgentRole, stripYamlFrontmatter } from "../src/workers/agent-roles.ts";
 import { startDaemon } from "../src/daemon.ts";
 import { WorkerError } from "../src/types.ts";
 import { createManager, MOCK_ACP, waitForStatus } from "./helpers/worker-test-utils.ts";

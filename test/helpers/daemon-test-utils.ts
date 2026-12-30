@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { startDaemon } from "../../src/daemon.ts";
-import type { WorkerManager } from "../../src/worker-manager.ts";
+import type { WorkerManager } from "../../src/workers/worker-manager.ts";
 import { MOCK_ACP, waitForStatus } from "./worker-test-utils.ts";
 
 export async function startTestDaemon() {

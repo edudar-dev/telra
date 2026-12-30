@@ -7,7 +7,7 @@ import {
   WorkerError,
   type SpawnWorkerInput,
   type WorkerMode,
-} from "./types.ts";
+} from "../types.ts";
 import { validateWorkerMode } from "./worker-config.ts";
 import { getModePermissiveness, resolveChildCwd } from "./worker-limits.ts";
 import { assertWorkerOpen, type WorkerRegistry } from "./worker-registry.ts";

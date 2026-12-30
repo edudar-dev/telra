@@ -6,7 +6,7 @@ import { describe, it } from "node:test";
 import { daemonHttpRequest } from "../src/daemon-client.ts";
 import { startDaemon } from "../src/daemon.ts";
 import { WorkerError } from "../src/types.ts";
-import type { WorkerRegistry } from "../src/worker-registry.ts";
+import type { WorkerRegistry } from "../src/workers/worker-registry.ts";
 import { createManager, MOCK_ACP, waitForStatus } from "./helpers/worker-test-utils.ts";
 
 describe("worker mode enforcement", () => {

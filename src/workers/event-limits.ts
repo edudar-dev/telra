@@ -4,7 +4,7 @@ import {
   MAX_TOOL_RESULT_BYTES,
   type MainInboxMessage,
   type WorkerEvent,
-} from "./types.ts";
+} from "../types.ts";
 
 function formatTruncationMarker(omittedBytes: number): string {
   return `\n... [truncated ${omittedBytes} bytes]`;

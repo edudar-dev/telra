@@ -1,6 +1,6 @@
 // Giving up on a spawn when its caller aborts it.
 
-import { WorkerError } from "./types.ts";
+import { WorkerError } from "../types.ts";
 
 export function createSpawnCancelledError(signal?: AbortSignal): WorkerError {
   const reason: unknown = signal?.reason;

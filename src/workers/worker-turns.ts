@@ -1,9 +1,9 @@
 // The turns a worker runs: prompting, steering, interrupting and following up.
 
 import crypto from "node:crypto";
-import type { AcpClient } from "./acp-client.ts";
+import type { AcpClient } from "../acp-client.ts";
 import type { PendingPermissions } from "./pending-permissions.ts";
-import { WorkerError, type FollowUpWorkerResult, type WorkerStatus } from "./types.ts";
+import { WorkerError, type FollowUpWorkerResult, type WorkerStatus } from "../types.ts";
 import type { WorkerActivity } from "./worker-activity.ts";
 import type { WorkerRecord } from "./worker-record.ts";
 import { assertWorkerOpen, type WorkerRegistry } from "./worker-registry.ts";

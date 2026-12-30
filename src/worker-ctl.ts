@@ -2,7 +2,7 @@ import { daemonHttpRequest, syncLsConnectionFromEnv } from "./daemon-client.ts";
 import { ensureDaemonRunning } from "./daemon-launch.ts";
 import { readRuntimeInfo } from "./runtime.ts";
 import type { WaitMode } from "./types.ts";
-import { formatWorkerTree, type WorkerTreeEntry } from "./worker-tree.ts";
+import { formatWorkerTree, type WorkerTreeEntry } from "./workers/worker-tree.ts";
 
 function parseArgs(argv: string[]) {
   const command = argv[0] ?? "help";

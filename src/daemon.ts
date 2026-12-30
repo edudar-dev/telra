@@ -17,7 +17,7 @@ import {
   writeRuntimeInfo,
 } from "./runtime.ts";
 import type { RuntimeInfo } from "./types.ts";
-import { WorkerManager, type WorkerManagerOptions } from "./worker-manager.ts";
+import { WorkerManager, type WorkerManagerOptions } from "./workers/worker-manager.ts";
 
 export interface DaemonServerOptions extends WorkerManagerOptions {
   runtimeDir?: string;

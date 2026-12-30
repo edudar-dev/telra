@@ -8,7 +8,7 @@ import {
   type WaitMode,
   type WorkerStatus,
   type WorkerSummary,
-} from "./types.ts";
+} from "../types.ts";
 import type { WorkerRecord } from "./worker-record.ts";
 import type { WorkerRegistry } from "./worker-registry.ts";
 import { toWorkerSummary } from "./worker-views.ts";
