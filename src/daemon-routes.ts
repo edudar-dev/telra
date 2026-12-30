@@ -1,12 +1,21 @@
 import type http from "node:http";
 import { AcpTimeoutError } from "./acp-client.ts";
+import { type ConversationArchiveWatcher, normalizeLoopbackLsUrl } from "./archive-watcher.ts";
 import { readRequestBody } from "./request-body.ts";
 import { type SpawnWorkerInput, type WorkerConfigInput, WorkerError } from "./types.ts";
+import { VERSION } from "./version.ts";
 import type { WorkerManager } from "./worker-manager.ts";
+
+/** Lets the reply to `/shutdown` leave before the daemon stops listening. */
+const SHUTDOWN_DELAY_MS = 50;
 
 /** What the endpoints act on. */
 export interface ServedDaemon {
   manager: WorkerManager;
+  archiveWatcher: ConversationArchiveWatcher;
+  startedAt: string;
+  processPerSession: boolean;
+  shutdown: () => void;
 }
 
 export interface RouteRequest {
@@ -70,6 +79,42 @@ function optionalString(value: unknown): string | undefined {
 /** A string without surrounding space; empty for any other value. */
 function trimmedString(value: unknown): string {
   return typeof value === "string" ? value.trim() : "";
+}
+
+function health(
+  _: RouteRequest,
+  { manager, archiveWatcher, startedAt, processPerSession }: ServedDaemon,
+) {
+  return {
+    ok: true,
+    pid: process.pid,
+    version: VERSION,
+    started_at: startedAt,
+    process_per_session: processPerSession,
+    loopback_mcp_url: manager.loopbackMcpUrl,
+    acp_pid: manager.acpPid,
+    archive_watcher: archiveWatcher.getStatus(),
+  };
+}
+
+async function configureArchiveWatcher(
+  { req }: RouteRequest,
+  { manager, archiveWatcher }: ServedDaemon,
+) {
+  const body = await readJsonBody(req);
+  const lsAddress = trimmedString(body.ls_address);
+  const csrfToken = trimmedString(body.csrf_token);
+  if (!lsAddress || !csrfToken) {
+    throw invalidInput("ls_address and csrf_token are required");
+  }
+  if (!normalizeLoopbackLsUrl(lsAddress)) {
+    throw invalidInput("ls_address must be a loopback http(s) origin");
+  }
+  const updated = archiveWatcher.updateConnection(lsAddress, csrfToken);
+  if (updated && archiveWatcher.isEnabled() && manager.listTrackedConversationIds().length > 0) {
+    void archiveWatcher.checkOnce();
+  }
+  return { ok: true, updated, archive_watcher: archiveWatcher.getStatus() };
 }
 
 async function spawnWorker({ req, res }: RouteRequest, { manager }: ServedDaemon) {
@@ -190,7 +235,14 @@ async function closeConversation({ req }: RouteRequest, { manager }: ServedDaemo
   return manager.closeConversation(conversationId);
 }
 
+function shutdown(_: RouteRequest, daemon: ServedDaemon) {
+  setTimeout(() => daemon.shutdown(), SHUTDOWN_DELAY_MS);
+  return { ok: true };
+}
+
 const ROUTES: ReadonlyMap<string, Route> = new Map<string, Route>([
+  ["GET /health", health],
+  ["POST /archive-watcher/config", configureArchiveWatcher],
   ["POST /workers/spawn", spawnWorker],
   ["POST /workers/steer", steerWorker],
   ["POST /workers/interrupt", interruptWorker],
@@ -199,6 +251,7 @@ const ROUTES: ReadonlyMap<string, Route> = new Map<string, Route>([
   ["POST /workers/config", configureWorker],
   ["POST /workers/close", closeWorker],
   ["POST /conversations/close", closeConversation],
+  ["POST /shutdown", shutdown],
 ]);
 
 export function findRoute(method: string | undefined, pathname: string): Route | undefined {

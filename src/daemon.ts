@@ -3,8 +3,14 @@ import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { ConversationArchiveWatcher, normalizeLoopbackLsUrl } from "./archive-watcher.ts";
-import { findRoute, readJsonBody, sendError, sendJson } from "./daemon-routes.ts";
+import { ConversationArchiveWatcher } from "./archive-watcher.ts";
+import {
+  findRoute,
+  readJsonBody,
+  type ServedDaemon,
+  sendError,
+  sendJson,
+} from "./daemon-routes.ts";
 import { acquireDaemonLock, listenUnixSocketSafely } from "./daemon-socket.ts";
 import type { FileLockHandle } from "./file-lock.ts";
 import { IdleTimer, resolveIdleTimeoutMs } from "./idle-timer.ts";
@@ -173,6 +179,13 @@ async function startDaemonWithLock(
         .finally(() => options.onIdleExit?.());
     },
   });
+  const served: ServedDaemon = {
+    manager,
+    archiveWatcher,
+    startedAt,
+    processPerSession,
+    shutdown: () => void closeImpl(),
+  };
   const server = http.createServer(async (req, res) => {
     let finishRequest: (() => void) | undefined;
     try {
@@ -187,58 +200,8 @@ async function startDaemonWithLock(
 
       const route = findRoute(req.method, url.pathname);
       if (route) {
-        const reply = await route({ req, res }, { manager });
+        const reply = await route({ req, res }, served);
         if (reply !== undefined) sendJson(res, 200, reply);
-        return;
-      }
-
-      if (req.method === "GET" && url.pathname === "/health") {
-        sendJson(res, 200, {
-          ok: true,
-          pid: process.pid,
-          version: VERSION,
-          started_at: startedAt,
-          process_per_session: processPerSession,
-          loopback_mcp_url: manager.loopbackMcpUrl,
-          acp_pid: manager.acpPid,
-          archive_watcher: archiveWatcher.getStatus(),
-        });
-        return;
-      }
-
-      if (req.method === "POST" && url.pathname === "/archive-watcher/config") {
-        const body = await readJsonBody(req);
-        const lsAddress = typeof body.ls_address === "string" ? body.ls_address.trim() : "";
-        const csrfToken = typeof body.csrf_token === "string" ? body.csrf_token.trim() : "";
-        if (!lsAddress || !csrfToken) {
-          throw new WorkerError(
-            "INVALID_INPUT",
-            "ls_address and csrf_token are required",
-            undefined,
-            400,
-          );
-        }
-        if (!normalizeLoopbackLsUrl(lsAddress)) {
-          throw new WorkerError(
-            "INVALID_INPUT",
-            "ls_address must be a loopback http(s) origin",
-            undefined,
-            400,
-          );
-        }
-        const updated = archiveWatcher.updateConnection(lsAddress, csrfToken);
-        if (
-          updated &&
-          archiveWatcher.isEnabled() &&
-          manager.listTrackedConversationIds().length > 0
-        ) {
-          void archiveWatcher.checkOnce();
-        }
-        sendJson(res, 200, {
-          ok: true,
-          updated,
-          archive_watcher: archiveWatcher.getStatus(),
-        });
         return;
       }
 
@@ -362,14 +325,6 @@ async function startDaemonWithLock(
         const conversationId =
           typeof body.conversation_id === "string" ? body.conversation_id : undefined;
         sendJson(res, 200, manager.ackMainMessages(messageIds, conversationId));
-        return;
-      }
-
-      if (req.method === "POST" && url.pathname === "/shutdown") {
-        sendJson(res, 200, { ok: true });
-        setTimeout(() => {
-          void closeImpl();
-        }, 50);
         return;
       }
 
