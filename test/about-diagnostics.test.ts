@@ -362,41 +362,31 @@ describe("About dialog sidebar integration", () => {
     const h = createSidebarHarness({ autoInit: true, conversationId: "conv-diag" });
     await h.flush();
 
-    const firstPoll = h.postedMessages.find(
-      (m) =>
-        m.method === "tools/call" &&
-        (m.params as { name?: string } | undefined)?.name === "poll_events",
-    );
-    assert.ok(firstPoll?.id);
-
-    h.respond(firstPoll.id, {
-      structuredContent: {
-        conversation_id: "conv-diag",
-        workers: [
-          {
-            worker_id: "w-1",
-            name: "alpha",
-            status: "running",
-            model: "gemini-helium",
-            thought_level: "high",
-            mode: "auto",
-            last_seq: 1,
-          },
-        ],
-        active_worker_id: "w-1",
-        events: [],
-        pending_permissions: [],
-        next_seq: 1,
-        diagnostics: {
-          mcp_version: "9.9.9",
-          daemon_version: VERSION,
-          daemon_ok: true,
-          daemon_pid: 4242,
-          daemon_started_at: new Date().toISOString(),
+    await h.answerPoll({
+      conversation_id: "conv-diag",
+      workers: [
+        {
+          worker_id: "w-1",
+          name: "alpha",
+          status: "running",
+          model: "gemini-helium",
+          thought_level: "high",
+          mode: "auto",
+          last_seq: 1,
         },
+      ],
+      active_worker_id: "w-1",
+      events: [],
+      pending_permissions: [],
+      next_seq: 1,
+      diagnostics: {
+        mcp_version: "9.9.9",
+        daemon_version: VERSION,
+        daemon_ok: true,
+        daemon_pid: 4242,
+        daemon_started_at: new Date().toISOString(),
       },
     });
-    await h.flush();
 
     (h.getEl("aboutBtn").dispatch as (type: string) => void)("click");
     assert.equal(h.getEl("aboutDialog").open, true);
@@ -412,12 +402,7 @@ describe("About dialog sidebar integration", () => {
     // Trigger 3 consecutive poll failures with sensitive error text
     for (let i = 1; i <= 3; i++) {
       h.runPollTimer();
-      const polls = h.postedMessages.filter(
-        (m) =>
-          m.method === "tools/call" &&
-          (m.params as { name?: string } | undefined)?.name === "poll_events",
-      );
-      const latest = polls.at(-1);
+      const latest = h.toolCalls("poll_events").at(-1);
       assert.ok(latest?.id);
       h.respond(latest.id, {
         isError: true,
@@ -455,23 +440,14 @@ describe("About dialog init errors", () => {
 async function openWithDiagnostics(diagnostics: Record<string, unknown>) {
   const h = createSidebarHarness({ autoInit: true, conversationId: "conv-diag" });
   await h.flush();
-  const poll = h.postedMessages.find(
-    (m) =>
-      m.method === "tools/call" &&
-      (m.params as { name?: string } | undefined)?.name === "poll_events",
-  );
-  assert.ok(poll?.id);
-  h.respond(poll.id, {
-    structuredContent: {
-      conversation_id: "conv-diag",
-      workers: [],
-      events: [],
-      pending_permissions: [],
-      next_seq: 0,
-      diagnostics,
-    },
+  await h.answerPoll({
+    conversation_id: "conv-diag",
+    workers: [],
+    events: [],
+    pending_permissions: [],
+    next_seq: 0,
+    diagnostics,
   });
-  await h.flush();
   return h;
 }
 
