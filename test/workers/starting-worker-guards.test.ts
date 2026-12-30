@@ -48,7 +48,7 @@ rl.on("line", (line) => {
     // Session 1 is the sender; gate session 2+.
     if (nextSession > 2) gatedSessionIds.add(sessionId);
     const mcpList = Array.isArray(msg.params?.mcpServers) ? msg.params.mcpServers : [];
-    const bus = mcpList.find((s) => s.name === "telra_bus");
+    const bus = mcpList.find((s) => s.name.startsWith("telra_bus"));
     if (bus) busServers.set(sessionId, bus);
     process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { sessionId } }) + "\\n");
     return;

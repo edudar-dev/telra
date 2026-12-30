@@ -176,6 +176,11 @@ are not offered them.
 Each worker's tools. They act within the worker's own conversation and take no
 `conversation_id`.
 
+Calls to these tools never wait for permission, in any mode: Telra allows each one once
+and records it in the worker's events, and the limits below still apply. Each worker's
+session knows the server by a name of its own, `telra_bus_<random>`, and only calls to
+that name are allowed this way. Other MCP tools and shell commands ask as usual.
+
 - **`post_message`** (`recipient`, `body`): messages another worker, by `worker_id` or
   name (with or without `@`), or `"main"`. A busy peer, or one waiting on a permission,
   gets the message queued.

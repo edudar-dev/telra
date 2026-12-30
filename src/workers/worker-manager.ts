@@ -1,6 +1,7 @@
 import { EventEmitter } from "node:events";
 import { AcpClient } from "../acp/acp-client.ts";
 import { createBusHandlers } from "../bus/bus-handlers.ts";
+import { busToolOfPermission } from "../bus/bus-permission.ts";
 import { LoopbackMcpServer } from "../bus/loopback-mcp.ts";
 import { MainInbox } from "./main-inbox.ts";
 import { PeerMessages } from "./peer-messages.ts";
@@ -203,7 +204,14 @@ export class WorkerManager extends EventEmitter {
       return { outcome: { outcome: "cancelled" } };
     }
 
-    return this.permissions.request(worker, requestId, params);
+    // telra_bus enforces what each worker may do itself, so asking the user adds nothing.
+    const busTool = worker.busServerName
+      ? busToolOfPermission(params, worker.busServerName)
+      : undefined;
+    const approval = busTool
+      ? this.permissions.approve(worker, requestId, params, `telra_bus/${busTool}`)
+      : undefined;
+    return approval ?? this.permissions.request(worker, requestId, params);
   }
 
   async spawnWorker(

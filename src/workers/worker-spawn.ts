@@ -3,6 +3,7 @@
 import crypto from "node:crypto";
 import type { AcpClient } from "../acp/acp-client.ts";
 import type { AcpMcpServerHttp } from "../acp/acp-messages.ts";
+import { newBusServerName } from "../bus/bus-permission.ts";
 import type { LoopbackMcpServer } from "../bus/loopback-mcp.ts";
 import { createSpawnCancelledError, raceWithAbort } from "./spawn-cancellation.ts";
 import type { SpawnPlan } from "./spawn-plan.ts";
@@ -55,11 +56,12 @@ export async function runSpawn(
   const workerId = `w-${crypto.randomUUID().slice(0, 8)}`;
   const mcpServers: AcpMcpServerHttp[] = [];
   const bus = loopbackMcp();
-  if (bus) {
+  const busServerName = bus ? newBusServerName() : undefined;
+  if (bus && busServerName) {
     const token = bus.registerWorker(workerId);
     mcpServers.push({
       type: "http",
-      name: "telra_bus",
+      name: busServerName,
       url: bus.url,
       headers: [{ name: "Authorization", value: `Bearer ${token}` }],
     });
@@ -111,6 +113,7 @@ export async function runSpawn(
     name: resolvedName,
     cwd,
     sessionId,
+    ...(busServerName ? { busServerName } : {}),
     model: "",
     thoughtLevel: "",
     mode: "",

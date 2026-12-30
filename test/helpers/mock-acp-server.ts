@@ -20,6 +20,12 @@ interface MockSession {
   configOrder: string[];
   activePrompts: ActivePrompt[];
   openPermissions: Set<string>;
+  /** `[ASK_TOOL]` requests awaiting an answer, by request id, with their prompt's id. */
+  toolAsks: Map<string, string | number>;
+}
+
+function findBusServer(session: MockSession) {
+  return session.mcpServers.find((s) => s.name?.startsWith("telra_bus"));
 }
 
 const sessions = new Map<string, MockSession>();
@@ -50,7 +56,7 @@ async function callLoopbackMcp(
   method: string,
   params?: Record<string, unknown>,
 ): Promise<unknown> {
-  const bus = session.mcpServers.find((s) => s.name === "telra_bus");
+  const bus = findBusServer(session);
   if (!bus?.url) return null;
   const headers: Record<string, string> = { "Content-Type": "application/json" };
   for (const h of bus.headers ?? []) {
@@ -95,6 +101,13 @@ rl.on("line", async (line) => {
   if (msg.id !== undefined && msg.method === undefined) {
     const key = String(msg.id);
     for (const s of sessions.values()) {
+      const promptId = s.toolAsks.get(key);
+      if (promptId !== undefined && s.openPermissions.delete(key)) {
+        s.toolAsks.delete(key);
+        emitChunk(s.sessionId, JSON.stringify((msg as { result?: unknown }).result));
+        send({ jsonrpc: "2.0", id: promptId, result: { stopReason: "end_turn" } });
+        continue;
+      }
       if (s.openPermissions.delete(key)) {
         emitUpdate(s.sessionId, {
           sessionUpdate: "tool_call_update",
@@ -135,6 +148,7 @@ rl.on("line", async (line) => {
       configOrder: [],
       activePrompts: [],
       openPermissions: new Set(),
+      toolAsks: new Map(),
     };
     sessions.set(sessionId, session);
     send({
@@ -305,6 +319,30 @@ rl.on("line", async (line) => {
         emitChunk(sessionId, "P2-applied-done");
         send({ jsonrpc: "2.0", id: p2.id, result: { stopReason: "end_turn" } });
       }, 250);
+      return;
+    }
+
+    // Ask permission for the given tool call and echo the answer: [ASK_TOOL:<toolCallJson>].
+    // `$BUS` stands for the name this session's telra_bus server was given.
+    const toolAsk = text.match(/^\[ASK_TOOL:([\s\S]*)\]$/);
+    if (toolAsk) {
+      const permId = `req-${nextPermNum++}`;
+      session.openPermissions.add(permId);
+      session.toolAsks.set(permId, id);
+      const busName = findBusServer(session)?.name ?? "";
+      send({
+        jsonrpc: "2.0",
+        id: permId,
+        method: "session/request_permission",
+        params: {
+          sessionId,
+          toolCall: JSON.parse((toolAsk[1] ?? "{}").replaceAll("$BUS", busName)),
+          options: [
+            { optionId: "allow", name: "Allow", kind: "allow_once" },
+            { optionId: "deny", name: "Deny", kind: "reject_once" },
+          ],
+        },
+      });
       return;
     }
 

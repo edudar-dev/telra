@@ -140,7 +140,7 @@ async function callLoopbackPostMessage(
   recipient: string,
   body: string,
 ): Promise<void> {
-  const bus = session.mcpServers.find((s) => s.name === "telra_bus");
+  const bus = session.mcpServers.find((s) => s.name?.startsWith("telra_bus"));
   if (!bus?.url) return;
   const headers: Record<string, string> = { "Content-Type": "application/json" };
   for (const h of bus.headers ?? []) {

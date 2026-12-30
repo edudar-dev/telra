@@ -56,6 +56,31 @@ export class PendingPermissions {
     });
   }
 
+  /**
+   * Allows a request once without asking the user, recording it under `title`.
+   * Returns undefined when the request offers no one-time approval.
+   */
+  approve(
+    worker: WorkerRecord,
+    requestId: string | number,
+    params: Record<string, unknown>,
+    title: string,
+  ): PermissionOutcome | undefined {
+    const options = Array.isArray(params.options) ? (params.options as PermissionOption[]) : [];
+    const answer = pickPermissionOption(options, "allow");
+    if (answer.outcome.outcome === "cancelled") return undefined;
+    const toolCallId = (params.toolCall as { toolCallId?: unknown } | undefined)?.toolCallId;
+    this.activity.appendEvent(worker, {
+      type: "permission_resolved",
+      request_id: requestId,
+      ...(typeof toolCallId === "string" ? { tool_call_id: toolCallId } : {}),
+      title,
+      decision: "allow",
+      status: "auto_approved",
+    });
+    return answer;
+  }
+
   /** Answers one request and returns its id as the agent sent it. */
   resolve(worker: WorkerRecord, requestId: string | number, decision: string): string | number {
     const key = String(requestId);
