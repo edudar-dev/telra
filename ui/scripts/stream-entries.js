@@ -1,11 +1,5 @@
-function buildStreamEntries(worker, events, isStale) {
-  const isActiveWorker =
-    worker.status === "running" ||
-    worker.status === "steering" ||
-    worker.status === "needs_permission" ||
-    worker.status === "starting";
-
-  // Build per-tool-call start/end timestamps from event stream
+// Start and end times of every tool call, taken from all of its events.
+function collectToolTiming(events) {
   const toolTiming = new Map();
   for (const ev of events) {
     if ((ev.type === "tool_call" || ev.type === "tool_call_update") && ev.tool_call_id) {
@@ -20,182 +14,202 @@ function buildStreamEntries(worker, events, isStale) {
       toolTiming.set(ev.tool_call_id, rec);
     }
   }
+  return toolTiming;
+}
 
-  const frag = document.createDocumentFragment();
-  let assistantBuf = "";
-  let thoughtBuf = "";
-  let thoughtSeq = 0;
-  let assistantSeq = 0;
-  let workGroup = null;
-  const entryKey = (kind, seq) => `${worker.worker_id}:${kind}:${seq}`;
+function streamEntryKey(draft, kind, seq) {
+  return `${draft.worker.worker_id}:${kind}:${seq}`;
+}
 
-  const flushThought = () => {
-    if (!thoughtBuf) return;
-    if (!workGroup) startWorkGroup(0);
-    const details = document.createElement("details");
-    details.className = "thought";
-    const thoughtKey = entryKey("h", thoughtSeq);
-    details.setAttribute("data-key", thoughtKey);
-    details.innerHTML = `<summary>${CHEVRON_SVG}<span>Thought</span></summary><div class="thought-body">${escapeHtml(thoughtBuf)}</div>`;
-    workGroup.body.appendChild(details);
-    thoughtBuf = "";
+function flushThought(draft) {
+  if (!draft.thoughtBuf) return;
+  if (!draft.workGroup) startWorkGroup(draft, 0);
+  const details = document.createElement("details");
+  details.className = "thought";
+  const thoughtKey = streamEntryKey(draft, "h", draft.thoughtSeq);
+  details.setAttribute("data-key", thoughtKey);
+  details.innerHTML = `<summary>${CHEVRON_SVG}<span>Thought</span></summary><div class="thought-body">${escapeHtml(draft.thoughtBuf)}</div>`;
+  draft.workGroup.body.appendChild(details);
+  draft.thoughtBuf = "";
+}
+
+function startWorkGroup(draft, seq, ts) {
+  if (draft.workGroup) return draft.workGroup;
+  const body = document.createElement("div");
+  body.className = "work-group-body";
+  draft.workGroup = {
+    key: streamEntryKey(draft, "g", seq),
+    startMs: parseTs(ts),
+    endMs: parseTs(ts),
+    body,
   };
+  return draft.workGroup;
+}
 
-  const startWorkGroup = (seq, ts) => {
-    if (workGroup) return workGroup;
-    const body = document.createElement("div");
-    body.className = "work-group-body";
-    workGroup = {
-      key: entryKey("g", seq),
-      startMs: parseTs(ts),
-      endMs: parseTs(ts),
-      body,
-    };
-    return workGroup;
-  };
+function touchWorkGroup(draft, ev) {
+  const grp = startWorkGroup(draft, ev.seq, ev.ts);
+  const ms = parseTs(ev.ts);
+  if (ms > 0 && (grp.startMs === 0 || ms < grp.startMs)) grp.startMs = ms;
+  if (ms > 0 && ms > grp.endMs) grp.endMs = ms;
+  return grp;
+}
 
-  const touchWorkGroup = (ev) => {
-    const grp = startWorkGroup(ev.seq, ev.ts);
-    const ms = parseTs(ev.ts);
-    if (ms > 0 && (grp.startMs === 0 || ms < grp.startMs)) grp.startMs = ms;
-    if (ms > 0 && ms > grp.endMs) grp.endMs = ms;
-    return grp;
-  };
+function pickToolTitle(existingTitle, ev) {
+  const incoming = typeof ev.title === "string" ? ev.title : "";
+  if (incoming && (!ev.tool_call_id || incoming !== ev.tool_call_id || !existingTitle)) {
+    return incoming;
+  }
+  return existingTitle || incoming || ev.tool_call_id || "tool";
+}
 
-  const toolRows = new Map();
-  const pickToolTitle = (existingTitle, ev) => {
-    const incoming = typeof ev.title === "string" ? ev.title : "";
-    if (incoming && (!ev.tool_call_id || incoming !== ev.tool_call_id || !existingTitle)) {
-      return incoming;
-    }
-    return existingTitle || incoming || ev.tool_call_id || "tool";
-  };
-
-  const renderToolDetails = (entry) => {
-    const timing = entry.toolCallId ? toolTiming.get(entry.toolCallId) : null;
-    const toolActive = Boolean(timing && !timing.done && isActiveWorker && timing.startMs > 0);
-    const toolLive = toolActive && !isStale;
-    const toolEndMs =
-      timing && timing.startMs > 0
-        ? toolLive
-          ? Date.now()
-          : toolActive
-            ? Math.max(timing.endMs, state.lastPollSuccessAt || 0)
-            : timing.endMs
-        : 0;
-    const toolMs = timing && timing.startMs > 0 ? Math.max(0, toolEndMs - timing.startMs) : 0;
-    const timerHtml =
-      timing && timing.startMs > 0
-        ? `<span class="tool-timer${toolActive && isStale ? " stale" : ""}"${toolLive ? ` data-live-start="${timing.startMs}" data-live-compact="1"` : ""}>${formatDuration(toolMs, true)}</span>`
-        : "";
-
-    const bodyData = entry.rawOutput ?? entry.rawInput;
-    const bodyText = bodyData !== undefined ? JSON.stringify(bodyData, null, 2) : "";
-    entry.details.innerHTML = `
-        <summary>
-          <span class="tool-left">${CHEVRON_SVG}<span class="tool-title">${escapeHtml(entry.title)}</span></span>
-          <span class="tool-meta">${timerHtml}<span class="tool-status">${escapeHtml(entry.status)}</span></span>
-        </summary>
-        ${bodyText ? `<div class="tool-body">${escapeHtml(bodyText)}</div>` : ""}
-      `;
-  };
-
-  const flushWorkGroup = (isFinalGroup) => {
-    flushThought();
-    if (!workGroup) return;
-    const grp = workGroup;
-    workGroup = null;
-    const details = document.createElement("details");
-    details.className = "work-group";
-    details.setAttribute("data-key", grp.key);
-    if (state.openGroups.has(grp.key)) details.open = true;
-    details.addEventListener("toggle", () => {
-      if (details.open) state.openGroups.add(grp.key);
-      else state.openGroups.delete(grp.key);
-    });
-
-    const isGroupActive = isFinalGroup && isActiveWorker && grp.startMs > 0;
-    const isLive = isGroupActive && !isStale;
-    const endMs = isLive
-      ? Date.now()
-      : isGroupActive
-        ? Math.max(grp.endMs, state.lastPollSuccessAt || 0)
-        : grp.endMs;
-    const elapsed = grp.startMs > 0 ? Math.max(0, endMs - grp.startMs) : 0;
-    const prefix = isGroupActive ? "Working for " : "Worked for ";
-    const suffix = isGroupActive && isStale ? " (stale)" : "";
-    const timerAttrs = isLive
-      ? ` data-live-start="${grp.startMs}" data-live-prefix="${prefix}"`
+function renderToolDetails(draft, entry) {
+  const timing = entry.toolCallId ? draft.toolTiming.get(entry.toolCallId) : null;
+  const toolActive = Boolean(timing && !timing.done && draft.isActiveWorker && timing.startMs > 0);
+  const toolLive = toolActive && !draft.isStale;
+  const toolEndMs =
+    timing && timing.startMs > 0
+      ? toolLive
+        ? Date.now()
+        : toolActive
+          ? Math.max(timing.endMs, state.lastPollSuccessAt || 0)
+          : timing.endMs
+      : 0;
+  const toolMs = timing && timing.startMs > 0 ? Math.max(0, toolEndMs - timing.startMs) : 0;
+  const timerHtml =
+    timing && timing.startMs > 0
+      ? `<span class="tool-timer${toolActive && draft.isStale ? " stale" : ""}"${toolLive ? ` data-live-start="${timing.startMs}" data-live-compact="1"` : ""}>${formatDuration(toolMs, true)}</span>`
       : "";
-    const timerClass = isGroupActive && isStale ? "live-timer stale" : "live-timer";
 
-    const summary = document.createElement("summary");
-    summary.innerHTML = `<span class="${timerClass}"${timerAttrs}>${prefix}${formatDuration(elapsed)}${suffix}</span>${CHEVRON_SVG}`;
-    details.appendChild(summary);
-    details.appendChild(grp.body);
-    frag.appendChild(details);
-  };
+  const bodyData = entry.rawOutput ?? entry.rawInput;
+  const bodyText = bodyData !== undefined ? JSON.stringify(bodyData, null, 2) : "";
+  entry.details.innerHTML = `
+      <summary>
+        <span class="tool-left">${CHEVRON_SVG}<span class="tool-title">${escapeHtml(entry.title)}</span></span>
+        <span class="tool-meta">${timerHtml}<span class="tool-status">${escapeHtml(entry.status)}</span></span>
+      </summary>
+      ${bodyText ? `<div class="tool-body">${escapeHtml(bodyText)}</div>` : ""}
+    `;
+}
 
-  const flushAssistant = () => {
-    if (!assistantBuf) return;
-    flushWorkGroup(false);
-    const div = document.createElement("div");
-    div.className = "msg-assistant md";
-    div.setAttribute("data-key", entryKey("a", assistantSeq));
-    div.innerHTML = renderMarkdown(assistantBuf, worker.cwd);
-    frag.appendChild(div);
-    assistantBuf = "";
+function flushWorkGroup(draft, isFinalGroup) {
+  flushThought(draft);
+  if (!draft.workGroup) return;
+  const grp = draft.workGroup;
+  draft.workGroup = null;
+  const details = document.createElement("details");
+  details.className = "work-group";
+  details.setAttribute("data-key", grp.key);
+  if (state.openGroups.has(grp.key)) details.open = true;
+  details.addEventListener("toggle", () => {
+    if (details.open) state.openGroups.add(grp.key);
+    else state.openGroups.delete(grp.key);
+  });
+
+  const isGroupActive = isFinalGroup && draft.isActiveWorker && grp.startMs > 0;
+  const isLive = isGroupActive && !draft.isStale;
+  const endMs = isLive
+    ? Date.now()
+    : isGroupActive
+      ? Math.max(grp.endMs, state.lastPollSuccessAt || 0)
+      : grp.endMs;
+  const elapsed = grp.startMs > 0 ? Math.max(0, endMs - grp.startMs) : 0;
+  const prefix = isGroupActive ? "Working for " : "Worked for ";
+  const suffix = isGroupActive && draft.isStale ? " (stale)" : "";
+  const timerAttrs = isLive
+    ? ` data-live-start="${grp.startMs}" data-live-prefix="${prefix}"`
+    : "";
+  const timerClass = isGroupActive && draft.isStale ? "live-timer stale" : "live-timer";
+
+  const summary = document.createElement("summary");
+  summary.innerHTML = `<span class="${timerClass}"${timerAttrs}>${prefix}${formatDuration(elapsed)}${suffix}</span>${CHEVRON_SVG}`;
+  details.appendChild(summary);
+  details.appendChild(grp.body);
+  draft.frag.appendChild(details);
+}
+
+function flushAssistant(draft) {
+  if (!draft.assistantBuf) return;
+  flushWorkGroup(draft, false);
+  const div = document.createElement("div");
+  div.className = "msg-assistant md";
+  div.setAttribute("data-key", streamEntryKey(draft, "a", draft.assistantSeq));
+  div.innerHTML = renderMarkdown(draft.assistantBuf, draft.worker.cwd);
+  draft.frag.appendChild(div);
+  draft.assistantBuf = "";
+}
+
+function buildStreamEntries(worker, events, isStale) {
+  const isActiveWorker =
+    worker.status === "running" ||
+    worker.status === "steering" ||
+    worker.status === "needs_permission" ||
+    worker.status === "starting";
+
+  // Rows are added to the fragment in order; streaming text and the open work group
+  // are held here until an event of another kind ends them.
+  const draft = {
+    worker,
+    isActiveWorker,
+    isStale,
+    toolTiming: collectToolTiming(events),
+    toolRows: new Map(),
+    frag: document.createDocumentFragment(),
+    workGroup: null,
+    assistantBuf: "",
+    assistantSeq: 0,
+    thoughtBuf: "",
+    thoughtSeq: 0,
   };
 
   for (const ev of events) {
     if (ev.type === "assistant_chunk") {
-      flushThought();
-      flushWorkGroup(false);
-      if (!assistantBuf) assistantSeq = ev.seq;
-      assistantBuf += ev.text || "";
+      flushThought(draft);
+      flushWorkGroup(draft, false);
+      if (!draft.assistantBuf) draft.assistantSeq = ev.seq;
+      draft.assistantBuf += ev.text || "";
       continue;
     }
     if (ev.type === "thought_chunk") {
-      flushAssistant();
-      touchWorkGroup(ev);
-      if (!thoughtBuf) thoughtSeq = ev.seq;
-      thoughtBuf += ev.text || "";
+      flushAssistant(draft);
+      touchWorkGroup(draft, ev);
+      if (!draft.thoughtBuf) draft.thoughtSeq = ev.seq;
+      draft.thoughtBuf += ev.text || "";
       continue;
     }
     if (ev.type === "tool_call" || ev.type === "tool_call_update") {
-      const existing = ev.tool_call_id ? toolRows.get(ev.tool_call_id) : null;
+      const existing = ev.tool_call_id ? draft.toolRows.get(ev.tool_call_id) : null;
       if (existing) {
-        if (existing.group === workGroup) touchWorkGroup(ev);
+        if (existing.group === draft.workGroup) touchWorkGroup(draft, ev);
         existing.title = pickToolTitle(existing.title, ev);
         if (ev.status) existing.status = ev.status;
         if (ev.raw_input !== undefined) existing.rawInput = ev.raw_input;
         if (ev.raw_output !== undefined) existing.rawOutput = ev.raw_output;
-        renderToolDetails(existing);
+        renderToolDetails(draft, existing);
         continue;
       }
     }
-    flushAssistant();
-    flushThought();
+    flushAssistant(draft);
+    flushThought(draft);
 
     if (ev.type === "user_prompt") {
-      flushWorkGroup(false);
-      const promptKey = entryKey("p", ev.seq);
+      flushWorkGroup(draft, false);
+      const promptKey = streamEntryKey(draft, "p", ev.seq);
       const card = createPromptCard(promptKey, ev.text || "");
       card.setAttribute("data-key", promptKey);
-      frag.appendChild(card);
+      draft.frag.appendChild(card);
     } else if (ev.type === "user_steer") {
-      flushWorkGroup(false);
+      flushWorkGroup(draft, false);
       const div = document.createElement("div");
       const applied = ev.status === "applied";
       div.className = "steer-divider" + (applied ? " applied" : "");
-      div.setAttribute("data-key", entryKey("s", ev.seq));
+      div.setAttribute("data-key", streamEntryKey(draft, "s", ev.seq));
       div.innerHTML = `<span class="steer-tag">${applied ? "applied" : "pending"}</span><span class="steer-text">${escapeHtml(ev.text || "")}</span>`;
-      frag.appendChild(div);
+      draft.frag.appendChild(div);
     } else if (ev.type === "tool_call" || ev.type === "tool_call_update") {
-      const group = touchWorkGroup(ev);
+      const group = touchWorkGroup(draft, ev);
       const details = document.createElement("details");
       details.className = "tool";
-      const toolKey = entryKey("t", ev.tool_call_id || ev.seq);
+      const toolKey = streamEntryKey(draft, "t", ev.tool_call_id || ev.seq);
       details.setAttribute("data-key", toolKey);
       if (state.openTools.has(toolKey)) details.open = true;
       details.addEventListener("toggle", () => {
@@ -211,14 +225,14 @@ function buildStreamEntries(worker, events, isStale) {
         details,
         group,
       };
-      renderToolDetails(entry);
-      if (ev.tool_call_id) toolRows.set(ev.tool_call_id, entry);
+      renderToolDetails(draft, entry);
+      if (ev.tool_call_id) draft.toolRows.set(ev.tool_call_id, entry);
       group.body.appendChild(details);
     } else if (ev.type === "diff") {
-      touchWorkGroup(ev);
+      touchWorkGroup(draft, ev);
       const details = document.createElement("details");
       details.className = "tool";
-      details.setAttribute("data-key", entryKey("d", ev.seq));
+      details.setAttribute("data-key", streamEntryKey(draft, "d", ev.seq));
       details.open = true;
       const delLines = (ev.old_text || "")
         .split("\n")
@@ -234,9 +248,9 @@ function buildStreamEntries(worker, events, isStale) {
         <summary><span class="tool-left">${CHEVRON_SVG}<span class="tool-title">${escapeHtml(ev.path || "diff")}</span></span><span class="tool-status">diff</span></summary>
         <div class="tool-body">${delLines}${addLines}</div>
       `;
-      workGroup.body.appendChild(details);
+      draft.workGroup.body.appendChild(details);
     } else if (ev.type === "peer_message") {
-      flushWorkGroup(false);
+      flushWorkGroup(draft, false);
       const formatAgentLabel = (id) => {
         if (!id) return "?";
         if (id === "main") return "main";
@@ -260,22 +274,22 @@ function buildStreamEntries(worker, events, isStale) {
               : "sent";
       const div = document.createElement("div");
       div.className = `msg-card peer peer-${statusClass}`;
-      div.setAttribute("data-key", entryKey("m", ev.seq));
+      div.setAttribute("data-key", streamEntryKey(draft, "m", ev.seq));
       div.innerHTML = `<div class="peer-header"><span class="peer-route">${escapeHtml(formatAgentLabel(ev.sender))} → ${escapeHtml(formatAgentLabel(ev.recipient))}</span><span class="peer-status">${escapeHtml(ev.status || "sent")}</span></div><div class="peer-body">${escapeHtml(ev.text || "")}</div>`;
-      frag.appendChild(div);
+      draft.frag.appendChild(div);
     } else if (ev.type === "error") {
-      flushWorkGroup(false);
+      flushWorkGroup(draft, false);
       const div = document.createElement("div");
       div.className = "msg-card error";
-      div.setAttribute("data-key", entryKey("e", ev.seq));
+      div.setAttribute("data-key", streamEntryKey(draft, "e", ev.seq));
       div.textContent = ev.text || "Error";
-      frag.appendChild(div);
+      draft.frag.appendChild(div);
     } else if (ev.type === "status") {
       continue;
     }
   }
 
-  flushAssistant();
-  flushWorkGroup(true);
-  return frag;
+  flushAssistant(draft);
+  flushWorkGroup(draft, true);
+  return draft.frag;
 }
