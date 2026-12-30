@@ -1,14 +1,83 @@
+const MAX_TREE_CUE_DEPTH = 3;
+
+/**
+ * Order open workers depth-first so children immediately follow their open parent.
+ * Orphans (missing, closed, or self-referential parent) are promoted to top level,
+ * and cycles are broken cleanly in input order so every worker appears once.
+ */
+export function orderOpenWorkers(workers = []) {
+  const byId = new Map();
+  for (const worker of workers) {
+    if (worker?.worker_id) {
+      byId.set(worker.worker_id, worker);
+    }
+  }
+
+  const childrenByParent = new Map();
+  const roots = [];
+  for (const worker of workers) {
+    const parentId = worker?.parent_worker_id;
+    const hasOpenParent =
+      typeof parentId === "string" &&
+      parentId.length > 0 &&
+      parentId !== worker.worker_id &&
+      byId.has(parentId);
+    if (hasOpenParent) {
+      const list = childrenByParent.get(parentId);
+      if (list) {
+        list.push(worker);
+      } else {
+        childrenByParent.set(parentId, [worker]);
+      }
+    } else {
+      roots.push(worker);
+    }
+  }
+
+  const ordered = [];
+  const visited = new Set();
+  const visit = (worker, depth, parentName) => {
+    const id = worker?.worker_id;
+    if (id) {
+      if (visited.has(id)) return;
+      visited.add(id);
+    }
+    ordered.push({ worker, depth, parentName });
+    if (!id) return;
+    const children = childrenByParent.get(id);
+    if (!children) return;
+    const nextParentName = worker.name || id;
+    for (const child of children) {
+      visit(child, depth + 1, nextParentName);
+    }
+  };
+
+  for (const root of roots) {
+    visit(root, 0, null);
+  }
+  // Remaining unvisited workers belong to cycles or descend from one; break in input order.
+  for (const worker of workers) {
+    if (worker?.worker_id && !visited.has(worker.worker_id)) {
+      visit(worker, 0, null);
+    }
+  }
+  return ordered;
+}
+
 function renderSwitcher() {
   els.switcher.innerHTML = "";
   const showSwitch = Boolean(
     state.conversationId && (state.scopeSource === "auto" || state.scopeSource === "manual"),
   );
   els.switchConvBtn.style.display = showSwitch ? "inline-flex" : "none";
-  for (const w of getOpenWorkers()) {
+  for (const { worker: w, depth, parentName } of orderOpenWorkers(getOpenWorkers())) {
     const workerName = w.name || w.worker_id;
     const tab = document.createElement("div");
     tab.className = "pill" + (w.worker_id === state.activeWorkerId ? " active" : "");
     tab.dataset.workerId = w.worker_id;
+    if (depth > 0) {
+      tab.dataset.depth = String(depth);
+    }
 
     const selectBtn = document.createElement("button");
     selectBtn.type = "button";
@@ -18,9 +87,10 @@ function renderSwitcher() {
       w.last_seq !== undefined && w.last_seq !== null
         ? `${w.status} · seq ${w.last_seq}`
         : w.status;
+    const relationDetail = depth > 0 && parentName ? `child of ${parentName} · ` : "";
     const tabLabel = isStale
-      ? `${workerName} · ${statusDetail} (stale)`
-      : `${workerName} · ${statusDetail}`;
+      ? `${workerName} · ${relationDetail}${statusDetail} (stale)`
+      : `${workerName} · ${relationDetail}${statusDetail}`;
     selectBtn.title = tabLabel;
     selectBtn.setAttribute("aria-label", tabLabel);
     if (w.worker_id === state.activeWorkerId) {
@@ -29,8 +99,12 @@ function renderSwitcher() {
     const badge = [w.model ? w.model.split("/").pop() : "", w.thought_level || ""]
       .filter(Boolean)
       .join("·");
+    const cueHtml =
+      depth > 0
+        ? `<span class="pill-tree-cue" aria-hidden="true">${"↳".repeat(Math.min(depth, MAX_TREE_CUE_DEPTH))}</span>`
+        : "";
     selectBtn.innerHTML = `
-      <span class="dot ${escapeHtml(w.status)}${isStale ? " stale" : ""}"></span>
+      ${cueHtml}<span class="dot ${escapeHtml(w.status)}${isStale ? " stale" : ""}"></span>
       <span>${escapeHtml(workerName)}</span>
       ${badge ? `<span class="pill-badge">${escapeHtml(badge)}</span>` : ""}
     `;

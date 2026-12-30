@@ -57,6 +57,46 @@
   color: var(--text-primary);
 }
 
+.pill[data-depth] {
+  position: relative;
+  margin-left: 6px;
+  padding-left: 7px;
+}
+
+.pill[data-depth]::before {
+  content: "";
+  position: absolute;
+  left: -9px;
+  top: 50%;
+  width: 6px;
+  height: 1px;
+  background: var(--text-tertiary);
+  opacity: 0.55;
+  pointer-events: none;
+}
+
+.pill[data-depth]:not([data-depth="1"]) {
+  margin-left: 8px;
+}
+
+.pill[data-depth]:not([data-depth="1"])::before {
+  left: -11px;
+  width: 8px;
+}
+
+.pill[data-depth]:not(.active):not(:hover) {
+  background: color-mix(in oklab, var(--bg-secondary) 55%, transparent);
+}
+
+.pill-tree-cue {
+  color: var(--text-tertiary);
+  font-size: 11px;
+  line-height: 1;
+  letter-spacing: -1px;
+  margin-right: -2px;
+  flex-shrink: 0;
+}
+
 .pill-select {
   display: inline-flex;
   align-items: center;

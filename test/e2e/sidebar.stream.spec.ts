@@ -1,12 +1,15 @@
 import { expect, type Page, test } from "@playwright/test";
 import {
   AUTH_EVENTS,
+  ERROR_EVENTS,
   FIXED_NOW_MS,
   type MockEvent,
   MULTI_CONVERSATIONS,
   makePollPayload,
   PENDING_PERMISSIONS,
   WORKER_AUTH,
+  WORKER_ERR,
+  WORKER_UI,
 } from "./fixtures.ts";
 import { mountSidebar, type SidebarHarness } from "./host.ts";
 
@@ -187,6 +190,170 @@ test.describe("Telra sidebar stream updates", () => {
     const moved = harness.frame.locator(".conv-item").first();
     await expect(moved.locator(".conv-item-id")).toHaveText(id);
     await expect(moved).toBeFocused();
+    harness.assertHealthy();
+  });
+
+  test("switches workers, renders stream artifacts, warnings, and closes active worker", async ({
+    page,
+  }) => {
+    const closedIds = new Set<string>();
+    const currentWorkers = () =>
+      [WORKER_AUTH, WORKER_UI, WORKER_ERR].map((w) =>
+        closedIds.has(w.worker_id) ? { ...w, status: "closed" as const } : w,
+      );
+    const harness = await mountSidebar(page, {
+      initialPoll: (args) => {
+        const workers = currentWorkers();
+        if (args.worker_id === WORKER_ERR.worker_id && !closedIds.has(WORKER_ERR.worker_id)) {
+          return makePollPayload({
+            workers,
+            active_worker_id: WORKER_ERR.worker_id,
+            events: ERROR_EVENTS,
+            next_seq: 4,
+          });
+        }
+        return makePollPayload({
+          workers,
+          active_worker_id: WORKER_AUTH.worker_id,
+          events: AUTH_EVENTS,
+          next_seq: 10,
+        });
+      },
+      onToolCall: (name, args) => {
+        if (name === "close_worker" && typeof args.worker_id === "string") {
+          closedIds.add(args.worker_id);
+          return { structuredContent: { worker_id: args.worker_id, status: "closed" } };
+        }
+        return undefined;
+      },
+    });
+
+    const stream = harness.frame.locator("#stream");
+    const userCard = stream.locator(".msg-card.user");
+    await expect(userCard).toContainText("session refresh middleware");
+    await expect(userCard).toHaveCSS("border-radius", "18px");
+    await expect
+      .poll(async () => {
+        const cardBox = await userCard.boundingBox();
+        const streamBox = await stream.boundingBox();
+        if (!cardBox || !streamBox) return null;
+        return {
+          rightAligned: Math.abs(cardBox.x + cardBox.width - (streamBox.x + streamBox.width)) <= 24,
+          narrowerThanStream: cardBox.width <= streamBox.width * 0.86,
+        };
+      })
+      .toEqual({ rightAligned: true, narrowerThanStream: true });
+    await expect(stream.locator(".msg-assistant h3")).toHaveText("Findings");
+    await expect(stream.locator(".msg-assistant pre code")).toContainText("singleFlight");
+    await expect(stream.locator(".steer-divider.applied .steer-tag")).toHaveText("applied");
+    await expect(stream.locator(".steer-divider:not(.applied) .steer-tag")).toHaveText("pending");
+    await expect(stream.locator(".msg-card.peer")).toContainText("ui-polisher → auth-auditor");
+
+    // Expand work group to verify thought, tool call (deduped), and inline diff rendering
+    await stream.locator(".work-group > summary").click();
+    await expect(stream.locator("details.thought summary")).toContainText("Thought");
+    await expect(stream.locator("details.tool")).toHaveCount(2);
+    await expect(stream.locator("details.tool .tool-title").first()).toHaveText(
+      "grep_search src/auth",
+    );
+    await expect(stream.locator("details.tool .tool-status").first()).toHaveText("completed");
+    await expect(stream.locator(".diff-del")).toContainText("refreshToken(session.id)");
+    await expect(stream.locator(".diff-add")).toContainText("singleFlight");
+
+    // Switch to error worker
+    await harness.frame.locator("#switcher .pill .pill-select").nth(2).click();
+    await expect(harness.frame.locator("#warningsBar")).toBeVisible();
+    await expect(harness.frame.locator("#warningsBar")).toContainText("downgraded to 'high'");
+    await expect(stream.locator(".msg-card.error")).toContainText("biome lint reported 2 unused");
+
+    // Close active worker via its tab close button
+    await harness.frame.locator("#switcher .pill .pill-close").nth(2).click();
+    await expect(harness.frame.locator("#toast")).toContainText("Worker closed");
+    const closeCalls = await harness.getToolCalls("close_worker");
+    expect(closeCalls).toHaveLength(1);
+    expect(closeCalls[0]?.args.worker_id).toBe(WORKER_ERR.worker_id);
+    await expect(harness.frame.locator("#switcher .pill")).toHaveCount(2);
+    await harness.assertNoHorizontalOverflow();
+    harness.assertHealthy();
+  });
+
+  test("updates interleaved tool action rows in place without duplicating", async ({ page }) => {
+    const baseEvents: MockEvent[] = [
+      {
+        seq: 1,
+        ts: "2026-12-27T11:59:55.000Z",
+        type: "tool_call",
+        tool_call_id: "tc-review-1",
+        title: "rolane as reviewer submit-review --dry-run --head 702d45d --event REQUEST_CHANGES",
+        status: "in_progress",
+        raw_input: { dryRun: true },
+      },
+      {
+        seq: 2,
+        ts: "2026-12-27T11:59:56.000Z",
+        type: "tool_call",
+        tool_call_id: "tc-status-2",
+        title: "rolane status",
+        status: "completed",
+      },
+    ];
+    let currentEvents: MockEvent[] = [...baseEvents];
+    let nextSeq = 2;
+
+    const harness = await mountSidebar(page, {
+      initialPoll: () =>
+        makePollPayload({
+          workers: [{ ...WORKER_AUTH, status: "running", last_seq: nextSeq }],
+          active_worker_id: WORKER_AUTH.worker_id,
+          events: currentEvents,
+          next_seq: nextSeq,
+        }),
+    });
+
+    const stream = harness.frame.locator("#stream");
+    await stream.locator(".work-group > summary").click();
+    const tools = stream.locator("details.tool");
+    await expect(tools).toHaveCount(2);
+    await expect(tools.nth(0).locator(".tool-status")).toHaveText("in_progress");
+    await expect(tools.nth(1).locator(".tool-title")).toHaveText("rolane status");
+
+    // Expand the first row before its completion update arrives
+    await tools.nth(0).locator("summary").click();
+    await expect(tools.nth(0)).toHaveAttribute("open", "");
+
+    currentEvents = [
+      ...baseEvents,
+      {
+        seq: 3,
+        ts: "2026-12-27T11:59:57.000Z",
+        type: "tool_call_update",
+        tool_call_id: "tc-review-1",
+        title: "rolane as reviewer submit-review --dry-run --head 702d45d --event REQUEST_CHANGES",
+        status: "completed",
+        raw_output: { submitted: false, dryRun: true },
+      },
+    ];
+    nextSeq = 3;
+
+    await harness.sendNotification("ui/notifications/tool-result", {
+      structuredContent: makePollPayload({
+        workers: [{ ...WORKER_AUTH, status: "idle", last_seq: nextSeq }],
+        active_worker_id: WORKER_AUTH.worker_id,
+        events: currentEvents,
+        next_seq: nextSeq,
+      }),
+    });
+
+    await expect(tools).toHaveCount(2);
+    await expect(tools.nth(0).locator(".tool-title")).toContainText(
+      "rolane as reviewer submit-review --dry-run",
+    );
+    await expect(tools.nth(0).locator(".tool-status")).toHaveText("completed");
+    await expect(tools.nth(0).locator(".tool-timer")).toHaveText("2s");
+    await expect(tools.nth(0)).toHaveAttribute("open", "");
+    await expect(tools.nth(0).locator(".tool-body")).toContainText("submitted");
+    await expect(tools.nth(1).locator(".tool-title")).toHaveText("rolane status");
+    await harness.assertNoHorizontalOverflow();
     harness.assertHealthy();
   });
 });

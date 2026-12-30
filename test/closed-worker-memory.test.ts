@@ -5,6 +5,7 @@ import { MAX_CLOSED_WORKER_ENTRIES, MAX_EVENT_FIELD_BYTES, WorkerError } from ".
 import { WorkerManager } from "../src/worker-manager.ts";
 import type { WorkerRecord } from "../src/worker-record.ts";
 import type { WorkerRegistry } from "../src/worker-registry.ts";
+import { spawnScopedPair, startTestDaemon } from "./helpers/daemon-test-utils.ts";
 import { emitMockSessionUpdate } from "./helpers/session-update.ts";
 import { createManager, MOCK_ACP, waitForStatus } from "./helpers/worker-test-utils.ts";
 
@@ -16,6 +17,24 @@ function getWorkerRecord(manager: WorkerManager, workerId: string): WorkerRecord
 }
 
 describe("closed worker memory (#151)", () => {
+  it("applies maxClosedWorkers to the daemon in the order workers close", async () => {
+    const { daemon, close } = await startTestDaemon({ maxClosedWorkers: 1 });
+    try {
+      const { manager } = daemon;
+      const { wConvA, wConvB } = await spawnScopedPair(manager);
+
+      // Close in reverse order so eviction by creation time would keep the wrong worker.
+      await manager.closeWorker(wConvB.worker_id);
+      await manager.closeWorker(wConvA.worker_id);
+      assert.deepEqual(
+        manager.listWorkers().map((worker) => worker.worker_id),
+        [wConvA.worker_id],
+      );
+    } finally {
+      await close();
+    }
+  });
+
   it("releases closed worker buffers, ignores late updates, and evicts oldest closed workers FIFO", async () => {
     const manager = new WorkerManager({
       acpCommand: process.execPath,

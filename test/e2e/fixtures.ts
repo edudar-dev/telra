@@ -7,6 +7,8 @@ function isoOffset(secondsAgo: number): string {
 
 export interface MockWorker {
   worker_id: string;
+  parent_worker_id?: string;
+  depth?: number;
   name: string;
   status: "starting" | "running" | "steering" | "idle" | "needs_permission" | "error" | "closed";
   model: string;

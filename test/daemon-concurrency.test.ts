@@ -6,21 +6,18 @@ import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
+import { daemonHttpRequest, probeDaemonHealth } from "../src/daemon-client.ts";
+import { ensureDaemonRunning } from "../src/daemon-launch.ts";
 import { startDaemon } from "../src/daemon.ts";
+import { inspectLockFile, readLockFile, tryAcquireFileLock } from "../src/file-lock.ts";
 import {
   DaemonAlreadyRunningError,
-  daemonHttpRequest,
-  ensureDaemonRunning,
   getDaemonLockPath,
   getDaemonStartLockPath,
   getRuntimeFilePath,
   getSocketPath,
-  inspectLockFile,
-  probeDaemonHealth,
-  readLockFile,
   readRuntimeInfo,
   removeRuntimeInfo,
-  tryAcquireFileLock,
   writeRuntimeInfo,
 } from "../src/runtime.ts";
 

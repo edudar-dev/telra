@@ -1,6 +1,6 @@
 // What a worker may do through telra_bus.
 
-import type { LoopbackMcpHandlers } from "./loopback-mcp.ts";
+import type { LoopbackMcpHandlers } from "./bus-tool-calls.ts";
 import {
   WorkerError,
   type CloseWorkerResult,
