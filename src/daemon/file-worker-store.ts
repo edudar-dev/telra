@@ -46,7 +46,8 @@ function readIfPresent(filePath: string): string | undefined {
   }
 }
 
-function writeJson(filePath: string, value: unknown): void {
+/** Replaces the file in one step, so a crash leaves the old contents or the new. */
+export function writeJson(filePath: string, value: unknown): void {
   const temporary = `${filePath}.tmp`;
   fs.writeFileSync(temporary, JSON.stringify(value), { mode: PRIVATE_FILE_MODE });
   fs.renameSync(temporary, filePath);

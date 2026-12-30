@@ -2,6 +2,7 @@
 
 import fs from "node:fs";
 import path from "node:path";
+import { writeJson } from "./file-worker-store.ts";
 
 export class ConfirmedConversations {
   private filePath: string;
@@ -39,7 +40,7 @@ export class ConfirmedConversations {
 
   private write(): void {
     try {
-      fs.writeFileSync(this.filePath, JSON.stringify([...this.ids]), { mode: 0o600 });
+      writeJson(this.filePath, [...this.ids]);
     } catch (err) {
       // Only deleted conversations depend on it, and the next one confirmed writes it all.
       process.stderr.write(`Could not write ${this.filePath}: ${err}\n`);
