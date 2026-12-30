@@ -10,6 +10,7 @@ export const STYLE_FILES = [
   "styles/tokens.css",
   "styles/topbar.css",
   "styles/popovers.css",
+  "styles/context-popover.css",
   "styles/stream.css",
   "styles/markdown.css",
   "styles/buttons.css",
