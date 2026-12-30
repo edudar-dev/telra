@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it, mock } from "node:test";
-import { createSidebarHarness } from "../helpers/sidebar-harness.ts";
+import { createSidebarHarness, pollPayload } from "../helpers/sidebar-harness.ts";
 
 const CONVERSATION_ID = "conv-retry";
 const FAILURES_BEFORE_STALE = 3;
@@ -10,30 +10,19 @@ const RETRY_DELAYS_MS = [1000, 2000, 4000, 8000, 16000, 30000, 30000];
 
 type Harness = ReturnType<typeof createSidebarHarness>;
 
-const polls = (harness: Harness) =>
-  harness.postedMessages.filter(
-    (m) => m.method === "tools/call" && (m.params as { name?: string }).name === "poll_events",
-  );
-
 const latestPollId = (harness: Harness) => {
-  const id = polls(harness).at(-1)?.id;
+  const id = harness.toolCalls("poll_events").at(-1)?.id;
   assert.ok(id);
   return id;
 };
 
-const succeed = async (harness: Harness) => {
-  harness.respond(latestPollId(harness), {
-    structuredContent: {
-      conversation_id: CONVERSATION_ID,
+const succeed = (harness: Harness) =>
+  harness.answerPoll(
+    pollPayload(CONVERSATION_ID, {
       workers: [{ worker_id: "w-1", name: "reviewer", status: "running" }],
       active_worker_id: "w-1",
-      events: [],
-      pending_permissions: [],
-      next_seq: 0,
-    },
-  });
-  await harness.flush();
-};
+    }),
+  );
 
 const fail = async (harness: Harness) => {
   harness.sendFromHost({
@@ -124,28 +113,28 @@ describe("immediate retry while stale", () => {
   for (const [name, trigger] of triggers) {
     it(`polls on ${name}`, async () => {
       const harness = await goStale();
-      const before = polls(harness).length;
+      const before = harness.toolCalls("poll_events").length;
       trigger(harness);
       await harness.flush();
-      assert.equal(polls(harness).length, before + 1);
+      assert.equal(harness.toolCalls("poll_events").length, before + 1);
     });
 
     it(`adds no poll on ${name} while healthy`, async () => {
       const harness = await startHealthy();
-      const before = polls(harness).length;
+      const before = harness.toolCalls("poll_events").length;
       trigger(harness);
       await harness.flush();
-      assert.equal(polls(harness).length, before);
+      assert.equal(harness.toolCalls("poll_events").length, before);
     });
   }
 
   it("ignores the pane being hidden", async () => {
     const harness = await goStale();
-    const before = polls(harness).length;
+    const before = harness.toolCalls("poll_events").length;
     harness.setVisibility("hidden");
     harness.dispatchDoc("visibilitychange");
     await harness.flush();
-    assert.equal(polls(harness).length, before);
+    assert.equal(harness.toolCalls("poll_events").length, before);
   });
 });
 
@@ -159,12 +148,12 @@ describe("bursts of immediate retry triggers", () => {
 
   it("sends one poll for a tab return and leaves the backoff where it was", async () => {
     const harness = await goStale();
-    const before = polls(harness).length;
+    const before = harness.toolCalls("poll_events").length;
     harness.dispatchDoc("visibilitychange");
     harness.dispatchWindow("focus");
     await harness.flush();
     await fail(harness);
-    assert.equal(polls(harness).length, before + 1);
+    assert.equal(harness.toolCalls("poll_events").length, before + 1);
     assert.deepEqual(harness.pendingPollDelays(), [RETRY_DELAYS_MS[0]]);
     assert.match(warningText(harness), /\(attempt 1\)/);
   });
@@ -173,17 +162,17 @@ describe("bursts of immediate retry triggers", () => {
     mock.timers.enable({ apis: ["Date"] });
     t.after(() => mock.timers.reset());
     const harness = await goStale();
-    const before = polls(harness).length;
+    const before = harness.toolCalls("poll_events").length;
     const triggerAndFail = async () => {
       contextChange(harness);
       await harness.flush();
       await fail(harness);
     };
     for (let i = 0; i < 6; i += 1) await triggerAndFail();
-    assert.equal(polls(harness).length, before + 1);
+    assert.equal(harness.toolCalls("poll_events").length, before + 1);
     mock.timers.tick(IMMEDIATE_RETRY_COOLDOWN_MS);
     await triggerAndFail();
-    assert.equal(polls(harness).length, before + 2);
+    assert.equal(harness.toolCalls("poll_events").length, before + 2);
     assert.deepEqual(harness.pendingPollDelays(), [RETRY_DELAYS_MS[0]]);
   });
 
@@ -193,9 +182,9 @@ describe("bursts of immediate retry triggers", () => {
     await harness.flush();
     await succeed(harness);
     for (let i = 0; i < FAILURES_BEFORE_STALE; i += 1) await retryAndFail(harness);
-    const before = polls(harness).length;
+    const before = harness.toolCalls("poll_events").length;
     harness.dispatchWindow("focus");
     await harness.flush();
-    assert.equal(polls(harness).length, before + 1);
+    assert.equal(harness.toolCalls("poll_events").length, before + 1);
   });
 });

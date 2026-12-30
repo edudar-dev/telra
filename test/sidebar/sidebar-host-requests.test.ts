@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { createSidebarHarness } from "../helpers/sidebar-harness.ts";
+import { createSidebarHarness, pollPayload } from "../helpers/sidebar-harness.ts";
 
 const CONVERSATION_ID = "conv-teardown";
 const TEARDOWN_ID = 700;
@@ -8,11 +8,6 @@ const UNKNOWN_ID = 701;
 const METHOD_NOT_FOUND = -32601;
 
 type Harness = ReturnType<typeof createSidebarHarness>;
-
-const toolCalls = (harness: Harness, name: string) =>
-  harness.postedMessages.filter(
-    (m) => m.method === "tools/call" && (m.params as { name?: string }).name === name,
-  );
 
 const mainSends = (harness: Harness) =>
   harness.postedMessages.filter((m) => m.method === "ui/message");
@@ -31,22 +26,14 @@ const teardown = (harness: Harness) =>
     params: {},
   });
 
-const respondToLatestPoll = async (harness: Harness, extra: Record<string, unknown> = {}) => {
-  const id = toolCalls(harness, "poll_events").at(-1)?.id;
-  assert.ok(id);
-  harness.respond(id, {
-    structuredContent: {
-      conversation_id: CONVERSATION_ID,
+const respondToLatestPoll = (harness: Harness, extra: Record<string, unknown> = {}) =>
+  harness.answerPoll(
+    pollPayload(CONVERSATION_ID, {
       workers: [{ worker_id: "w-1", name: "reviewer", status: "running" }],
       active_worker_id: "w-1",
-      events: [],
-      pending_permissions: [],
-      next_seq: 0,
       ...extra,
-    },
-  });
-  await harness.flush();
-};
+    }),
+  );
 
 const startPolling = async () => {
   const harness = createSidebarHarness({ autoInit: true, conversationId: CONVERSATION_ID });
@@ -84,7 +71,7 @@ describe("sidebar resource teardown", () => {
     await respondToLatestPoll(harness);
 
     assert.deepEqual(harness.pendingPollDelays(), []);
-    assert.equal(toolCalls(harness, "poll_events").length, 1);
+    assert.equal(harness.toolCalls("poll_events").length, 1);
   });
 
   it("does not poll again on later host notifications", async () => {
@@ -99,7 +86,7 @@ describe("sidebar resource teardown", () => {
     });
     await harness.flush();
 
-    assert.equal(toolCalls(harness, "poll_events").length, 1);
+    assert.equal(harness.toolCalls("poll_events").length, 1);
     assert.deepEqual(harness.pendingPollDelays(), []);
   });
 
@@ -112,7 +99,7 @@ describe("sidebar resource teardown", () => {
     harness.respond(initId, { hostContext: { conversationId: CONVERSATION_ID } });
     await harness.flush();
 
-    assert.equal(toolCalls(harness, "poll_events").length, 0);
+    assert.equal(harness.toolCalls("poll_events").length, 0);
     assert.equal(harness.activeIntervalCount(), 0);
   });
 
@@ -127,7 +114,7 @@ describe("sidebar resource teardown", () => {
     await harness.flush();
 
     assert.equal(mainSends(harness).length, 1);
-    assert.equal(toolCalls(harness, "ack_main_messages").length, 1);
+    assert.equal(harness.toolCalls("ack_main_messages").length, 1);
     assert.equal(harness.armedRpcTimeoutCount(), 0);
   });
 });
