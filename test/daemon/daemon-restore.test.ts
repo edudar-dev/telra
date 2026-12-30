@@ -73,6 +73,28 @@ describe("the daemon's saved workers", () => {
     }
   });
 
+  it("refuses to share a state directory with a running daemon", async () => {
+    const runtimeDir = temporaryDir();
+    const otherRuntimeDir = temporaryDir();
+    const stateDir = temporaryDir();
+    try {
+      const first = await start(runtimeDir, stateDir);
+      try {
+        await assert.rejects(async () => {
+          // Closed if it starts after all, so a regression fails instead of hanging.
+          await (await start(otherRuntimeDir, stateDir)).close();
+        }, /state directory .* in use/);
+      } finally {
+        await first.close();
+      }
+      await (await start(otherRuntimeDir, stateDir)).close();
+    } finally {
+      for (const dir of [runtimeDir, otherRuntimeDir, stateDir]) {
+        fs.rmSync(dir, { recursive: true, force: true });
+      }
+    }
+  });
+
   it("keeps state out of the temporary folder for the default runtime directory", () => {
     const env = { TELRA_STATE_DIR: "" };
     const custom = temporaryDir();

@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import type { WorkerEvent } from "../types.ts";
 import type { SavedInbox, SavedState, SavedWorker, WorkerStore } from "../workers/worker-store.ts";
+import { type FileLockHandle, tryAcquireFileLock } from "./file-lock.ts";
 import { ensurePrivateDir, getRuntimeDir } from "./runtime.ts";
 
 const PRIVATE_FILE_MODE = 0o600;
@@ -20,6 +21,19 @@ export function resolveStateDir(runtimeDir: string, env: NodeJS.ProcessEnv = pro
   if (chosen) return chosen;
   const isDefault = path.resolve(runtimeDir) === path.resolve(getRuntimeDir({}));
   return isDefault ? path.join(os.homedir(), ".telra") : path.join(runtimeDir, "state");
+}
+
+/**
+ * Claims the state directory for one daemon. `daemon.lock` cannot: two daemons with
+ * different runtime directories can be given the same state.
+ */
+export function lockStateDir(stateDir: string): FileLockHandle {
+  ensurePrivateDir(stateDir);
+  const lock = tryAcquireFileLock(path.join(stateDir, "state.lock"));
+  if (!lock) {
+    throw new Error(`Telra state directory ${stateDir} is in use by another daemon`);
+  }
+  return lock;
 }
 
 function readIfPresent(filePath: string): string | undefined {

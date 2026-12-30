@@ -9,7 +9,7 @@ import { type BuildIdentity, runningBuild } from "./daemon/daemon-build.ts";
 import { createRequestHandler } from "./daemon/daemon-routes.ts";
 import { acquireDaemonLock, listenUnixSocketSafely } from "./daemon/daemon-socket.ts";
 import type { FileLockHandle } from "./daemon/file-lock.ts";
-import { FileWorkerStore, resolveStateDir } from "./daemon/file-worker-store.ts";
+import { FileWorkerStore, lockStateDir, resolveStateDir } from "./daemon/file-worker-store.ts";
 import { IdleTimer, resolveIdleTimeoutMs } from "./daemon/idle-timer.ts";
 import {
   DaemonAlreadyRunningError,
@@ -67,6 +67,7 @@ interface DaemonStartupState {
   runtimeWritten: boolean;
   socketPath: string;
   token: string;
+  stateLock: FileLockHandle | null;
 }
 
 export async function startDaemon(options: DaemonServerOptions = {}): Promise<RunningDaemon> {
@@ -90,6 +91,7 @@ export async function startDaemon(options: DaemonServerOptions = {}): Promise<Ru
     runtimeWritten: false,
     socketPath: getSocketPath(runtimeDir),
     token: crypto.randomBytes(24).toString("hex"),
+    stateLock: null,
   };
 
   try {
@@ -115,6 +117,7 @@ export async function startDaemon(options: DaemonServerOptions = {}): Promise<Ru
       removeRuntimeInfo(runtimeDir, state.token);
     }
     process.removeListener("exit", onProcessExit);
+    state.stateLock?.release();
     daemonLock.release();
     throw err;
   }
@@ -135,6 +138,8 @@ async function startDaemonWithLock(
     options.maxAutoMentionHops ?? readLimitFromEnv("TELRA_MAX_AUTO_MENTION_HOPS");
 
   const stateDir = options.stateDir ?? resolveStateDir(runtimeDir);
+  // A lock left by an exit that skipped `release` is reclaimed, as its process is gone.
+  state.stateLock = lockStateDir(stateDir);
   const store = new FileWorkerStore(stateDir);
   const manager = new WorkerManager({
     store,
@@ -272,6 +277,7 @@ async function startDaemonWithLock(
       }
     }
     process.removeListener("exit", onProcessExit);
+    state.stateLock?.release();
     daemonLock.release();
   };
   let closing: Promise<void> | undefined;
