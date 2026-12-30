@@ -356,4 +356,80 @@ test.describe("Telra sidebar stream updates", () => {
     await harness.assertNoHorizontalOverflow();
     harness.assertHealthy();
   });
+
+  test("transitions queued peer message cards in place without duplicating", async ({ page }) => {
+    const initialEvents: MockEvent[] = [
+      {
+        seq: 1,
+        ts: TS,
+        type: "peer_message",
+        sender: WORKER_UI.worker_id,
+        recipient: WORKER_AUTH.worker_id,
+        status: "queued",
+        text: "Blocked follow-up",
+      },
+      {
+        seq: 2,
+        ts: TS,
+        type: "peer_message",
+        sender: WORKER_UI.worker_id,
+        recipient: WORKER_AUTH.worker_id,
+        status: "queued",
+        text: "Delivered follow-up",
+      },
+      {
+        seq: 3,
+        ts: TS,
+        type: "assistant_chunk",
+        text: "First part ",
+      },
+    ];
+    let currentEvents: MockEvent[] = [...initialEvents];
+    let nextSeq = 3;
+
+    const harness = await mountSidebar(page, {
+      initialPoll: () =>
+        makePollPayload({
+          workers: [{ ...WORKER_AUTH, status: "running", last_seq: nextSeq }, WORKER_UI],
+          active_worker_id: WORKER_AUTH.worker_id,
+          events: currentEvents,
+          next_seq: nextSeq,
+        }),
+    });
+
+    const cards = harness.frame.locator(".msg-card.peer");
+    await expect(cards).toHaveCount(2);
+    await expect(cards.nth(0)).toHaveClass(/peer-queued/);
+    await expect(cards.nth(1)).toHaveClass(/peer-queued/);
+
+    currentEvents = [
+      ...initialEvents,
+      { seq: 4, ts: TS, type: "peer_message_updated", target_seq: 1, status: "blocked" },
+      { seq: 5, ts: TS, type: "assistant_chunk", text: "second part." },
+      { seq: 6, ts: TS, type: "peer_message_updated", target_seq: 2, status: "delivered" },
+      { seq: 7, ts: TS, type: "assistant_chunk", text: "Delivered turn reply." },
+    ];
+    nextSeq = 7;
+
+    await harness.sendNotification("ui/notifications/tool-result", {
+      structuredContent: makePollPayload({
+        workers: [{ ...WORKER_AUTH, status: "idle", last_seq: nextSeq }, WORKER_UI],
+        active_worker_id: WORKER_AUTH.worker_id,
+        events: currentEvents,
+        next_seq: nextSeq,
+      }),
+    });
+
+    await expect(cards).toHaveCount(2);
+    await expect(cards.nth(0)).toHaveClass(/peer-blocked/);
+    await expect(cards.nth(0).locator(".peer-status")).toHaveText("blocked");
+    await expect(cards.nth(1)).toHaveClass(/peer-delivered/);
+    await expect(cards.nth(1).locator(".peer-status")).toHaveText("delivered");
+    const assistantBlocks = harness.frame.locator(".msg-assistant");
+    await expect(assistantBlocks).toHaveCount(2);
+    await expect(assistantBlocks.nth(0)).toContainText("First part second part.");
+    await expect(assistantBlocks.nth(1)).toContainText("Delivered turn reply.");
+    await harness.assertNoHorizontalOverflow();
+    harness.assertHealthy();
+  });
 });

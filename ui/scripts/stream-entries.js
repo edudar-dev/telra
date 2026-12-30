@@ -248,9 +248,11 @@ function appendPeerMessageRow(draft, ev) {
       ? "delivered"
       : rawStatus === "queued" || rawStatus === "pending"
         ? "queued"
-        : rawStatus === "failed" || rawStatus === "error"
-          ? "failed"
-          : "sent";
+        : rawStatus === "blocked" || rawStatus === "dropped"
+          ? "blocked"
+          : rawStatus === "failed" || rawStatus === "error"
+            ? "failed"
+            : "sent";
   const div = document.createElement("div");
   div.className = `msg-card peer peer-${statusClass}`;
   div.setAttribute("data-key", streamEntryKey(draft, "m", ev.seq));
@@ -274,6 +276,13 @@ function appendStreamEvent(draft, ev) {
   }
   if (ev.type === "thought_chunk") {
     appendThoughtChunk(draft, ev);
+    return;
+  }
+  if (ev.type === "peer_message_updated") {
+    if (ev.status === "delivered") {
+      flushAssistant(draft);
+      flushWorkGroup(draft, false);
+    }
     return;
   }
   const isToolEvent = ev.type === "tool_call" || ev.type === "tool_call_update";

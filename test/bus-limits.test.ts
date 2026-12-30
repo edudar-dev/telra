@@ -202,6 +202,19 @@ describe("telra_bus messages to a more permissive worker", () => {
         events.some((e) => e.type === "peer_message" && e.status === "delivered"),
         false,
       );
+      assert.equal(
+        events.some((e) => e.type === "peer_message" && e.status === "queued"),
+        false,
+      );
+      assert.equal(
+        events.find((e) => e.type === "peer_message" && e.text === "later")?.status,
+        "blocked",
+      );
+      const senderEvents = manager.pollEvents(sender, 0, CONVERSATION).events;
+      assert.equal(
+        senderEvents.find((e) => e.type === "peer_message" && e.text === "later")?.status,
+        "blocked",
+      );
     } finally {
       await manager.shutdown();
     }

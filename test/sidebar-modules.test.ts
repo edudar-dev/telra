@@ -154,14 +154,20 @@ describe("ui/scripts/state.js", () => {
       [
         { seq: 1, type: "user_prompt" },
         { seq: 3, type: "user_steer_applied", target_seq: 2, status: "applied" },
+        { seq: 4, type: "peer_message", status: "queued" },
+        { seq: 5, type: "peer_message_updated", target_seq: 4, status: "blocked" },
+        { seq: 6, type: "peer_message", status: "queued" },
+        { seq: 7, type: "peer_message_updated", target_seq: 6, status: "delivered" },
       ],
-      3,
+      7,
     );
 
     const stored = mod.state.eventsByWorker.get("w-1") ?? [];
-    assert.equal(stored.length, 3);
+    assert.equal(stored.length, 7);
     assert.equal(stored[1]?.status, "applied");
-    assert.equal(mod.state.cursorByWorker.get("w-1"), 3);
+    assert.equal(stored[3]?.status, "blocked");
+    assert.equal(stored[5]?.status, "delivered");
+    assert.equal(mod.state.cursorByWorker.get("w-1"), 7);
   });
 
   it("hides composer whenever there is no active worker", async () => {
