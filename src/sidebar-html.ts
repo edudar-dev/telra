@@ -29,6 +29,7 @@ export const SCRIPT_FILES = [
   "scripts/core/theme.js",
   "scripts/core/state.js",
   "scripts/core/dom.js",
+  "scripts/core/clipboard.js",
   "scripts/core/about.js",
   "scripts/navigation/switcher.js",
   "scripts/core/menu-keys.js",
