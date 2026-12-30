@@ -151,10 +151,16 @@
   border-color: var(--warning-border);
   border-left-color: var(--warning);
 }
-.msg-card.peer.peer-delivered {
+.msg-card.peer.peer-delivered,
+.msg-card.peer.peer-received {
   background: var(--success-bg);
   border-color: var(--success-border);
   border-left-color: var(--success);
+}
+.msg-card.peer.peer-received {
+  align-self: flex-end;
+  width: fit-content;
+  max-width: 85%;
 }
 .msg-card.peer.peer-blocked {
   background: var(--danger-bg);
@@ -197,7 +203,8 @@
   color: var(--warning);
   border-color: var(--warning-border);
 }
-.msg-card.peer.peer-delivered .peer-status {
+.msg-card.peer.peer-delivered .peer-status,
+.msg-card.peer.peer-received .peer-status {
   color: var(--success);
   border-color: var(--success-border);
 }
@@ -325,6 +332,9 @@ details[open] > summary .chevron {
 
 /* Steer Marker */
 .steer-divider {
+  align-self: flex-end;
+  width: fit-content;
+  max-width: 85%;
   display: flex;
   align-items: center;
   gap: 8px;

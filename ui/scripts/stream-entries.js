@@ -244,15 +244,17 @@ function appendPeerMessageRow(draft, ev) {
   flushWorkGroup(draft, false);
   const rawStatus = String(ev.status || "sent").toLowerCase();
   const statusClass =
-    rawStatus === "delivered"
-      ? "delivered"
-      : rawStatus === "queued" || rawStatus === "pending"
-        ? "queued"
-        : rawStatus === "blocked" || rawStatus === "dropped"
-          ? "blocked"
-          : rawStatus === "failed" || rawStatus === "error"
-            ? "failed"
-            : "sent";
+    rawStatus === "received"
+      ? "received"
+      : rawStatus === "delivered"
+        ? "delivered"
+        : rawStatus === "queued" || rawStatus === "pending"
+          ? "queued"
+          : rawStatus === "blocked" || rawStatus === "dropped"
+            ? "blocked"
+            : rawStatus === "failed" || rawStatus === "error"
+              ? "failed"
+              : "sent";
   const div = document.createElement("div");
   div.className = `msg-card peer peer-${statusClass}`;
   div.setAttribute("data-key", streamEntryKey(draft, "m", ev.seq));
@@ -279,7 +281,7 @@ function appendStreamEvent(draft, ev) {
     return;
   }
   if (ev.type === "peer_message_updated") {
-    if (ev.status === "delivered") {
+    if (ev.status === "received") {
       flushAssistant(draft);
       flushWorkGroup(draft, false);
     }

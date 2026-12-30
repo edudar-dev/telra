@@ -35,7 +35,7 @@ async function errorCode(
 function received(manager: WorkerManager, workerId: string): string[] {
   return manager
     .pollEvents(workerId, 0, CONVERSATION)
-    .events.filter((e) => e.type === "peer_message" && e.status !== "sent")
+    .events.filter((e) => e.type === "peer_message" && e.recipient === workerId)
     .map((e) => e.text ?? "");
 }
 
@@ -199,7 +199,7 @@ describe("telra_bus messages to a more permissive worker", () => {
 
       const events = manager.pollEvents(target, 0, CONVERSATION).events;
       assert.equal(
-        events.some((e) => e.type === "peer_message" && e.status === "delivered"),
+        events.some((e) => e.type === "peer_message" && e.status === "received"),
         false,
       );
       assert.equal(
@@ -306,7 +306,7 @@ describe("completion notice to a more permissive parent", () => {
       const delivered = () =>
         manager
           .pollEvents(parent, 0, CONVERSATION)
-          .events.filter((e) => e.type === "peer_message" && e.status === "delivered").length;
+          .events.filter((e) => e.type === "peer_message" && e.status === "received").length;
       const before = delivered();
 
       await manager.followUpWorker(parent, "[SLOW_TASK]", false, CONVERSATION);

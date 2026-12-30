@@ -233,7 +233,7 @@ export class PeerMessages {
   private updatePeerMessageStatus(
     worker: WorkerRecord | undefined,
     targetSeq: number | undefined,
-    status: "delivered" | "blocked",
+    status: "delivered" | "received" | "blocked",
   ): void {
     if (!worker || worker.status === "closed" || targetSeq === undefined) {
       return;
@@ -253,16 +253,21 @@ export class PeerMessages {
   private start(target: WorkerRecord, message: QueuedPeerMessage, promptId: string): void {
     const { registry, activity, turns } = this.deps;
     if (message.recipientEventSeq !== undefined) {
-      this.updatePeerMessageStatus(target, message.recipientEventSeq, "delivered");
+      this.updatePeerMessageStatus(target, message.recipientEventSeq, "received");
     } else {
       activity.appendEvent(target, {
         type: "peer_message",
         sender: message.sender,
         recipient: target.workerId,
         text: message.body,
-        status: "delivered",
+        status: "received",
       });
     }
+    this.updatePeerMessageStatus(
+      registry.workers.get(message.sender),
+      message.senderEventSeq,
+      "delivered",
+    );
     const text = message.isNotice
       ? message.body
       : `[Message from ${formatPeerSender(registry.workers, message.sender)}]\n${message.body}`;

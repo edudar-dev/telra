@@ -199,7 +199,7 @@ const MULTILINE_TEXT_LINES = 4;
 const STREAM_TEXT_CASES = [
   { name: "applied steer text", selector: ".steer-text", type: "user_steer", status: "applied" },
   { name: "pending steer text", selector: ".steer-text", type: "user_steer", status: "pending" },
-  { name: "peer messages", selector: ".peer-body", type: "peer_message", status: "delivered" },
+  { name: "peer messages", selector: ".peer-body", type: "peer_message", status: "received" },
   { name: "error cards", selector: ".msg-card.error", type: "error", status: undefined },
 ] as const;
 
