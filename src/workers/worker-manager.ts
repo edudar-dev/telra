@@ -77,7 +77,8 @@ export class WorkerManager extends EventEmitter {
   private peers: PeerMessages;
   private focusSeq = 0;
   private focusConversationId: string | null = null;
-  private started = false;
+  /** Shared by concurrent `start` callers; null while stopped or after a failed startup. */
+  private startup: Promise<void> | null = null;
 
   constructor(options: WorkerManagerOptions = {}) {
     super();
@@ -144,16 +145,25 @@ export class WorkerManager extends EventEmitter {
     });
   }
 
-  async start(): Promise<void> {
-    if (this.started) return;
-    if (this.options.enableLoopbackMcp !== false) {
-      this.loopbackMcp = new LoopbackMcpServer(createBusHandlers(this.registry, this));
-      await this.loopbackMcp.start();
-    }
-    this.started = true;
+  start(): Promise<void> {
+    this.startup ??= this.startLoopbackMcp().catch((error: unknown) => {
+      this.startup = null;
+      throw error;
+    });
+    return this.startup;
+  }
+
+  private async startLoopbackMcp(): Promise<void> {
+    if (this.options.enableLoopbackMcp === false) return;
+    const server = new LoopbackMcpServer(createBusHandlers(this.registry, this));
+    await server.start();
+    this.loopbackMcp = server;
   }
 
   async shutdown(): Promise<void> {
+    // A server still starting would otherwise be left listening. A failure is for the
+    // `start` callers to report.
+    await this.startup?.catch(() => {});
     for (const worker of this.registry.workers.values()) {
       this.permissions.dropAll(worker);
       resolveAllWaiters(worker);
@@ -163,7 +173,7 @@ export class WorkerManager extends EventEmitter {
       await this.loopbackMcp.close();
       this.loopbackMcp = null;
     }
-    this.started = false;
+    this.startup = null;
   }
 
   /** Whether exiting now would lose a worker, its result or a message to `main`. */
