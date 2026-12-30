@@ -7,8 +7,8 @@ import path from "node:path";
 import { describe, it } from "node:test";
 import { daemonHttpRequest } from "../src/daemon-client.ts";
 import { startDaemon } from "../src/daemon.ts";
-import type { LoopbackMcpHandlers } from "../src/bus-tool-calls.ts";
-import { LoopbackMcpServer } from "../src/loopback-mcp.ts";
+import type { LoopbackMcpHandlers } from "../src/bus/bus-tool-calls.ts";
+import { LoopbackMcpServer } from "../src/bus/loopback-mcp.ts";
 import { MAX_REQUEST_BODY_BYTES, type RuntimeInfo } from "../src/types.ts";
 import { MCP_BIN } from "./helpers/worker-test-utils.ts";
 

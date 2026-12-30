@@ -7,7 +7,7 @@ import { describe, it } from "node:test";
 import { AcpTimeoutError } from "../src/acp-messages.ts";
 import { daemonHttpRequest } from "../src/daemon-client.ts";
 import { startDaemon } from "../src/daemon.ts";
-import { LoopbackMcpServer } from "../src/loopback-mcp.ts";
+import { LoopbackMcpServer } from "../src/bus/loopback-mcp.ts";
 
 const SLOW_SPAWN_ACP_SCRIPT = `
 const fs = require("node:fs");

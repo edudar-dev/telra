@@ -82,7 +82,7 @@ Inline permission request, model and thinking-effort picker, and the About dialo
    to `127.0.0.1` + Bearer token when `TELRA_TRANSPORT=tcp` or socket paths exceed 100
    bytes). Owns the warm `agy acp --sandbox` process (set
    `TELRA_PROCESS_PER_SESSION=1` or pass `--process-per-session` for crash isolation),
-   the loopback HTTP MCP bus (`src/loopback-mcp.ts`), and append-only worker event logs.
+   the loopback HTTP MCP bus (`src/bus/loopback-mcp.ts`), and append-only worker event logs.
    It exits by itself, stopping `agy acp`, once it has been idle for 30 minutes (see
    `TELRA_IDLE_TIMEOUT_MS`), and the next call starts a new one. Idle means no open
    worker (a finished one counts until it is closed), no message to `main` still

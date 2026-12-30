@@ -2,10 +2,10 @@ import crypto from "node:crypto";
 import http from "node:http";
 import { callBusTool, type BusConnection, type LoopbackMcpHandlers } from "./bus-tool-calls.ts";
 import { TELRA_BUS_TOOLS, TELRA_BUS_TOOLS_BY_NAME } from "./bus-tools.ts";
-import { negotiateProtocolVersion, STREAMABLE_HTTP_PROTOCOL_VERSIONS } from "./mcp-protocol.ts";
-import { readRequestBody } from "./request-body.ts";
-import { WorkerError } from "./types.ts";
-import { VERSION } from "./version.ts";
+import { negotiateProtocolVersion, STREAMABLE_HTTP_PROTOCOL_VERSIONS } from "../mcp-protocol.ts";
+import { readRequestBody } from "../request-body.ts";
+import { WorkerError } from "../types.ts";
+import { VERSION } from "../version.ts";
 
 const INVALID_REQUEST = -32600;
 const INTERNAL_ERROR = -32603;
