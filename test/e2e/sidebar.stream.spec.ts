@@ -433,3 +433,48 @@ test.describe("Telra sidebar stream updates", () => {
     harness.assertHealthy();
   });
 });
+
+test.describe("Telra sidebar code blocks", () => {
+  const LONG_LINE = `ISSUES: ${"the verdict sentence keeps going ".repeat(8)}`.trim();
+  const reply = (seq: number, text: string): MockEvent => ({
+    seq,
+    ts: TS,
+    type: "assistant_chunk",
+    text,
+  });
+  const fenced = (lang: string) => `\`\`\`${lang}\n${LONG_LINE}\n\`\`\`\n`;
+  const overflows = (pre: Element) => pre.scrollWidth > pre.clientWidth;
+
+  test("wraps an untagged block and scrolls a code block", async ({ page }) => {
+    const { harness } = await mountWorking(page, [reply(1, `${fenced("")}\n${fenced("ts")}`)]);
+    const blocks = harness.frame.locator(".code-block pre");
+
+    await expect(blocks).toHaveCount(2);
+    expect(await blocks.nth(0).evaluate(overflows)).toBe(false);
+    expect(await blocks.nth(1).evaluate(overflows)).toBe(true);
+    await harness.assertNoHorizontalOverflow();
+    harness.assertHealthy();
+  });
+
+  test("keeps the chosen wrapping while the reply streams", async ({ page }) => {
+    const { harness, deliver } = await mountWorking(page, [reply(1, fenced("ts"))]);
+    const block = harness.frame.locator(".code-block");
+    const toggle = block.getByRole("button", { name: "Wrap lines" });
+
+    await toggle.focus();
+    await page.keyboard.press("Enter");
+    await expect(toggle).toHaveAttribute("aria-pressed", "true");
+    expect(await block.locator("pre").evaluate(overflows)).toBe(false);
+
+    await deliver(reply(2, "\nDone."));
+
+    await expect(harness.frame.locator(".msg-assistant")).toContainText("Done.");
+    await expect(toggle).toHaveAttribute("aria-pressed", "true");
+    await expect(block).toHaveAttribute("data-wrap", "on");
+
+    await toggle.click();
+    await expect(block).toHaveAttribute("data-wrap", "off");
+    expect(await block.locator("pre").evaluate(overflows)).toBe(true);
+    harness.assertHealthy();
+  });
+});
