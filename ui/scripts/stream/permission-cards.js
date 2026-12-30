@@ -1,8 +1,26 @@
+// The tool call is part of the identity because an agent can reuse a request id.
+function permissionKey(workerId, perm) {
+  return `${workerId}:${perm.request_id}:${perm.tool_call_id}`;
+}
+
+// Call only with a request list the server returned for this worker: right after a tab switch the
+// list is empty because it has not arrived yet, not because the requests were resolved.
+function prunePermissionSelections(workerId, requests) {
+  const openWorkerIds = new Set(getOpenWorkers().map((w) => w.worker_id));
+  const liveKeys = new Set(requests.map((p) => permissionKey(workerId, p)));
+  for (const key of Array.from(state.permissionSelections.keys())) {
+    const ownerId = key.slice(0, key.indexOf(":"));
+    if (!openWorkerIds.has(ownerId) || (ownerId === workerId && !liveKeys.has(key))) {
+      state.permissionSelections.delete(key);
+    }
+  }
+}
+
 // Writes only requests not announced before, so that a re-render or a tab switch stays silent.
 function announcePermissions(worker) {
   const messages = [];
   for (const perm of state.pendingPermissions) {
-    const key = `${worker.worker_id}:${perm.request_id}:${perm.tool_call_id}`;
+    const key = permissionKey(worker.worker_id, perm);
     if (state.announcedPermissions.has(key)) continue;
     state.announcedPermissions.add(key);
     const display = parsePermissionDisplay(perm);
@@ -13,24 +31,11 @@ function announcePermissions(worker) {
 }
 
 function appendPermissionCards(frag, worker) {
-  // Prune stale selections for resolved permissions and closed/removed workers
-  const openWorkerIds = new Set(getOpenWorkers().map((w) => w.worker_id));
-  const permSelectionKey = (requestId) => `${worker.worker_id}:${requestId}`;
-  const livePermIds = new Set(state.pendingPermissions.map((p) => permSelectionKey(p.request_id)));
-  const workerPrefix = `${worker.worker_id}:`;
-  for (const key of Array.from(state.permissionSelections.keys())) {
-    const colonIdx = key.indexOf(":");
-    const ownerId = colonIdx >= 0 ? key.slice(0, colonIdx) : key;
-    if (!openWorkerIds.has(ownerId) || (key.startsWith(workerPrefix) && !livePermIds.has(key))) {
-      state.permissionSelections.delete(key);
-    }
-  }
-
   // Render live interactive permission cards at bottom of stream
   state.pendingPermissions.forEach((perm, permIdx) => {
     const display = parsePermissionDisplay(perm);
     const choices = buildPermissionChoices(perm, display);
-    const reqKey = permSelectionKey(perm.request_id);
+    const reqKey = permissionKey(worker.worker_id, perm);
     const titleId = `perm-title-${permIdx}`;
     const detailId = `perm-detail-${permIdx}`;
     const card = document.createElement("article");
