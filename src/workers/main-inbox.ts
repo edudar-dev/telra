@@ -9,6 +9,11 @@ import {
 export class MainInbox {
   private items: MainInboxMessage[] = [];
   private deliveredIds = new Set<string>();
+  private onChange: () => void;
+
+  constructor(onChange: () => void = () => {}) {
+    this.onChange = onChange;
+  }
 
   /** Oldest first. */
   get messages(): readonly MainInboxMessage[] {
@@ -21,10 +26,12 @@ export class MainInbox {
 
   add(message: MainInboxMessage): void {
     this.items.push(message);
+    this.onChange();
   }
 
   markDeliveredToWaiter(messageId: string): void {
     this.deliveredIds.add(messageId);
+    this.onChange();
   }
 
   hasUndelivered(): boolean {
@@ -39,6 +46,7 @@ export class MainInbox {
       if (clear) {
         for (const m of matching) this.deliveredIds.delete(m.id);
         this.items = this.items.filter((m) => m.conversation_id !== scope);
+        this.onChange();
       }
       return matching;
     }
@@ -46,6 +54,7 @@ export class MainInbox {
     if (clear) {
       this.items = [];
       this.deliveredIds.clear();
+      this.onChange();
     }
     return msgs;
   }
@@ -69,6 +78,7 @@ export class MainInbox {
         }
       }
       this.items = remainingInbox;
+      this.onChange();
     }
     const remaining = this.items.filter((m) => m.conversation_id === scope).length;
     return { acked_ids: ackedIds, remaining };
