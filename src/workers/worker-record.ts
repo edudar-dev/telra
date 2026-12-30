@@ -1,4 +1,4 @@
-import type { ContextUsage, PermissionOption, WorkerEvent, WorkerStatus } from "./types.ts";
+import type { ContextUsage, PermissionOption, WorkerEvent, WorkerStatus } from "../types.ts";
 
 export interface PendingPermissionInternal {
   requestId: string | number;

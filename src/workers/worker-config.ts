@@ -1,14 +1,14 @@
 // A worker's model, thought level and mode: checking a mode, and applying the three in order.
 
-import type { AcpClient } from "./acp/acp-client.ts";
-import { AcpTimeoutError } from "./acp/acp-messages.ts";
+import type { AcpClient } from "../acp/acp-client.ts";
+import { AcpTimeoutError } from "../acp/acp-messages.ts";
 import { createSpawnCancelledError } from "./spawn-cancellation.ts";
 import {
   extractOrderedConfigEntries,
   WorkerError,
   type WorkerConfigInput,
   type WorkerMode,
-} from "./types.ts";
+} from "../types.ts";
 import type { WorkerActivity } from "./worker-activity.ts";
 import { getModePermissiveness, MODE_PERMISSIVENESS } from "./worker-limits.ts";
 import type { WorkerRecord } from "./worker-record.ts";

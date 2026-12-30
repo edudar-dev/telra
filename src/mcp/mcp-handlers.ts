@@ -1,7 +1,7 @@
 import type { ClientAccess } from "./client-access.ts";
 import { daemonHttpRequest } from "../daemon/daemon-client.ts";
 import { ensureDaemonRunning } from "../daemon/daemon-launch.ts";
-import { boundWorkerResultPayload } from "../event-limits.ts";
+import { boundWorkerResultPayload } from "../workers/event-limits.ts";
 import { validateToolArguments } from "./mcp-schema.ts";
 import { TOOLS_BY_NAME } from "./mcp-tools.ts";
 import {
@@ -15,7 +15,7 @@ import {
   type WorkerSummary,
 } from "../types.ts";
 import { VERSION } from "../version.ts";
-import { toCompactWorkerSummaries } from "../worker-views.ts";
+import { toCompactWorkerSummaries } from "../workers/worker-views.ts";
 
 export function toCompactList(workers: WorkerSummary[]) {
   return toCompactWorkerSummaries(workers);

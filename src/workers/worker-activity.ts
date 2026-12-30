@@ -1,7 +1,7 @@
 // What a worker has done: its event log, its status, and the steer markers in the log.
 
 import { truncateEventFields } from "./event-limits.ts";
-import type { WorkerEvent, WorkerStatus } from "./types.ts";
+import type { WorkerEvent, WorkerStatus } from "../types.ts";
 import type { WorkerRecord } from "./worker-record.ts";
 
 export interface ActivityListener {

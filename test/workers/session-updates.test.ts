@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { applySessionUpdate } from "../../src/session-updates.ts";
+import { applySessionUpdate } from "../../src/workers/session-updates.ts";
 import type { WorkerEvent } from "../../src/types.ts";
-import type { WorkerRecord } from "../../src/worker-record.ts";
-import { buildWorkerResult } from "../../src/worker-views.ts";
+import type { WorkerRecord } from "../../src/workers/worker-record.ts";
+import { buildWorkerResult } from "../../src/workers/worker-views.ts";
 import { createManager, waitForStatus } from "../helpers/worker-test-utils.ts";
 
 function createWorkerFixture(): WorkerRecord {

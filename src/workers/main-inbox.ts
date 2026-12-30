@@ -4,7 +4,7 @@ import {
   normalizeConversationId,
   type AckMainMessagesResult,
   type MainInboxMessage,
-} from "./types.ts";
+} from "../types.ts";
 
 export class MainInbox {
   private items: MainInboxMessage[] = [];

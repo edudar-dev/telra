@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import { getSocketPath, writeRuntimeInfo } from "../../src/daemon/runtime.ts";
 import type { RuntimeInfo } from "../../src/types.ts";
-import type { WorkerTreeEntry } from "../../src/worker-tree.ts";
+import type { WorkerTreeEntry } from "../../src/workers/worker-tree.ts";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const CLI_ENTRY = path.resolve(__dirname, "../../bin/telra-ctl");

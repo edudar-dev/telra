@@ -1,4 +1,4 @@
-import type { WorkerEvent } from "./types.ts";
+import type { WorkerEvent } from "../types.ts";
 import type { ResolvedPeerRecipient, WorkerRecord } from "./worker-record.ts";
 
 export function extractMentionTokens(text: string): string[] {

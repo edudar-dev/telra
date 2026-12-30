@@ -3,7 +3,7 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import { WorkerError, type WorkerMode } from "./types.ts";
+import { WorkerError, type WorkerMode } from "../types.ts";
 import type { WorkerRecord } from "./worker-record.ts";
 
 export const MODE_PERMISSIVENESS: Record<WorkerMode, number> = {

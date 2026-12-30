@@ -6,7 +6,7 @@ import {
   DEFAULT_MAX_AUTO_MENTION_HOPS,
   type MainInboxMessage,
   type PostMessageResult,
-} from "./types.ts";
+} from "../types.ts";
 import type { WorkerActivity } from "./worker-activity.ts";
 import { formatCompletionNotice, isMorePermissive } from "./worker-limits.ts";
 import { dispatchAutoMentions, formatPeerSender, resolvePeerRecipient } from "./worker-mentions.ts";
