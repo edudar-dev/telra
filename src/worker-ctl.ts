@@ -1,9 +1,6 @@
-import {
-  daemonHttpRequest,
-  ensureDaemonRunning,
-  readRuntimeInfo,
-  syncLsConnectionFromEnv,
-} from "./runtime.ts";
+import { daemonHttpRequest, syncLsConnectionFromEnv } from "./daemon-client.ts";
+import { ensureDaemonRunning } from "./daemon-launch.ts";
+import { readRuntimeInfo } from "./runtime.ts";
 import type { WaitMode } from "./types.ts";
 import { formatWorkerTree, type WorkerTreeEntry } from "./worker-tree.ts";
 

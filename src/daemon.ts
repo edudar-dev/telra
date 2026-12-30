@@ -6,20 +6,22 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { AcpTimeoutError } from "./acp-client.ts";
 import { ConversationArchiveWatcher, normalizeLoopbackLsUrl } from "./archive-watcher.ts";
+import {
+  type FileLockHandle,
+  isLiveLockHeld,
+  readLockFile,
+  tryAcquireFileLock,
+} from "./file-lock.ts";
 import { IdleTimer, resolveIdleTimeoutMs } from "./idle-timer.ts";
 import { readRequestBody } from "./request-body.ts";
 import {
   DaemonAlreadyRunningError,
-  type FileLockHandle,
   ensurePrivateDir,
   getDaemonLockPath,
   getRuntimeDir,
   getSocketPath,
-  isLiveLockHeld,
-  readLockFile,
   readRuntimeInfo,
   removeRuntimeInfo,
-  tryAcquireFileLock,
   writeRuntimeInfo,
 } from "./runtime.ts";
 import {

@@ -4,14 +4,11 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
+import { daemonHttpRequest } from "../src/daemon-client.ts";
+import { ensureDaemonRunning } from "../src/daemon-launch.ts";
 import { startDaemon } from "../src/daemon.ts";
 import { buildHookOutput } from "../src/hook.ts";
-import {
-  daemonHttpRequest,
-  ensureDaemonRunning,
-  readRuntimeInfo,
-  writeRuntimeInfo,
-} from "../src/runtime.ts";
+import { readRuntimeInfo, writeRuntimeInfo } from "../src/runtime.ts";
 import {
   MOCK_ACP,
   runCtl,

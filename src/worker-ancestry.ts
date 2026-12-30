@@ -1,7 +1,9 @@
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import { daemonHttpRequest, isProcessAlive, readRuntimeInfo } from "./runtime.ts";
+import { daemonHttpRequest } from "./daemon-client.ts";
+import { isProcessAlive } from "./file-lock.ts";
+import { readRuntimeInfo } from "./runtime.ts";
 
 const DAEMON_PROBE_TIMEOUT_MS = 5_000;
 const PROCESS_LIST_TIMEOUT_MS = 10_000;

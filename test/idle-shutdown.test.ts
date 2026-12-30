@@ -5,14 +5,14 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, it, mock } from "node:test";
 import { pathToFileURL } from "node:url";
+import { daemonHttpRequest } from "../src/daemon-client.ts";
+import { ensureDaemonRunning } from "../src/daemon-launch.ts";
 import { type RunningDaemon, startDaemon } from "../src/daemon.ts";
+import { isProcessAlive } from "../src/file-lock.ts";
 import {
-  daemonHttpRequest,
-  ensureDaemonRunning,
   getDaemonLockPath,
   getRuntimeFilePath,
   getSocketPath,
-  isProcessAlive,
   writeRuntimeInfo,
 } from "../src/runtime.ts";
 import { createManager, MOCK_ACP, waitForStatus } from "./helpers/worker-test-utils.ts";
