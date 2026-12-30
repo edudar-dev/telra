@@ -19,6 +19,22 @@ export interface ToolInputSchema {
   additionalProperties?: false;
 }
 
+export type OutputType = "object" | "array" | "string" | "number" | "integer" | "boolean" | "null";
+
+/** The part of JSON Schema that the published result shapes need. */
+export interface OutputSchema {
+  type: OutputType | readonly OutputType[];
+  properties?: Record<string, OutputSchema>;
+  required?: readonly string[];
+  items?: OutputSchema;
+  enum?: readonly string[];
+  /** Alternative sets of further required properties, one of which a result carries. */
+  anyOf?: readonly { required: readonly string[] }[];
+}
+
+/** MCP requires the root of an outputSchema to be an object. */
+export type ToolOutputSchema = OutputSchema & { type: "object" };
+
 /** MCP hints about what calling a tool does. All are stated, since the defaults assume the worst. */
 export interface ToolAnnotations {
   readOnlyHint: boolean;
@@ -33,6 +49,7 @@ export interface ToolDefinition {
   description: string;
   inputSchema: ToolInputSchema;
   annotations?: ToolAnnotations;
+  outputSchema?: ToolOutputSchema;
   _meta?: Record<string, unknown>;
 }
 

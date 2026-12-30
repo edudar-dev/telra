@@ -6,6 +6,7 @@ import {
   createManager,
   runBusCall,
   waitForStatus,
+  errorOf,
 } from "../helpers/worker-test-utils.ts";
 
 describe("Nested worker spawning and management via telra_bus", () => {
@@ -45,14 +46,8 @@ describe("Nested worker spawning and management via telra_bus", () => {
         conversation_id: "conv-spoofed",
       });
       assert.equal(spoofRpc.result?.isError, true);
-      assert.equal(
-        (spoofRpc.result?.structuredContent?.error as { code?: string })?.code,
-        "INVALID_INPUT",
-      );
-      assert.match(
-        (spoofRpc.result?.structuredContent?.error as { message?: string })?.message ?? "",
-        /conversation_id/,
-      );
+      assert.equal(errorOf(spoofRpc.result)?.code, "INVALID_INPUT");
+      assert.match(errorOf(spoofRpc.result)?.message ?? "", /conversation_id/);
       assert.equal(manager.listWorkers("conv-nested").length, 1);
 
       // Spawn a child worker via telra_bus
@@ -198,29 +193,20 @@ describe("Nested worker spawning and management via telra_bus", () => {
         worker_id: workerB.worker_id,
       });
       assert.equal(getB.result?.isError, true);
-      assert.equal(
-        (getB.result?.structuredContent?.error as { code?: string })?.code,
-        "WORKER_NOT_FOUND",
-      );
+      assert.equal(errorOf(getB.result)?.code, "WORKER_NOT_FOUND");
 
       const followUpB = await runBusCall(manager, workerA.worker_id, "conv-A", "follow_up_worker", {
         worker_id: workerB.worker_id,
         prompt: "hijack",
       });
       assert.equal(followUpB.result?.isError, true);
-      assert.equal(
-        (followUpB.result?.structuredContent?.error as { code?: string })?.code,
-        "WORKER_NOT_FOUND",
-      );
+      assert.equal(errorOf(followUpB.result)?.code, "WORKER_NOT_FOUND");
 
       const closeB = await runBusCall(manager, workerA.worker_id, "conv-A", "close_worker", {
         worker_id: workerB.worker_id,
       });
       assert.equal(closeB.result?.isError, true);
-      assert.equal(
-        (closeB.result?.structuredContent?.error as { code?: string })?.code,
-        "WORKER_NOT_FOUND",
-      );
+      assert.equal(errorOf(closeB.result)?.code, "WORKER_NOT_FOUND");
 
       // workerB remains untouched and idle
       assert.equal(manager.getWorkerResult(workerB.worker_id, undefined, "conv-B").status, "idle");
@@ -294,10 +280,7 @@ describe("Nested worker spawning and management via telra_bus", () => {
         },
       );
       assert.equal(selfFollowUp.result?.isError, true);
-      assert.equal(
-        (selfFollowUp.result?.structuredContent?.error as { code?: string })?.code,
-        "INVALID_INPUT",
-      );
+      assert.equal(errorOf(selfFollowUp.result)?.code, "INVALID_INPUT");
 
       const selfInterrupt = await runBusCall(
         manager,
@@ -311,10 +294,7 @@ describe("Nested worker spawning and management via telra_bus", () => {
         },
       );
       assert.equal(selfInterrupt.result?.isError, true);
-      assert.equal(
-        (selfInterrupt.result?.structuredContent?.error as { code?: string })?.code,
-        "INVALID_INPUT",
-      );
+      assert.equal(errorOf(selfInterrupt.result)?.code, "INVALID_INPUT");
     } finally {
       await manager.shutdown();
     }
