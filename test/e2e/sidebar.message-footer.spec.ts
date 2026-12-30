@@ -112,7 +112,16 @@ test.describe("Telra sidebar message footers", () => {
     await expect(prompt).toHaveCSS("opacity", "1");
     await expect(older).toHaveCSS("opacity", "0");
 
-    await older.getByRole("button").focus();
+    // A hidden age stays out of text selected across messages.
+    await expect(older.locator("time")).toHaveCSS("user-select", "none");
+
+    // A click leaves focus behind, which must not hold the row open; keyboard focus does.
+    const copy = older.getByRole("button");
+    await copy.click();
+    await latest.hover();
+    await expect(older).toHaveCSS("opacity", "0");
+    await copy.press("Tab");
+    await harness.frame.locator(":focus").press("Shift+Tab");
     await expect(older).toHaveCSS("opacity", "1");
     harness.assertHealthy();
   });
