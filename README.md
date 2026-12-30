@@ -186,6 +186,8 @@ are not offered them.
 
 Each worker's tools. They act within the worker's own conversation and take no
 `conversation_id`.
+Like `telra_workers`, the server answers both MCP revision 2026-07-28 and earlier
+revisions that start with `initialize`.
 
 Calls to these tools never wait for permission, in any mode: Telra allows each one once
 and records it in the worker's events, and the limits below still apply. Each worker's

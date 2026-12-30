@@ -26,10 +26,10 @@ export function negotiateProtocolVersion(
 // Revisions without a handshake: every request names its own version and capabilities.
 export const STATELESS_PROTOCOL_VERSIONS = ["2026-07-28"] as const;
 
-const INVALID_PARAMS = -32602;
+export const INVALID_PARAMS = -32602;
 const UNSUPPORTED_PROTOCOL_VERSION = -32022;
 
-const VERSION_KEY = "io.modelcontextprotocol/protocolVersion";
+export const PROTOCOL_VERSION_META_KEY = "io.modelcontextprotocol/protocolVersion";
 const CAPABILITIES_KEY = "io.modelcontextprotocol/clientCapabilities";
 const SERVER_INFO_KEY = "io.modelcontextprotocol/serverInfo";
 
@@ -49,7 +49,7 @@ export interface RpcError {
   data?: Record<string, unknown>;
 }
 
-/** How a `telra_workers` request is to be served, judged from the request alone. */
+/** How a request is to be served, judged from its body alone. */
 export type RequestEnvelope =
   | { era: "handshake" }
   | { era: "stateless"; clientCapabilities: Record<string, unknown> }
@@ -75,13 +75,13 @@ export function readRequestEnvelope(
   params: Record<string, unknown>,
 ): RequestEnvelope {
   const meta = isRecord(params._meta) ? params._meta : {};
-  if (method !== "server/discover" && !Object.hasOwn(meta, VERSION_KEY)) {
+  if (method !== "server/discover" && !Object.hasOwn(meta, PROTOCOL_VERSION_META_KEY)) {
     return { era: "handshake" };
   }
 
-  const version = meta[VERSION_KEY];
+  const version = meta[PROTOCOL_VERSION_META_KEY];
   if (typeof version !== "string") {
-    return invalidMeta(VERSION_KEY);
+    return invalidMeta(PROTOCOL_VERSION_META_KEY);
   }
   const supported: readonly string[] = STATELESS_PROTOCOL_VERSIONS;
   if (!supported.includes(version)) {

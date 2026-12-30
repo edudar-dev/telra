@@ -10,6 +10,7 @@ import { findVersionMismatches } from "../../scripts/release/check-version.ts";
 import { assembleSidebarHtml } from "../../src/sidebar-html.ts";
 import { resolveBuildInfo, VERSION } from "../../src/version.ts";
 import { createSidebarHarness } from "../helpers/sidebar-harness.ts";
+import { isolatedMcpEnv } from "../helpers/worker-test-utils.ts";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const packageVersion = (
@@ -31,6 +32,21 @@ function makeRoot(versions: { pkg: string; plugin: string; lock: string }): stri
     packages: { "": { version: versions.lock } },
   });
   return dir;
+}
+
+/** Sends `requests` to the MCP server and returns its output once it exits. */
+function runMcpServer(requests: unknown[], extraEnv?: Record<string, string>): string {
+  const { env, removeRuntimeDir } = isolatedMcpEnv(extraEnv);
+  try {
+    return execFileSync(process.execPath, [path.join(ROOT, "src/mcp-server.ts")], {
+      env,
+      input: `${requests.map((r) => JSON.stringify(r)).join("\n")}\n`,
+      encoding: "utf8",
+      timeout: 10_000,
+    });
+  } finally {
+    removeRuntimeDir();
+  }
 }
 
 after(() => {
@@ -157,11 +173,7 @@ describe("release version", () => {
 
   it("is reported by the MCP server", () => {
     const request = { jsonrpc: "2.0", id: 1, method: "initialize", params: {} };
-    const output = execFileSync(process.execPath, [path.join(ROOT, "src/mcp-server.ts")], {
-      input: `${JSON.stringify(request)}\n`,
-      encoding: "utf8",
-      timeout: 10_000,
-    });
+    const output = runMcpServer([request]);
     const reply = JSON.parse(output) as { result: { serverInfo: { version: string } } };
     assert.equal(reply.result.serverInfo.version, displayedVersion);
   });
@@ -201,8 +213,9 @@ describe("release version", () => {
     const initialHtml = "<!doctype html><html><body>v1-snapshot</body></html>";
     fs.writeFileSync(sidebarFile, initialHtml);
 
+    const { env, removeRuntimeDir } = isolatedMcpEnv({ TELRA_SIDEBAR_HTML: sidebarFile });
     const child = spawn(process.execPath, [path.join(ROOT, "src/mcp-server.ts")], {
-      env: { ...process.env, TELRA_SIDEBAR_HTML: sidebarFile },
+      env,
       stdio: ["pipe", "pipe", "inherit"],
     });
     const rl = readline.createInterface({ input: child.stdout });
@@ -235,6 +248,7 @@ describe("release version", () => {
       const killer = setTimeout(() => child.kill(), 2000);
       await closed;
       clearTimeout(killer);
+      removeRuntimeDir();
     }
   });
 
@@ -249,12 +263,7 @@ describe("release version", () => {
         params: { uri: "ui://telra/sidebar.html" },
       },
     ];
-    const output = execFileSync(process.execPath, [path.join(ROOT, "src/mcp-server.ts")], {
-      env: { ...process.env, TELRA_SIDEBAR_HTML: missing },
-      input: `${requests.map((r) => JSON.stringify(r)).join("\n")}\n`,
-      encoding: "utf8",
-      timeout: 10_000,
-    });
+    const output = runMcpServer(requests, { TELRA_SIDEBAR_HTML: missing });
     const replies = output
       .trim()
       .split("\n")
