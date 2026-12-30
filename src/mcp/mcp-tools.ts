@@ -209,13 +209,14 @@ export const TOOLS: ToolDefinition[] = [
         conversation_id: CONVERSATION_ID_PROP,
         worker_id: {
           type: "string",
-          description: "Worker whose events to fetch; defaults to the one fetched last.",
+          description: "Worker whose events to fetch; defaults to the active worker.",
         },
         since_seq: {
           type: "integer",
           minimum: 0,
           default: 0,
-          description: "Return only the worker's events after this sequence number.",
+          description:
+            "Return only events after this sequence number; ignored unless worker_id is given.",
         },
       },
       additionalProperties: false,
