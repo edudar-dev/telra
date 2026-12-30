@@ -91,19 +91,19 @@ export function waitForWorkerEvent(
     }
   }
 
-  if (inbox.messages.length > 0) {
-    const matching = inbox.messages.find(
-      (m) =>
-        (!hasConvFilter || m.conversation_id === scope) && (!watchIds || watchIds.has(m.sender)),
-    );
-    if (matching) {
-      inbox.markDeliveredToWaiter(matching.id);
-      return Promise.resolve({
-        reason: "main_message",
-        message: matching,
-        workers: listScoped(),
-      });
-    }
+  const matching = inbox.messages.find(
+    (m) =>
+      !inbox.waiterDeliveredIds.has(m.id) &&
+      (!hasConvFilter || m.conversation_id === scope) &&
+      (!watchIds || watchIds.has(m.sender)),
+  );
+  if (matching) {
+    inbox.markDeliveredToWaiter(matching.id);
+    return Promise.resolve({
+      reason: "main_message",
+      message: matching,
+      workers: listScoped(),
+    });
   }
 
   if (mode === "any") {
