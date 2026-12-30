@@ -105,6 +105,27 @@ describe("LoopbackMcpServer Streamable HTTP compliance", () => {
     }
   });
 
+  it("serves a handshake client that sends its protocol version header", async () => {
+    const bus = createTestBus();
+    const url = await bus.start();
+    const token = bus.registerWorker("w-1");
+    try {
+      for (const version of ["2025-11-25", "2025-06-18"]) {
+        const res = await fetch(url, {
+          method: "POST",
+          headers: { Authorization: `Bearer ${token}`, "MCP-Protocol-Version": version },
+          body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
+        });
+        assert.equal(res.status, 200, version);
+        const json = (await res.json()) as { result?: { tools?: unknown[] } };
+        assert.ok(json.result?.tools?.length, version);
+        assert.equal("resultType" in (json.result ?? {}), false, version);
+      }
+    } finally {
+      await bus.close();
+    }
+  });
+
   it("negotiates Streamable HTTP protocol versions on initialize", async () => {
     const bus = createTestBus();
     const url = await bus.start();
