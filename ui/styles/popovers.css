@@ -345,19 +345,6 @@
   font-weight: 500;
   color: var(--text-tertiary);
 }
-.popover-back {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  background: transparent;
-  border: none;
-  padding: 0;
-  font-size: 12px;
-  font-weight: 500;
-  color: var(--text-secondary);
-  cursor: pointer;
-}
-.popover-back:hover { color: var(--text-primary); }
 
 .popover-row {
   display: flex;

@@ -432,10 +432,3 @@ details.tool summary:hover {
   margin: 0 -10px;
   padding: 0 10px;
 }
-
-.status-line {
-  font-size: 10.5px;
-  color: var(--text-tertiary);
-  text-align: center;
-  padding: 2px 0;
-}
