@@ -31,7 +31,8 @@
 .composer textarea {
   width: 100%;
   min-height: 44px;
-  max-height: 140px;
+  max-height: 25vh;
+  field-sizing: content;
   resize: none;
   background: transparent;
   color: var(--text-primary);
@@ -41,6 +42,10 @@
   font-size: var(--text-md);
   line-height: 1.45;
   outline: none;
+}
+/* Content sizing would otherwise grow an empty input around a long, wrapping placeholder. */
+.composer textarea:placeholder-shown {
+  field-sizing: fixed;
 }
 .composer textarea::placeholder {
   color: var(--text-tertiary);
