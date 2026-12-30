@@ -266,7 +266,8 @@ and no request in progress. A server already running keeps using the daemon that
 it. Only a daemon started from the same folder whose version or build ID differs is
 replaced; uncommitted edits to a linked checkout change neither. A busy daemon, and one
 from v0.1.0 or earlier, keeps running the old code until it exits when idle. To switch to
-the new one right away, stop it (this ends running workers):
+the new one right away, stop it. This interrupts running turns; the workers come back with
+the next daemon, if both builds save them.
 
 macOS / Linux:
 
@@ -296,6 +297,10 @@ Windows (PowerShell):
 & "$env:USERPROFILE\.gemini\config\plugins\telra\bin\telra-ctl.cmd" stop-daemon
 agy plugin uninstall telra
 ```
+
+Saved workers, with their prompts, answers and tool output, stay in `~/.telra` (on
+Windows `%USERPROFILE%\.telra`), or in `TELRA_STATE_DIR` if you set it. Delete that folder
+to remove them.
 
 ## Working on the plugin
 
