@@ -1,6 +1,7 @@
 import type http from "node:http";
 import { AcpTimeoutError } from "../acp/acp-messages.ts";
 import { type ConversationArchiveWatcher, normalizeLoopbackLsUrl } from "./archive-watcher.ts";
+import type { BuildIdentity } from "./daemon-build.ts";
 import type { IdleTimer } from "./idle-timer.ts";
 import { readRequestBody } from "../request-body.ts";
 import {
@@ -10,7 +11,6 @@ import {
   type WorkerConfigInput,
   WorkerError,
 } from "../types.ts";
-import { VERSION } from "../version.ts";
 import type { WorkerManager } from "../workers/worker-manager.ts";
 
 /** Lets the reply to `/shutdown` leave before the daemon stops listening. */
@@ -22,7 +22,10 @@ export interface ServedDaemon {
   manager: WorkerManager;
   archiveWatcher: ConversationArchiveWatcher;
   startedAt: string;
+  build: BuildIdentity;
   processPerSession: boolean;
+  /** No worker or message to lose, and no request but the one being answered. */
+  isIdle: () => boolean;
   shutdown: () => void;
 }
 
@@ -102,12 +105,14 @@ function queryParam(url: URL, name: string): string | undefined {
 
 function health(
   _: RouteRequest,
-  { manager, archiveWatcher, startedAt, processPerSession }: ServedDaemon,
+  { manager, archiveWatcher, startedAt, build, processPerSession }: ServedDaemon,
 ) {
   return {
     ok: true,
     pid: process.pid,
-    version: VERSION,
+    version: build.version,
+    build_id: build.buildId,
+    install_root: build.installRoot,
     started_at: startedAt,
     process_per_session: processPerSession,
     loopback_mcp_url: manager.loopbackMcpUrl,
@@ -260,7 +265,7 @@ function listWorkers({ url }: RouteRequest, { manager }: ServedDaemon) {
   return { workers: manager.listWorkers(conversationId, { strict }) };
 }
 
-function pollEvents({ url }: RouteRequest, { manager, startedAt }: ServedDaemon) {
+function pollEvents({ url }: RouteRequest, { manager, startedAt, build }: ServedDaemon) {
   const workerId = queryParam(url, "worker_id");
   const sinceSeqRaw = Number(queryParam(url, "since_seq") ?? "0");
   const sinceSeq = Number.isFinite(sinceSeqRaw) ? sinceSeqRaw : 0;
@@ -270,7 +275,7 @@ function pollEvents({ url }: RouteRequest, { manager, startedAt }: ServedDaemon)
   }
   const diagnostics = {
     daemon_ok: true,
-    daemon_version: VERSION,
+    daemon_version: build.version,
     daemon_pid: process.pid,
     daemon_started_at: startedAt,
   };
@@ -343,6 +348,15 @@ function shutdown(_: RouteRequest, daemon: ServedDaemon) {
   return { ok: true };
 }
 
+/** Stops before replying, so that no later request can add work that would be lost. */
+function shutdownIfIdle({ res }: RouteRequest, daemon: ServedDaemon) {
+  if (!daemon.isIdle()) return { stopping: false };
+  // A kept-alive connection would hold the closing server, and so the process, open.
+  res.setHeader("Connection", "close");
+  daemon.shutdown();
+  return { stopping: true };
+}
+
 const ROUTES: ReadonlyMap<string, Route> = new Map<string, Route>([
   ["GET /health", health],
   ["POST /archive-watcher/config", configureArchiveWatcher],
@@ -361,6 +375,7 @@ const ROUTES: ReadonlyMap<string, Route> = new Map<string, Route>([
   ["POST /main-messages/pop", popMainMessages],
   ["POST /main-messages/ack", ackMainMessages],
   ["POST /shutdown", shutdown],
+  ["POST /shutdown-if-idle", shutdownIfIdle],
 ]);
 
 export function createRequestHandler({

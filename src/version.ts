@@ -106,3 +106,6 @@ export function getBuildInfo(): BuildInfo {
 
 /** The version the running product reports, resolved once at startup. */
 export const VERSION: string = getBuildInfo().version;
+
+/** The folder this copy of the plugin runs from, with links resolved. */
+export const INSTALL_ROOT: string = canonicalPath(REPO_ROOT);
