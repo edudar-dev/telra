@@ -1,3 +1,4 @@
+import { copyText } from "./clipboard.js";
 import { POLL_ERROR_THRESHOLD } from "./constants.js";
 import { formatInitErrorWarning, formatRelativeTime } from "./format.js";
 
@@ -320,28 +321,6 @@ function closeAboutDialog() {
   }
 }
 
-function legacyCopyText(text) {
-  if (typeof document.createElement !== "function" || typeof document.execCommand !== "function") {
-    return false;
-  }
-  const previousFocus = document.activeElement;
-  const field = document.createElement("textarea");
-  field.value = text;
-  field.setAttribute("readonly", "");
-  field.style.cssText = "position:fixed;inset-block-start:0;opacity:0";
-  // showModal() makes the rest of the page inert, so the field must live inside the dialog.
-  els.aboutDialog.appendChild(field);
-  field.select();
-  try {
-    return document.execCommand("copy");
-  } finally {
-    field.remove();
-    if (previousFocus && typeof previousFocus.focus === "function") {
-      previousFocus.focus({ preventScroll: true });
-    }
-  }
-}
-
 function reportCopyStatus(ok) {
   const btn = els.aboutCopyBtn;
   const status = els.aboutCopyStatus;
@@ -376,20 +355,8 @@ function reportCopyStatus(ok) {
 
 async function copyDiagnostics() {
   const text = formatDiagnosticsMarkdown(getCurrentDiagnosticsSnapshot());
-  try {
-    if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
-      await navigator.clipboard.writeText(text);
-    } else if (!legacyCopyText(text)) {
-      throw new Error("Clipboard unavailable");
-    }
-    reportCopyStatus(true);
-  } catch {
-    if (legacyCopyText(text)) {
-      reportCopyStatus(true);
-    } else {
-      reportCopyStatus(false);
-    }
-  }
+  // showModal() makes the rest of the page inert, so the fallback field must be in the dialog.
+  reportCopyStatus(await copyText(text, { host: els.aboutDialog }));
 }
 
 function wireAboutDialog() {

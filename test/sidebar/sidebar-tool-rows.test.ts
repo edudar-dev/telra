@@ -142,8 +142,9 @@ describe("sidebar tool rows", () => {
     });
 
     const updatedRoot = stream.children ?? [];
-    assert.equal(updatedRoot.length, 2); // work-group + assistant message (no empty trailing work-group)
+    assert.equal(updatedRoot.length, 3); // work-group, assistant message, footer; no empty trailing group
     assert.equal(updatedRoot[1]?.className, "msg-assistant md");
+    assert.equal(updatedRoot[2]?.className, "msg-footer from-assistant latest");
     const updatedRows = updatedRoot[0]?.children[1]?.children ?? [];
     assert.equal(updatedRows.length, 4);
     assert.match(updatedRows[1]?.innerHTML ?? "", /<span class="tool-status">failed<\/span>/);
@@ -305,7 +306,7 @@ describe("sidebar tool rows", () => {
       }>;
     };
     const rootChildren = stream.children ?? [];
-    assert.equal(rootChildren.length, 2); // 1 work-group + 1 assistant message
+    assert.equal(rootChildren.length, 3); // 1 work-group + 1 assistant message and its footer
     assert.equal(rootChildren[0]?.className, "work-group");
     assert.equal(rootChildren[1]?.className, "msg-assistant md");
     assert.match(rootChildren[1]?.innerHTML ?? "", /First part second part\./);

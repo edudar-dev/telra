@@ -1,0 +1,74 @@
+/* Age and copy action under a prompt or a response. */
+.msg-footer {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  /* Takes back part of the stream gap, so the row reads as belonging to the message above. */
+  margin-top: -4px;
+  color: var(--text-tertiary);
+  font-size: var(--text-xs);
+  line-height: var(--text-xs-lh);
+  font-variant-numeric: tabular-nums;
+  /* Hidden until wanted, but keeping its space so that nothing moves when it shows. */
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+.msg-footer.latest,
+.msg-footer:hover,
+.msg-footer:has(:focus-visible),
+.msg-card.user:hover + .msg-footer,
+.msg-assistant:hover + .msg-footer {
+  opacity: 1;
+}
+/* A hidden age must not turn up in text copied across messages. The footer itself stays
+   selectable for the copy fallback, which selects a field inside it. */
+.msg-footer time {
+  user-select: none;
+}
+/* A touch screen has no hover to reveal it with. */
+@media (hover: none) {
+  .msg-footer {
+    opacity: 1;
+  }
+}
+.msg-footer.from-user {
+  align-self: flex-end;
+  /* The prompt bubble has a margin of its own on top of the gap. */
+  margin-top: -8px;
+}
+.msg-footer.from-assistant {
+  align-self: flex-start;
+}
+
+.msg-copy {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  inline-size: 24px;
+  block-size: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+.msg-copy:hover {
+  background: var(--bg-tertiary);
+  color: var(--text-primary);
+}
+.msg-copy svg {
+  width: 13px;
+  height: 13px;
+}
+.msg-copy .icon-check,
+.msg-copy[data-copied] .icon-copy {
+  display: none;
+}
+.msg-copy[data-copied] .icon-check {
+  display: inline-block;
+  color: var(--success);
+}
+.msg-copy[data-failed] {
+  color: var(--danger);
+}
