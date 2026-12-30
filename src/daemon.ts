@@ -16,13 +16,7 @@ import {
   removeRuntimeInfo,
   writeRuntimeInfo,
 } from "./runtime.ts";
-import {
-  VALID_WAIT_MODES,
-  WorkerError,
-  type RuntimeInfo,
-  type WaitMode,
-  type WorkerConfigInput,
-} from "./types.ts";
+import { VALID_WAIT_MODES, WorkerError, type RuntimeInfo, type WaitMode } from "./types.ts";
 import { VERSION } from "./version.ts";
 import { WorkerManager, type WorkerManagerOptions } from "./worker-manager.ts";
 
@@ -255,89 +249,6 @@ async function startDaemonWithLock(
           ? (url.searchParams.get("conversation_id") ?? "")
           : undefined;
         sendJson(res, 200, { workers: manager.listWorkers(conversationId, { strict }) });
-        return;
-      }
-
-      if (req.method === "POST" && url.pathname === "/workers/follow-up") {
-        const body = await readJsonBody(req);
-        const workerId = String(body.worker_id ?? "");
-        const prompt = String(body.prompt ?? "");
-        const interrupt = Boolean(body.interrupt);
-        const conversationId =
-          typeof body.conversation_id === "string" ? body.conversation_id : undefined;
-        if (!workerId || !prompt) {
-          throw new WorkerError(
-            "INVALID_INPUT",
-            "worker_id and prompt are required",
-            undefined,
-            400,
-          );
-        }
-        const result = await manager.followUpWorker(workerId, prompt, interrupt, conversationId);
-        sendJson(res, 200, result);
-        return;
-      }
-
-      if (req.method === "POST" && url.pathname === "/workers/permission") {
-        const body = await readJsonBody(req);
-        const workerId = String(body.worker_id ?? "");
-        const requestId = body.request_id as string | number;
-        const decision = String(body.decision ?? "deny");
-        const conversationId =
-          typeof body.conversation_id === "string" ? body.conversation_id : undefined;
-        if (!workerId || requestId === undefined || requestId === null) {
-          throw new WorkerError(
-            "INVALID_INPUT",
-            "worker_id and request_id are required",
-            undefined,
-            400,
-          );
-        }
-        const result = manager.resolvePermission(workerId, requestId, decision, conversationId);
-        sendJson(res, 200, result);
-        return;
-      }
-
-      if (req.method === "POST" && url.pathname === "/workers/config") {
-        const body = await readJsonBody(req);
-        const workerId = String(body.worker_id ?? "");
-        const conversationId =
-          typeof body.conversation_id === "string" ? body.conversation_id : undefined;
-        if (!workerId) {
-          throw new WorkerError("INVALID_INPUT", "worker_id is required", undefined, 400);
-        }
-        const config: WorkerConfigInput = {
-          model: typeof body.model === "string" ? body.model : undefined,
-          thought_level: typeof body.thought_level === "string" ? body.thought_level : undefined,
-          mode: body.mode as string | undefined,
-        };
-        const result = await manager.setWorkerConfig(workerId, config, conversationId);
-        sendJson(res, 200, result);
-        return;
-      }
-
-      if (req.method === "POST" && url.pathname === "/workers/close") {
-        const body = await readJsonBody(req);
-        const workerId = String(body.worker_id ?? "");
-        const conversationId =
-          typeof body.conversation_id === "string" ? body.conversation_id : undefined;
-        if (!workerId) {
-          throw new WorkerError("INVALID_INPUT", "worker_id is required", undefined, 400);
-        }
-        const result = await manager.closeWorker(workerId, conversationId);
-        sendJson(res, 200, result);
-        return;
-      }
-
-      if (req.method === "POST" && url.pathname === "/conversations/close") {
-        const body = await readJsonBody(req);
-        const conversationId =
-          typeof body.conversation_id === "string" ? body.conversation_id.trim() : "";
-        if (!conversationId) {
-          throw new WorkerError("INVALID_INPUT", "conversation_id is required", undefined, 400);
-        }
-        const result = manager.closeConversation(conversationId);
-        sendJson(res, 200, result);
         return;
       }
 

@@ -1,7 +1,7 @@
 import type http from "node:http";
 import { AcpTimeoutError } from "./acp-client.ts";
 import { readRequestBody } from "./request-body.ts";
-import { type SpawnWorkerInput, WorkerError } from "./types.ts";
+import { type SpawnWorkerInput, type WorkerConfigInput, WorkerError } from "./types.ts";
 import type { WorkerManager } from "./worker-manager.ts";
 
 /** What the endpoints act on. */
@@ -67,6 +67,11 @@ function optionalString(value: unknown): string | undefined {
   return typeof value === "string" ? value : undefined;
 }
 
+/** A string without surrounding space; empty for any other value. */
+function trimmedString(value: unknown): string {
+  return typeof value === "string" ? value.trim() : "";
+}
+
 async function spawnWorker({ req, res }: RouteRequest, { manager }: ServedDaemon) {
   const body = await readJsonBody(req);
   if (typeof body.prompt !== "string" || !body.prompt.trim()) {
@@ -127,10 +132,73 @@ async function interruptWorker({ req }: RouteRequest, { manager }: ServedDaemon)
   return manager.interruptWorker(workerId, prompt, conversationId);
 }
 
+async function followUpWorker({ req }: RouteRequest, { manager }: ServedDaemon) {
+  const body = await readJsonBody(req);
+  const workerId = stringOrEmpty(body.worker_id);
+  const prompt = stringOrEmpty(body.prompt);
+  const interrupt = Boolean(body.interrupt);
+  const conversationId = optionalString(body.conversation_id);
+  if (!workerId || !prompt) {
+    throw invalidInput("worker_id and prompt are required");
+  }
+  return manager.followUpWorker(workerId, prompt, interrupt, conversationId);
+}
+
+async function resolvePermission({ req }: RouteRequest, { manager }: ServedDaemon) {
+  const body = await readJsonBody(req);
+  const workerId = stringOrEmpty(body.worker_id);
+  const requestId = body.request_id as string | number;
+  const decision = String(body.decision ?? "deny");
+  const conversationId = optionalString(body.conversation_id);
+  if (!workerId || requestId === undefined || requestId === null) {
+    throw invalidInput("worker_id and request_id are required");
+  }
+  return manager.resolvePermission(workerId, requestId, decision, conversationId);
+}
+
+async function configureWorker({ req }: RouteRequest, { manager }: ServedDaemon) {
+  const body = await readJsonBody(req);
+  const workerId = stringOrEmpty(body.worker_id);
+  const conversationId = optionalString(body.conversation_id);
+  if (!workerId) {
+    throw invalidInput("worker_id is required");
+  }
+  const config: WorkerConfigInput = {
+    model: optionalString(body.model),
+    thought_level: optionalString(body.thought_level),
+    mode: body.mode as string | undefined,
+  };
+  return manager.setWorkerConfig(workerId, config, conversationId);
+}
+
+async function closeWorker({ req }: RouteRequest, { manager }: ServedDaemon) {
+  const body = await readJsonBody(req);
+  const workerId = stringOrEmpty(body.worker_id);
+  const conversationId = optionalString(body.conversation_id);
+  if (!workerId) {
+    throw invalidInput("worker_id is required");
+  }
+  return manager.closeWorker(workerId, conversationId);
+}
+
+async function closeConversation({ req }: RouteRequest, { manager }: ServedDaemon) {
+  const body = await readJsonBody(req);
+  const conversationId = trimmedString(body.conversation_id);
+  if (!conversationId) {
+    throw invalidInput("conversation_id is required");
+  }
+  return manager.closeConversation(conversationId);
+}
+
 const ROUTES: ReadonlyMap<string, Route> = new Map<string, Route>([
   ["POST /workers/spawn", spawnWorker],
   ["POST /workers/steer", steerWorker],
   ["POST /workers/interrupt", interruptWorker],
+  ["POST /workers/follow-up", followUpWorker],
+  ["POST /workers/permission", resolvePermission],
+  ["POST /workers/config", configureWorker],
+  ["POST /workers/close", closeWorker],
+  ["POST /conversations/close", closeConversation],
 ]);
 
 export function findRoute(method: string | undefined, pathname: string): Route | undefined {
