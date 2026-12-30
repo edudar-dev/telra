@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { createSidebarHarness } from "./helpers/sidebar-harness.ts";
+import { createSidebarHarness, pollPayload, pollWorker } from "./helpers/sidebar-harness.ts";
 
 describe("sidebar unscoped conversation discovery & host lock-in", () => {
   it("waits instead of auto-attaching a sole conversation, and binds immediately on host tool-input", async () => {
@@ -358,6 +358,8 @@ describe("sidebar unscoped conversation discovery & host lock-in", () => {
   it("keeps composer hidden and @main send disabled on waiting screen, and closes mention popover on host detach", async () => {
     const harness = createSidebarHarness({ autoInit: true, canMessage: true });
     await harness.flush();
+    const waitingScreen = () =>
+      pollPayload(null, { main_messages: [], available_conversations: [] });
     const composerWrap = harness.getEl("composerWrap") as { style: Record<string, string> };
     const promptInput = harness.getEl("promptInput") as {
       value: string;
@@ -371,22 +373,7 @@ describe("sidebar unscoped conversation discovery & host lock-in", () => {
       classList: { contains: (name: string) => boolean };
     };
 
-    harness.sendFromHost({
-      jsonrpc: "2.0",
-      method: "ui/notifications/tool-result",
-      params: {
-        structuredContent: {
-          conversation_id: null,
-          workers: [],
-          active_worker_id: null,
-          events: [],
-          pending_permissions: [],
-          next_seq: 0,
-          main_messages: [],
-          available_conversations: [],
-        },
-      },
-    });
+    harness.sendToolResult(waitingScreen());
 
     assert.equal(composerWrap.style.display, "none");
     assert.equal(promptInput.disabled, true);
@@ -403,21 +390,7 @@ describe("sidebar unscoped conversation discovery & host lock-in", () => {
     assert.equal(mentionPopover.classList.contains("open"), false);
 
     // Attach to a scoped conversation with no workers -> composer stays hidden and @main stays disabled
-    harness.sendFromHost({
-      jsonrpc: "2.0",
-      method: "ui/notifications/tool-result",
-      params: {
-        structuredContent: {
-          conversation_id: "conv-attached",
-          workers: [],
-          active_worker_id: null,
-          events: [],
-          pending_permissions: [],
-          next_seq: 0,
-          main_messages: [],
-        },
-      },
-    });
+    harness.sendToolResult(pollPayload("conv-attached", { main_messages: [] }));
     assert.equal(composerWrap.style.display, "none");
     assert.equal(promptInput.disabled, true);
     assert.equal(steerBtn.disabled, true);
@@ -434,31 +407,14 @@ describe("sidebar unscoped conversation discovery & host lock-in", () => {
     assert.equal(mentionPopover.classList.contains("open"), false);
 
     // Spawning an active worker restores composer; closing the last worker hides it and closes mention popover
-    harness.sendFromHost({
-      jsonrpc: "2.0",
-      method: "ui/notifications/tool-result",
-      params: {
-        structuredContent: {
-          conversation_id: "conv-attached",
-          workers: [
-            {
-              worker_id: "w-1",
-              name: "worker-1",
-              status: "running",
-              model: "gemini-neon",
-              thought_level: "medium",
-              mode: "auto",
-              last_seq: 1,
-            },
-          ],
-          active_worker_id: "w-1",
-          events: [],
-          pending_permissions: [],
-          next_seq: 1,
-          main_messages: [],
-        },
-      },
-    });
+    harness.sendToolResult(
+      pollPayload("conv-attached", {
+        workers: [pollWorker("w-1", "worker-1", { status: "running" })],
+        active_worker_id: "w-1",
+        next_seq: 1,
+        main_messages: [],
+      }),
+    );
     assert.equal(composerWrap.style.display, "");
     assert.equal(promptInput.disabled, false);
 
@@ -467,31 +423,14 @@ describe("sidebar unscoped conversation discovery & host lock-in", () => {
     promptInput.dispatch("input");
     assert.equal(mentionPopover.classList.contains("open"), true);
 
-    harness.sendFromHost({
-      jsonrpc: "2.0",
-      method: "ui/notifications/tool-result",
-      params: {
-        structuredContent: {
-          conversation_id: "conv-attached",
-          workers: [
-            {
-              worker_id: "w-1",
-              name: "worker-1",
-              status: "closed",
-              model: "gemini-neon",
-              thought_level: "medium",
-              mode: "auto",
-              last_seq: 1,
-            },
-          ],
-          active_worker_id: null,
-          events: [],
-          pending_permissions: [],
-          next_seq: 1,
-          main_messages: [],
-        },
-      },
-    });
+    harness.sendToolResult(
+      pollPayload("conv-attached", {
+        workers: [pollWorker("w-1", "worker-1", { status: "closed" })],
+        active_worker_id: null,
+        next_seq: 1,
+        main_messages: [],
+      }),
+    );
     assert.equal(composerWrap.style.display, "none");
     assert.equal(promptInput.disabled, true);
     assert.equal(steerBtn.disabled, true);
@@ -504,31 +443,14 @@ describe("sidebar unscoped conversation discovery & host lock-in", () => {
     );
 
     // Spawning another worker restores composer; host-detaching back to waiting hides it and closes mention popover
-    harness.sendFromHost({
-      jsonrpc: "2.0",
-      method: "ui/notifications/tool-result",
-      params: {
-        structuredContent: {
-          conversation_id: "conv-attached",
-          workers: [
-            {
-              worker_id: "w-2",
-              name: "worker-2",
-              status: "running",
-              model: "gemini-neon",
-              thought_level: "medium",
-              mode: "auto",
-              last_seq: 1,
-            },
-          ],
-          active_worker_id: "w-2",
-          events: [],
-          pending_permissions: [],
-          next_seq: 1,
-          main_messages: [],
-        },
-      },
-    });
+    harness.sendToolResult(
+      pollPayload("conv-attached", {
+        workers: [pollWorker("w-2", "worker-2", { status: "running" })],
+        active_worker_id: "w-2",
+        next_seq: 1,
+        main_messages: [],
+      }),
+    );
     assert.equal(composerWrap.style.display, "");
     assert.equal(promptInput.disabled, false);
 
@@ -537,22 +459,7 @@ describe("sidebar unscoped conversation discovery & host lock-in", () => {
     promptInput.dispatch("input");
     assert.equal(mentionPopover.classList.contains("open"), true);
 
-    harness.sendFromHost({
-      jsonrpc: "2.0",
-      method: "ui/notifications/tool-result",
-      params: {
-        structuredContent: {
-          conversation_id: null,
-          workers: [],
-          active_worker_id: null,
-          events: [],
-          pending_permissions: [],
-          next_seq: 0,
-          main_messages: [],
-          available_conversations: [],
-        },
-      },
-    });
+    harness.sendToolResult(waitingScreen());
     assert.equal(composerWrap.style.display, "none");
     assert.equal(promptInput.disabled, true);
     assert.equal(steerBtn.disabled, true);
