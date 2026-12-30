@@ -1,7 +1,14 @@
 import readline from "node:readline";
 import { type ClientAccess, declaresUiSupport } from "./client-access.ts";
 import { handleToolCall, toolError } from "./mcp-handlers.ts";
-import { negotiateProtocolVersion, STDIO_PROTOCOL_VERSIONS } from "./mcp-protocol.ts";
+import {
+  completeStatelessResult,
+  negotiateProtocolVersion,
+  readRequestEnvelope,
+  type RpcError,
+  STATELESS_PROTOCOL_VERSIONS,
+  STDIO_PROTOCOL_VERSIONS,
+} from "./mcp-protocol.ts";
 import { SIDEBAR_RESOURCE_META, toolsFor } from "./mcp-tools.ts";
 import { readSidebarHtml } from "./sidebar-html.ts";
 import { UI_MIME_TYPE, UI_RESOURCE_URI } from "./types.ts";
@@ -10,7 +17,10 @@ import { isServedToWorker } from "./worker-ancestry.ts";
 
 const PARSE_ERROR = -32700;
 const INVALID_REQUEST = -32600;
+const METHOD_NOT_FOUND = -32601;
+const INVALID_PARAMS = -32602;
 const INTERNAL_ERROR = -32603;
+const HANDSHAKE_RESOURCE_NOT_FOUND = -32002;
 
 interface RpcMessage {
   id?: string | number;
@@ -38,11 +48,154 @@ const sidebarSnapshot: { html: string } | { error: unknown } = (() => {
 
 // Checked once, at startup, while whoever started this server is still running.
 const servedToWorker = isServedToWorker();
-let uiSupported = false;
+// What `initialize` declared. Stateless requests declare it each time instead.
+let handshakeUiSupported = false;
 
-async function clientAccess(): Promise<ClientAccess> {
+const SERVER_INFO = { name: "telra", version: VERSION };
+const SERVER_CAPABILITIES = { tools: {}, resources: {} };
+
+type Reply = { result: Record<string, unknown> } | { error: RpcError };
+
+async function clientAccess(uiSupported: boolean): Promise<ClientAccess> {
   if (await servedToWorker) return "worker";
   return uiSupported ? "sidebar-host" : "plain";
+}
+
+function methodNotFound(method: string | undefined): Reply {
+  return { error: { code: METHOD_NOT_FOUND, message: `Method not found: ${method}` } };
+}
+
+function listResources(access: ClientAccess): Reply {
+  if (access === "worker") return { result: { resources: [] } };
+  return {
+    result: {
+      resources: [
+        {
+          uri: UI_RESOURCE_URI,
+          name: "Telra",
+          description:
+            "Single persistent aux_pane view for monitoring and steering agy acp workers.",
+          mimeType: UI_MIME_TYPE,
+          _meta: SIDEBAR_RESOURCE_META,
+        },
+      ],
+    },
+  };
+}
+
+function readResource(
+  params: Record<string, unknown>,
+  access: ClientAccess,
+  notFoundCode: number,
+): Reply {
+  const uri = String(params.uri ?? "");
+  if (uri !== UI_RESOURCE_URI || access === "worker") {
+    return { error: { code: notFoundCode, message: `Resource not found: ${uri}` } };
+  }
+  if ("error" in sidebarSnapshot) {
+    const err = sidebarSnapshot.error;
+    const message = err instanceof Error ? err.message : String(err);
+    return { error: { code: INTERNAL_ERROR, message } };
+  }
+  return {
+    result: {
+      contents: [
+        {
+          uri: UI_RESOURCE_URI,
+          mimeType: UI_MIME_TYPE,
+          text: sidebarSnapshot.html,
+          _meta: SIDEBAR_RESOURCE_META,
+        },
+      ],
+    },
+  };
+}
+
+async function callTool(params: Record<string, unknown>, access: ClientAccess): Promise<Reply> {
+  const rawName = params.name;
+  if (typeof rawName !== "string" || !toolsFor(access).some((tool) => tool.name === rawName)) {
+    const displayName = typeof rawName === "string" ? rawName : String(rawName ?? "");
+    return { error: { code: INVALID_PARAMS, message: `Unknown tool: ${displayName}` } };
+  }
+  const meta =
+    params._meta && typeof params._meta === "object"
+      ? (params._meta as Record<string, unknown>)
+      : undefined;
+  try {
+    return { result: await handleToolCall(rawName, params.arguments, meta, access) };
+  } catch (err) {
+    return {
+      result: toolError({
+        error: {
+          code: "DAEMON_ERROR",
+          message: err instanceof Error ? err.message : String(err),
+        },
+      }),
+    };
+  }
+}
+
+/** The methods both kinds of client use. */
+async function answerCommon(
+  method: string | undefined,
+  params: Record<string, unknown>,
+  access: ClientAccess,
+  resourceNotFoundCode: number,
+): Promise<Reply> {
+  switch (method) {
+    case "tools/list":
+      return { result: { tools: toolsFor(access) } };
+    case "tools/call":
+      return callTool(params, access);
+    case "resources/list":
+      return listResources(access);
+    case "resources/read":
+      return readResource(params, access, resourceNotFoundCode);
+    default:
+      return methodNotFound(method);
+  }
+}
+
+async function answerHandshakeClient(
+  method: string | undefined,
+  params: Record<string, unknown>,
+): Promise<Reply> {
+  if (method === "initialize") {
+    handshakeUiSupported = declaresUiSupport(params);
+    const protocolVersion = negotiateProtocolVersion(
+      params.protocolVersion,
+      STDIO_PROTOCOL_VERSIONS,
+    );
+    return {
+      result: { protocolVersion, capabilities: SERVER_CAPABILITIES, serverInfo: SERVER_INFO },
+    };
+  }
+  if (method === "ping") return { result: {} };
+  const access = await clientAccess(handshakeUiSupported);
+  return answerCommon(method, params, access, HANDSHAKE_RESOURCE_NOT_FOUND);
+}
+
+async function answerStatelessClient(
+  method: string,
+  params: Record<string, unknown>,
+  clientCapabilities: Record<string, unknown>,
+): Promise<Reply> {
+  const reply: Reply =
+    method === "server/discover"
+      ? {
+          result: {
+            supportedVersions: [...STATELESS_PROTOCOL_VERSIONS],
+            capabilities: SERVER_CAPABILITIES,
+          },
+        }
+      : await answerCommon(
+          method,
+          params,
+          await clientAccess(declaresUiSupport({ capabilities: clientCapabilities })),
+          INVALID_PARAMS,
+        );
+  if ("error" in reply) return reply;
+  return { result: completeStatelessResult(method, reply.result, SERVER_INFO) };
 }
 
 async function handleRequest(msg: RpcMessage): Promise<void> {
@@ -58,145 +211,16 @@ async function handleRequest(msg: RpcMessage): Promise<void> {
     return;
   }
 
-  if (method === "initialize") {
-    uiSupported = declaresUiSupport(params);
-    const protocolVersion = negotiateProtocolVersion(
-      params.protocolVersion,
-      STDIO_PROTOCOL_VERSIONS,
-    );
-    send({
-      jsonrpc: "2.0",
-      id,
-      result: {
-        protocolVersion,
-        capabilities: {
-          tools: {},
-          resources: {},
-        },
-        serverInfo: {
-          name: "telra",
-          version: VERSION,
-        },
-      },
-    });
-    return;
+  const envelope = readRequestEnvelope(method, params);
+  let reply: Reply;
+  if (envelope.era === "rejected") {
+    reply = { error: envelope.error };
+  } else if (envelope.era === "stateless") {
+    reply = await answerStatelessClient(String(method), params, envelope.clientCapabilities);
+  } else {
+    reply = await answerHandshakeClient(method, params);
   }
-
-  if (method === "ping") {
-    send({ jsonrpc: "2.0", id, result: {} });
-    return;
-  }
-
-  if (method === "tools/list") {
-    send({
-      jsonrpc: "2.0",
-      id,
-      result: { tools: toolsFor(await clientAccess()) },
-    });
-    return;
-  }
-
-  if (method === "resources/list") {
-    const hidden = (await clientAccess()) === "worker";
-    send({
-      jsonrpc: "2.0",
-      id,
-      result: {
-        resources: hidden
-          ? []
-          : [
-              {
-                uri: UI_RESOURCE_URI,
-                name: "Telra",
-                description:
-                  "Single persistent aux_pane view for monitoring and steering agy acp workers.",
-                mimeType: UI_MIME_TYPE,
-                _meta: SIDEBAR_RESOURCE_META,
-              },
-            ],
-      },
-    });
-    return;
-  }
-
-  if (method === "resources/read") {
-    const uri = String(params.uri ?? "");
-    if (uri !== UI_RESOURCE_URI || (await clientAccess()) === "worker") {
-      send({
-        jsonrpc: "2.0",
-        id,
-        error: { code: -32002, message: `Resource not found: ${uri}` },
-      });
-      return;
-    }
-    if ("error" in sidebarSnapshot) {
-      const err = sidebarSnapshot.error;
-      send({
-        jsonrpc: "2.0",
-        id,
-        error: {
-          code: -32603,
-          message: err instanceof Error ? err.message : String(err),
-        },
-      });
-      return;
-    }
-    send({
-      jsonrpc: "2.0",
-      id,
-      result: {
-        contents: [
-          {
-            uri: UI_RESOURCE_URI,
-            mimeType: UI_MIME_TYPE,
-            text: sidebarSnapshot.html,
-            _meta: SIDEBAR_RESOURCE_META,
-          },
-        ],
-      },
-    });
-    return;
-  }
-
-  if (method === "tools/call") {
-    const rawName = params.name;
-    const access = await clientAccess();
-    if (typeof rawName !== "string" || !toolsFor(access).some((tool) => tool.name === rawName)) {
-      const displayName = typeof rawName === "string" ? rawName : String(rawName ?? "");
-      send({
-        jsonrpc: "2.0",
-        id,
-        error: { code: -32602, message: `Unknown tool: ${displayName}` },
-      });
-      return;
-    }
-    const meta =
-      params._meta && typeof params._meta === "object"
-        ? (params._meta as Record<string, unknown>)
-        : undefined;
-    try {
-      const result = await handleToolCall(rawName, params.arguments, meta, access);
-      send({ jsonrpc: "2.0", id, result });
-    } catch (err) {
-      send({
-        jsonrpc: "2.0",
-        id,
-        result: toolError({
-          error: {
-            code: "DAEMON_ERROR",
-            message: err instanceof Error ? err.message : String(err),
-          },
-        }),
-      });
-    }
-    return;
-  }
-
-  send({
-    jsonrpc: "2.0",
-    id,
-    error: { code: -32601, message: `Method not found: ${method}` },
-  });
+  send({ jsonrpc: "2.0", id, ...reply });
 }
 
 async function handleLine(line: string): Promise<void> {

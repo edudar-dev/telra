@@ -70,12 +70,14 @@ Inline permission request, model and thinking-effort picker, and the About dialo
 2. **Thin Stdio MCP Server (`src/mcp-server.ts`):** Stateless JSON-RPC 2.0 proxy over the
    daemon socket exposing model-visible orchestration tools, app-only
    (`_meta.ui.visibility: ["app"]`) sidebar tools, and the `ui://telra/sidebar.html`
-   resource. It offers and accepts the app-only tools only when the client's `initialize`
-   declares the `io.modelcontextprotocol/ui` extension, so hosts that ignore visibility
-   do not hand them to the model. A server started under the daemon's `agy acp`, which is
-   what a worker starts when it loads the plugin, serves no tools or resources: workers
-   have `telra_bus`. This limits MCP clients only; a process running as your user can
-   still read the daemon's runtime file and call it directly.
+   resource. It serves both MCP revision 2026-07-28, where each request names its version
+   and capabilities, and earlier revisions that start with `initialize`. It offers and
+   accepts the app-only tools only when the client declares the
+   `io.modelcontextprotocol/ui` extension (in that request, or in `initialize`), so hosts
+   that ignore visibility do not hand them to the model. A server started under the
+   daemon's `agy acp`, which is what a worker starts when it loads the plugin, serves no
+   tools or resources: workers have `telra_bus`. This limits MCP clients only; a process
+   running as your user can still read the daemon's runtime file and call it directly.
 3. **Conversation-Scoping Hook & Rule (`hooks.json`, `src/hook.ts`, `rules/AGENTS.md`):**
    Injects the active Antigravity `conversation_id` into `telra_workers` tool calls so
    workers stay isolated per conversation.
