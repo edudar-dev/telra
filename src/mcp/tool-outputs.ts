@@ -125,6 +125,7 @@ export const SPAWN_OUTPUT = objectOf<SpawnWorkerResult>(
     name: STRING,
     conversation_id: STRING,
     parent_worker_id: STRING,
+    session_id: STRING,
     depth: INTEGER,
     status: STATUS,
     warnings: STRINGS,

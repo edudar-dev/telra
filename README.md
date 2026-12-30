@@ -139,8 +139,8 @@ The main agent's tools. Each is scoped to a `conversation_id`, which the `PreToo
 hook injects.
 
 - **`spawn_worker`** (`prompt`, `agent?`, `name?`, `cwd?`, `model?`, `thought_level?`,
-  `mode?`): starts a worker and returns its `worker_id`, `name`, `status` and
-  `warnings` without waiting for the turn to finish. `agent` prepends a role file to the
+  `mode?`): starts a worker and returns its `worker_id`, `name`, `session_id`, `status`
+  and `warnings` without waiting for the turn to finish. `agent` prepends a role file to the
   prompt. A `name` already used by an open worker gets a `-2`, `-3` suffix. `model`,
   `thought_level` and `mode` apply in that order; `mode` defaults to `auto`. Without a
   `prompt`, it only shows the pane and lists workers.

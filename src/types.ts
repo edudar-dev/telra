@@ -163,6 +163,7 @@ export interface SpawnWorkerResult {
   name: string;
   conversation_id: string;
   parent_worker_id?: string;
+  session_id: string;
   depth: number;
   status: WorkerStatus;
   warnings: string[];

@@ -19,6 +19,7 @@ function createTestBus(): LoopbackMcpServer {
       worker_id: "w-child",
       name: "child",
       conversation_id: "conv-1",
+      session_id: "s-child",
       depth: 1,
       status: "running",
       warnings: [],
