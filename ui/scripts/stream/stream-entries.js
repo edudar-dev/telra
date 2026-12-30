@@ -135,13 +135,28 @@ function flushAssistant(draft) {
   div.setAttribute("data-key", streamEntryKey(draft, "a", draft.assistantSeq));
   div.innerHTML = renderMarkdown(draft.assistantBuf, draft.worker.cwd);
   draft.frag.appendChild(div);
+  appendMessageFooter(draft, {
+    sender: "assistant",
+    key: streamEntryKey(draft, "af", draft.assistantSeq),
+    text: draft.assistantBuf,
+    ts: draft.assistantTs,
+  });
   draft.assistantBuf = "";
+}
+
+function appendMessageFooter(draft, message) {
+  draft.frag.appendChild(createMessageFooter(message));
 }
 
 function appendAssistantChunk(draft, ev) {
   flushThought(draft);
   flushWorkGroup(draft, false);
-  if (!draft.assistantBuf) draft.assistantSeq = ev.seq;
+  if (!draft.assistantBuf) {
+    draft.assistantSeq = ev.seq;
+    draft.assistantTs = "";
+  }
+  // The age of a response counts from its latest text.
+  if (parseTs(ev.ts)) draft.assistantTs = ev.ts;
   draft.assistantBuf += ev.text || "";
 }
 
@@ -167,6 +182,12 @@ function appendPromptRow(draft, ev) {
   const card = createPromptCard(promptKey, ev.text || "");
   card.setAttribute("data-key", promptKey);
   draft.frag.appendChild(card);
+  appendMessageFooter(draft, {
+    sender: "user",
+    key: streamEntryKey(draft, "pf", ev.seq),
+    text: ev.text || "",
+    ts: ev.ts,
+  });
 }
 
 function appendSteerRow(draft, ev) {
@@ -324,6 +345,7 @@ function buildStreamEntries(worker, events, isStale) {
     workGroup: null,
     assistantBuf: "",
     assistantSeq: 0,
+    assistantTs: "",
     thoughtBuf: "",
     thoughtSeq: 0,
   };
