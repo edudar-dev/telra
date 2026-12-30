@@ -262,3 +262,26 @@ describe("ui/scripts/theme.js", () => {
     assert.equal(theme.extractConversationWidth({}), "");
   });
 });
+
+describe("ui/scripts/markdown.js code blocks", () => {
+  async function render(fence: string): Promise<string> {
+    const md = await loadUiModule<{ renderMarkdown: (src: string) => string }>("markdown");
+    return md.renderMarkdown(`\`\`\`${fence}\nISSUES: a long sentence\n\`\`\``);
+  }
+
+  it("wraps untagged and prose blocks by default", async () => {
+    for (const fence of ["", "text", "txt", "md", "Markdown"]) {
+      const html = await render(fence);
+      assert.match(html, /<div class="code-block" data-wrap="on">/, fence);
+      assert.match(html, /aria-label="Wrap lines" aria-pressed="true"/, fence);
+    }
+  });
+
+  it("keeps columns in code and diff blocks until wrapping is asked for", async () => {
+    for (const fence of ["ts", "diff", "sh"]) {
+      const html = await render(fence);
+      assert.match(html, /<div class="code-block" data-wrap="off">/, fence);
+      assert.match(html, /aria-label="Wrap lines" aria-pressed="false"/, fence);
+    }
+  });
+});
