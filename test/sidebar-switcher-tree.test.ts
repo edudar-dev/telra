@@ -28,7 +28,7 @@ interface MockTabEl {
 }
 
 async function loadOrderOpenWorkers() {
-  const url = new URL("../ui/scripts/switcher.js", import.meta.url).href;
+  const url = new URL("../ui/scripts/navigation/switcher.js", import.meta.url).href;
   return ((await import(url)) as { orderOpenWorkers: (w?: SwitcherWorker[]) => OrderedEntry[] })
     .orderOpenWorkers;
 }

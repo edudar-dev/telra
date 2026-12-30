@@ -1,4 +1,4 @@
-import { state } from "./state.js";
+import { state } from "../core/state.js";
 
 // Rounding of fractional line heights can report a pixel of overflow where nothing is cut off.
 const OVERFLOW_TOLERANCE_PX = 1;
