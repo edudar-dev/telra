@@ -88,6 +88,35 @@ test.describe("Telra sidebar message footers", () => {
     });
   }
 
+  test("shows older footers on hover or focus and the latest response's always", async ({
+    page,
+  }) => {
+    const harness = await mountSidebar(page, {
+      initialPoll: footerPayload([
+        ...EVENTS,
+        { seq: 3, ts: "2026-12-27T11:58:00.000Z", type: "user_prompt", text: "Ship it." },
+        { seq: 4, ts: "2026-12-27T11:59:00.000Z", type: "assistant_chunk", text: "Shipped." },
+      ]),
+    });
+    const footers = harness.frame.locator(".msg-footer");
+    const [prompt, older, latest] = [footers.nth(0), footers.nth(1), footers.nth(3)];
+    await expect(footers).toHaveCount(4);
+    await expect(latest).toHaveCSS("opacity", "1");
+    await expect(prompt).toHaveCSS("opacity", "0");
+    await expect(older).toHaveCSS("opacity", "0");
+
+    await harness.frame.locator(".msg-assistant").first().hover();
+    await expect(older).toHaveCSS("opacity", "1");
+    await expect(prompt).toHaveCSS("opacity", "0");
+    await harness.frame.locator(".msg-card.user").first().hover();
+    await expect(prompt).toHaveCSS("opacity", "1");
+    await expect(older).toHaveCSS("opacity", "0");
+
+    await older.getByRole("button").focus();
+    await expect(older).toHaveCSS("opacity", "1");
+    harness.assertHealthy();
+  });
+
   test("copies the whole of a response that grew after it was first shown", async ({ page }) => {
     await recordClipboard(page);
     const harness = await mountSidebar(page, { initialPoll: footerPayload(EVENTS) });

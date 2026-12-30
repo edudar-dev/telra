@@ -9,6 +9,22 @@
   font-size: var(--text-xs);
   line-height: var(--text-xs-lh);
   font-variant-numeric: tabular-nums;
+  /* Hidden until wanted, but keeping its space so that nothing moves when it shows. */
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+.msg-footer.latest,
+.msg-footer:hover,
+.msg-footer:focus-within,
+.msg-card.user:hover + .msg-footer,
+.msg-assistant:hover + .msg-footer {
+  opacity: 1;
+}
+/* A touch screen has no hover to reveal it with. */
+@media (hover: none) {
+  .msg-footer {
+    opacity: 1;
+  }
 }
 .msg-footer.from-user {
   align-self: flex-end;

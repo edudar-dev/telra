@@ -144,7 +144,7 @@ describe("sidebar tool rows", () => {
     const updatedRoot = stream.children ?? [];
     assert.equal(updatedRoot.length, 3); // work-group, assistant message, footer; no empty trailing group
     assert.equal(updatedRoot[1]?.className, "msg-assistant md");
-    assert.equal(updatedRoot[2]?.className, "msg-footer from-assistant");
+    assert.equal(updatedRoot[2]?.className, "msg-footer from-assistant latest");
     const updatedRows = updatedRoot[0]?.children[1]?.children ?? [];
     assert.equal(updatedRows.length, 4);
     assert.match(updatedRows[1]?.innerHTML ?? "", /<span class="tool-status">failed<\/span>/);

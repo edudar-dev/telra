@@ -55,7 +55,7 @@ describe("sidebar message footers", () => {
     assert.equal(part(prompt, "BUTTON").getAttribute("data-copy-text"), "Fix *it*");
     assert.equal(part(prompt, "BUTTON").getAttribute("aria-label"), "Copy prompt");
 
-    assert.equal(response.className, "msg-footer from-assistant");
+    assert.equal(response.className, "msg-footer from-assistant latest");
     assert.deepEqual(tags(response), ["BUTTON", "TIME"]);
     assert.equal(part(response, "TIME").getAttribute("data-rel-ts"), LAST_TS);
     assert.equal(part(response, "BUTTON").getAttribute("data-copy-text"), "**Done**");
@@ -69,6 +69,25 @@ describe("sidebar message footers", () => {
     ]);
 
     assert.deepEqual(footers.map(tags), [["BUTTON"], ["BUTTON"]]);
+  });
+
+  it("marks only the latest response's footer to stay visible", async () => {
+    const footers = await renderFooters([
+      { seq: 1, ts: FIRST_TS, type: "assistant_chunk", text: "First" },
+      { seq: 2, ts: FIRST_TS, type: "user_prompt", text: "Again" },
+      { seq: 3, ts: LAST_TS, type: "assistant_chunk", text: "Second" },
+      { seq: 4, ts: LAST_TS, type: "user_prompt", text: "More" },
+    ]);
+
+    assert.deepEqual(
+      footers.map((footer) => footer.className),
+      [
+        "msg-footer from-assistant",
+        "msg-footer from-user",
+        "msg-footer from-assistant latest",
+        "msg-footer from-user",
+      ],
+    );
   });
 
   it("adds no footer to other stream entries", async () => {

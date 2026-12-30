@@ -145,7 +145,9 @@ function flushAssistant(draft) {
 }
 
 function appendMessageFooter(draft, message) {
-  draft.frag.appendChild(createMessageFooter(message));
+  const footer = createMessageFooter(message);
+  if (message.sender === "assistant") draft.latestResponseFooter = footer;
+  draft.frag.appendChild(footer);
 }
 
 function appendAssistantChunk(draft, ev) {
@@ -346,6 +348,7 @@ function buildStreamEntries(worker, events, isStale) {
     assistantBuf: "",
     assistantSeq: 0,
     assistantTs: "",
+    latestResponseFooter: null,
     thoughtBuf: "",
     thoughtSeq: 0,
   };
@@ -354,5 +357,7 @@ function buildStreamEntries(worker, events, isStale) {
 
   flushAssistant(draft);
   flushWorkGroup(draft, true);
+  // The one footer that shows without being pointed at.
+  draft.latestResponseFooter?.classList.add("latest");
   return draft.frag;
 }
