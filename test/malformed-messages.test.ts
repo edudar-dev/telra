@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import fs from "node:fs";
+import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
@@ -8,7 +9,7 @@ import { daemonHttpRequest } from "../src/daemon-client.ts";
 import { startDaemon } from "../src/daemon.ts";
 import type { LoopbackMcpHandlers } from "../src/bus-tool-calls.ts";
 import { LoopbackMcpServer } from "../src/loopback-mcp.ts";
-import { MAX_REQUEST_BODY_BYTES } from "../src/types.ts";
+import { MAX_REQUEST_BODY_BYTES, type RuntimeInfo } from "../src/types.ts";
 import { MCP_BIN } from "./helpers/worker-test-utils.ts";
 
 const STDIO_TIMEOUT_MS = 10_000;
@@ -126,6 +127,78 @@ describe("request body size limit", () => {
       assert.equal(json.error.code, INVALID_REQUEST);
     } finally {
       await bus.close();
+    }
+  });
+});
+
+function sendRawDaemonPost(
+  info: RuntimeInfo,
+  urlPath: string,
+  rawBody: string,
+): Promise<{ status: number; data: { error?: { code?: string; message?: string } } }> {
+  return new Promise((resolve, reject) => {
+    const headers: Record<string, string> = {
+      Authorization: `Bearer ${info.token}`,
+      "Content-Type": "application/json",
+      "Content-Length": String(Buffer.byteLength(rawBody)),
+    };
+    const options: http.RequestOptions =
+      info.transport === "unix"
+        ? { socketPath: info.socketPath, path: urlPath, method: "POST", headers, timeout: 5_000 }
+        : {
+            host: info.host ?? "127.0.0.1",
+            port: info.port,
+            path: urlPath,
+            method: "POST",
+            headers,
+            timeout: 5_000,
+          };
+    const req = http.request(options, (res) => {
+      const chunks: Buffer[] = [];
+      res.on("data", (chunk: Buffer) => chunks.push(chunk));
+      res.on("end", () => {
+        const text = Buffer.concat(chunks).toString("utf8");
+        resolve({
+          status: res.statusCode ?? 0,
+          data: text ? (JSON.parse(text) as { error?: { code?: string; message?: string } }) : {},
+        });
+      });
+    });
+    req.on("error", reject);
+    req.end(rawBody);
+  });
+}
+
+describe("daemon request body validation", () => {
+  it("refuses non-object and invalid JSON bodies with 400 and keeps serving", async () => {
+    const runtimeDir = fs.mkdtempSync(path.join(os.tmpdir(), "telra-json-"));
+    const daemon = await startDaemon({ runtimeDir, idleTimeoutMs: 0 });
+    try {
+      for (const [label, rawBody] of [
+        ["null", "null"],
+        ["a number", "42"],
+        ["a boolean", "true"],
+        ["a string", '"hello"'],
+        ["an array", "[]"],
+        ["invalid JSON", "{not json"],
+      ] as const) {
+        const res = await sendRawDaemonPost(daemon.info, "/workers/spawn", rawBody);
+        assert.equal(res.status, 400, `expected 400 for ${label}, got ${res.status}`);
+        assert.equal(
+          res.data.error?.code,
+          "INVALID_JSON",
+          `expected INVALID_JSON for ${label}, got ${res.data.error?.code}`,
+        );
+      }
+
+      const empty = await sendRawDaemonPost(daemon.info, "/workers/spawn", "");
+      assert.equal(empty.status, 400);
+      assert.equal(empty.data.error?.code, "INVALID_INPUT");
+
+      assert.equal((await daemonHttpRequest(daemon.info, "GET", "/health")).status, 200);
+    } finally {
+      await daemon.close();
+      fs.rmSync(runtimeDir, { recursive: true, force: true });
     }
   });
 });
