@@ -1,3 +1,5 @@
+const MAX_TREE_CUE_DEPTH = 3;
+
 /**
  * Order open workers depth-first so children immediately follow their open parent.
  * Orphans (missing, closed, or self-referential parent) are promoted to top level,
@@ -55,7 +57,7 @@ export function orderOpenWorkers(workers = []) {
   }
   // Remaining unvisited workers belong to cycles or descend from one; break in input order.
   for (const worker of workers) {
-    if (!worker?.worker_id || !visited.has(worker.worker_id)) {
+    if (worker?.worker_id && !visited.has(worker.worker_id)) {
       visit(worker, 0, null);
     }
   }
@@ -99,7 +101,7 @@ function renderSwitcher() {
       .join("·");
     const cueHtml =
       depth > 0
-        ? `<span class="pill-tree-cue" aria-hidden="true">${"↳".repeat(Math.min(depth, 3))}</span>`
+        ? `<span class="pill-tree-cue" aria-hidden="true">${"↳".repeat(Math.min(depth, MAX_TREE_CUE_DEPTH))}</span>`
         : "";
     selectBtn.innerHTML = `
       ${cueHtml}<span class="dot ${escapeHtml(w.status)}${isStale ? " stale" : ""}"></span>

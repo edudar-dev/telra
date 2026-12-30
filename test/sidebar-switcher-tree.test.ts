@@ -108,6 +108,9 @@ describe("orderOpenWorkers", () => {
       ],
     );
     assert.deepEqual(order([]), []);
+    assert.deepEqual(project(order([{ worker_id: "", name: "idless" }])), [
+      { id: "", depth: 0, parent: null },
+    ]);
   });
 
   it("breaks self-parent and multi-node cycles cleanly without dropping workers", async () => {
