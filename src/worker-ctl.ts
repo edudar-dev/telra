@@ -5,6 +5,7 @@ import {
   syncLsConnectionFromEnv,
 } from "./runtime.ts";
 import type { WaitMode } from "./types.ts";
+import { formatWorkerTree, type WorkerTreeEntry } from "./worker-tree.ts";
 
 function parseArgs(argv: string[]) {
   const command = argv[0] ?? "help";
@@ -12,6 +13,7 @@ function parseArgs(argv: string[]) {
   const positionals: string[] = [];
   const selectedModes: WaitMode[] = [];
   let all = false;
+  let tree = false;
   let conversationId = "";
   let hasConversationId = false;
   let timeoutSec = 60;
@@ -28,6 +30,8 @@ function parseArgs(argv: string[]) {
       selectedModes.push("all_idle");
     } else if (arg === "--all") {
       all = true;
+    } else if (arg === "--tree") {
+      tree = true;
     } else if (arg === "--conversation-id" && next !== undefined) {
       conversationId = next.trim();
       hasConversationId = true;
@@ -73,6 +77,7 @@ function parseArgs(argv: string[]) {
     mode: uniqueModes[0] ?? ("any" as WaitMode),
     modeConflict: uniqueModes.length > 1,
     all,
+    tree,
     conversationId,
     hasConversationId,
     ids,
@@ -86,7 +91,7 @@ function usage(): void {
     [
       "Usage:",
       "  telra-ctl wait [--any | --until-message | --all-idle] [--ids id1,id2] [--conversation-id ID | --all] [--timeout SEC]",
-      "  telra-ctl list [--conversation-id ID | --all]",
+      "  telra-ctl list [--tree] [--conversation-id ID | --all]",
       "  telra-ctl close <worker_id> [--conversation-id ID | --all]",
       "  telra-ctl status",
       "  telra-ctl stop-daemon",
@@ -101,6 +106,7 @@ async function main(): Promise<void> {
     mode,
     modeConflict,
     all,
+    tree,
     conversationId,
     hasConversationId,
     ids,
@@ -168,7 +174,22 @@ async function main(): Promise<void> {
       !all && (hasConversationId || conversationId)
         ? `?conversation_id=${encodeURIComponent(conversationId)}`
         : "";
-    const res = await daemonHttpRequest(info, "GET", `/workers${query}`);
+    const res = await daemonHttpRequest<{ workers?: WorkerTreeEntry[] }>(
+      info,
+      "GET",
+      `/workers${query}`,
+    );
+    if (tree) {
+      if (res.status >= 400) {
+        process.stderr.write(`${JSON.stringify(res.data)}\n`);
+        process.exit(1);
+      }
+      if (!Array.isArray(res.data?.workers)) {
+        throw new Error("Invalid /workers response from daemon: expected workers array");
+      }
+      process.stdout.write(`${formatWorkerTree(res.data.workers)}\n`);
+      return;
+    }
     process.stdout.write(`${JSON.stringify(res.data)}\n`);
     return;
   }
