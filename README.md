@@ -127,7 +127,7 @@ optional.
 Every tool carries MCP annotations. Only `list_workers` and `get_worker_result` are
 read-only; `poll_events` remembers the worker it last fetched. Tools that hand a prompt or
 an approval to an agent are marked destructive and open-world.
-The worker-visible tools also publish an `outputSchema` for their
+The model-visible and worker-visible tools also publish an `outputSchema` for their
 successful results.
 A failed call to one of them reports its error as JSON text only, since clients check any
 `structuredContent` against the schema.
