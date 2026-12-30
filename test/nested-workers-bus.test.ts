@@ -4,7 +4,8 @@ import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { startDaemon } from "../src/daemon.ts";
-import { LoopbackMcpServer, TELRA_BUS_TOOLS } from "../src/loopback-mcp.ts";
+import { TELRA_BUS_TOOLS } from "../src/bus-tools.ts";
+import { LoopbackMcpServer } from "../src/loopback-mcp.ts";
 import { WorkerError } from "../src/types.ts";
 import {
   type BusToolRpcResponse,
