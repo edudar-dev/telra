@@ -1,10 +1,13 @@
 import assert from "node:assert/strict";
 import http from "node:http";
-import { describe, it } from "node:test";
+import { describe, it, type TestContext } from "node:test";
 import { AcpTimeoutError } from "../src/acp-client.ts";
 import type { LoopbackMcpHandlers } from "../src/bus-tool-calls.ts";
 import { LoopbackMcpServer } from "../src/loopback-mcp.ts";
 import { MAX_TOOL_RESULT_BYTES, WorkerError, type WorkerResultPayload } from "../src/types.ts";
+
+/** A lost reply, abort or close must fail the test by name rather than hang the run. */
+const TEST_OPTIONS = { timeout: 5_000 };
 
 interface ToolReply {
   isError?: boolean;
@@ -45,6 +48,7 @@ function toolCall(name: string, args: Record<string, unknown>): string {
 }
 
 async function withBus(
+  t: TestContext,
   overrides: Partial<LoopbackMcpHandlers>,
   run: (
     call: (name: string, args: Record<string, unknown>) => Promise<ToolReply>,
@@ -53,19 +57,18 @@ async function withBus(
 ): Promise<void> {
   const bus = new LoopbackMcpServer(stubHandlers(overrides));
   const url = await bus.start();
+  // Runs even when the test times out, so the listening server cannot keep the process alive.
+  t.after(() => bus.close());
   const headers = {
     "Content-Type": "application/json",
     Authorization: `Bearer ${bus.registerWorker("w-parent")}`,
   };
   const call = async (name: string, args: Record<string, unknown>) => {
-    const res = await fetch(url, { method: "POST", headers, body: toolCall(name, args) });
+    const body = toolCall(name, args);
+    const res = await fetch(url, { method: "POST", headers, body, signal: t.signal });
     return ((await res.json()) as { result: ToolReply }).result;
   };
-  try {
-    await run(call, { url, headers });
-  } finally {
-    await bus.close();
-  }
+  await run(call, { url, headers });
 }
 
 function workerResult(finalMessage: string): WorkerResultPayload {
@@ -88,7 +91,7 @@ function workerResult(finalMessage: string): WorkerResultPayload {
 }
 
 describe("telra_bus tool calls", () => {
-  it("refuses a blank argument before calling the operation", async () => {
+  it("refuses a blank argument before calling the operation", TEST_OPTIONS, async (t) => {
     const blank = "  ";
     const cases: [string, Record<string, unknown>, string][] = [
       ["post_message", { recipient: blank, body: "hi" }, "recipient"],
@@ -98,7 +101,7 @@ describe("telra_bus tool calls", () => {
       ["get_worker_result", { worker_id: blank }, "worker_id"],
       ["close_worker", { worker_id: blank }, "worker_id"],
     ];
-    await withBus({}, async (call) => {
+    await withBus(t, {}, async (call) => {
       for (const [name, args, argument] of cases) {
         const reply = await call(name, args);
         assert.equal(reply.isError, true, name);
@@ -112,9 +115,10 @@ describe("telra_bus tool calls", () => {
     });
   });
 
-  it("trims worker ids and leaves the prompt as sent", async () => {
+  it("trims worker ids and leaves the prompt as sent", TEST_OPTIONS, async (t) => {
     const seen: unknown[][] = [];
     await withBus(
+      t,
       {
         followUpWorker: (...args) => {
           seen.push(args);
@@ -128,13 +132,14 @@ describe("telra_bus tool calls", () => {
     assert.deepEqual(seen, [["w-parent", "w-1", " go on ", false]]);
   });
 
-  it("reports each kind of failure with its own error body", async () => {
+  it("reports each kind of failure with its own error body", TEST_OPTIONS, async (t) => {
     const failures = [
       new WorkerError("WORKER_BUSY", "Busy", { worker_id: "w-1" }, 409),
       new AcpTimeoutError("session/prompt", 1),
       new Error("boom"),
     ];
     await withBus(
+      t,
       {
         closeWorker: () => {
           throw failures.shift();
@@ -156,8 +161,9 @@ describe("telra_bus tool calls", () => {
     );
   });
 
-  it("marks a refused message as an error result", async () => {
+  it("marks a refused message as an error result", TEST_OPTIONS, async (t) => {
     await withBus(
+      t,
       { postMessage: () => ({ ok: false, delivered: "main_inbox", message_id: "m1" }) },
       async (call) => {
         const reply = await call("post_message", { recipient: "main", body: "hi" });
@@ -167,61 +173,70 @@ describe("telra_bus tool calls", () => {
     );
   });
 
-  it("bounds a worker result, keeping the tail only when tail_lines is given", async () => {
-    const long = `HEAD${"x".repeat(MAX_TOOL_RESULT_BYTES)}TAIL`;
-    await withBus({ getWorkerResult: () => workerResult(long) }, async (call) => {
-      const message = async (args: Record<string, unknown>) => {
-        const reply = await call("get_worker_result", { worker_id: "w-1", ...args });
-        assert.ok(JSON.stringify(reply).length <= MAX_TOOL_RESULT_BYTES);
-        return reply.structuredContent.final_message as string;
-      };
-      const head = await message({});
-      assert.ok(head.startsWith("HEAD") && !head.includes("TAIL"));
-      const tail = await message({ tail_lines: 1 });
-      assert.ok(tail.endsWith("TAIL") && !tail.includes("HEAD"));
-    });
-  });
+  it(
+    "bounds a worker result, keeping the tail only when tail_lines is given",
+    TEST_OPTIONS,
+    async (t) => {
+      const long = `HEAD${"x".repeat(MAX_TOOL_RESULT_BYTES)}TAIL`;
+      await withBus(t, { getWorkerResult: () => workerResult(long) }, async (call) => {
+        const message = async (args: Record<string, unknown>) => {
+          const reply = await call("get_worker_result", { worker_id: "w-1", ...args });
+          assert.ok(JSON.stringify(reply).length <= MAX_TOOL_RESULT_BYTES);
+          return reply.structuredContent.final_message as string;
+        };
+        const head = await message({});
+        assert.ok(head.startsWith("HEAD") && !head.includes("TAIL"));
+        const tail = await message({ tail_lines: 1 });
+        assert.ok(tail.endsWith("TAIL") && !tail.includes("HEAD"));
+      });
+    },
+  );
 
-  it("closes a worker spawned after its caller disconnected, and keeps serving", async () => {
-    const spawning = deferred<AbortSignal>();
-    const spawned = deferred<void>();
-    const closed = deferred<[string, string]>();
-    await withBus(
-      {
-        spawnWorker: async (_caller, _input, options) => {
-          assert.ok(options?.signal);
-          spawning.resolve(options.signal);
-          await spawned.promise;
-          return {
-            worker_id: "w-late",
-            name: "late",
-            conversation_id: "conv-1",
-            depth: 1,
-            status: "running",
-            warnings: [],
-          };
+  it(
+    "closes a worker spawned after its caller disconnected, and keeps serving",
+    TEST_OPTIONS,
+    async (t) => {
+      const spawning = deferred<AbortSignal>();
+      const spawned = deferred<void>();
+      const closed = deferred<[string, string]>();
+      await withBus(
+        t,
+        {
+          spawnWorker: async (_caller, _input, options) => {
+            assert.ok(options?.signal);
+            spawning.resolve(options.signal);
+            await spawned.promise;
+            return {
+              worker_id: "w-late",
+              name: "late",
+              conversation_id: "conv-1",
+              depth: 1,
+              status: "running",
+              warnings: [],
+            };
+          },
+          closeWorker: (callerId, workerId) => {
+            closed.resolve([callerId, workerId]);
+            throw new WorkerError("WORKER_NOT_FOUND", "Already gone", undefined, 404);
+          },
+          listWorkers: () => ({ conversation_id: "conv-1", workers: [] }),
         },
-        closeWorker: (callerId, workerId) => {
-          closed.resolve([callerId, workerId]);
-          throw new WorkerError("WORKER_NOT_FOUND", "Already gone", undefined, 404);
+        async (call, { url, headers }) => {
+          const req = http.request(url, { method: "POST", headers });
+          req.on("error", () => {
+            // Expected: the request is destroyed before it is answered.
+          });
+          req.end(toolCall("spawn_worker", { prompt: "slow child task" }));
+          const signal = await spawning.promise;
+          const aborted = new Promise((resolve) => signal.addEventListener("abort", resolve));
+          req.destroy();
+          await aborted;
+          spawned.resolve(undefined);
+          assert.deepEqual(await closed.promise, ["w-parent", "w-late"]);
+          const reply = await call("list_workers", {});
+          assert.deepEqual(reply.structuredContent, { conversation_id: "conv-1", workers: [] });
         },
-        listWorkers: () => ({ conversation_id: "conv-1", workers: [] }),
-      },
-      async (call, { url, headers }) => {
-        const req = http.request(url, { method: "POST", headers });
-        req.on("error", () => {
-          // Expected: the request is destroyed before it is answered.
-        });
-        req.end(toolCall("spawn_worker", { prompt: "slow child task" }));
-        const signal = await spawning.promise;
-        const aborted = new Promise((resolve) => signal.addEventListener("abort", resolve));
-        req.destroy();
-        await aborted;
-        spawned.resolve(undefined);
-        assert.deepEqual(await closed.promise, ["w-parent", "w-late"]);
-        const reply = await call("list_workers", {});
-        assert.deepEqual(reply.structuredContent, { conversation_id: "conv-1", workers: [] });
-      },
-    );
-  });
+      );
+    },
+  );
 });
