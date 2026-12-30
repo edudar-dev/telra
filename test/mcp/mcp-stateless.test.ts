@@ -3,9 +3,9 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
-import { startDaemon } from "../src/daemon.ts";
-import { UI_RESOURCE_URI } from "../src/types.ts";
-import { MOCK_ACP, runMcpSession, UI_CAPABILITIES } from "./helpers/worker-test-utils.ts";
+import { startDaemon } from "../../src/daemon.ts";
+import { UI_RESOURCE_URI } from "../../src/types.ts";
+import { MOCK_ACP, runMcpSession, UI_CAPABILITIES } from "../helpers/worker-test-utils.ts";
 
 const REVISION = "2026-07-28";
 const METHOD_NOT_FOUND = -32601;

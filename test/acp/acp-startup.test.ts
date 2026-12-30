@@ -3,9 +3,9 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
-import { AcpClient } from "../src/acp-client.ts";
-import { AcpJsonRpcError } from "../src/acp-messages.ts";
-import { WorkerManager } from "../src/worker-manager.ts";
+import { AcpClient } from "../../src/acp-client.ts";
+import { AcpJsonRpcError } from "../../src/acp-messages.ts";
+import { WorkerManager } from "../../src/worker-manager.ts";
 
 async function waitForMicrotasks(): Promise<void> {
   await new Promise((resolve) => setTimeout(resolve, 25));

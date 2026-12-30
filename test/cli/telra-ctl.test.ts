@@ -3,9 +3,9 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
-import { readRuntimeInfo } from "../src/runtime.ts";
-import { spawnScopedPair, startTestDaemon } from "./helpers/daemon-test-utils.ts";
-import { runCtl, runMcpSession } from "./helpers/worker-test-utils.ts";
+import { readRuntimeInfo } from "../../src/runtime.ts";
+import { spawnScopedPair, startTestDaemon } from "../helpers/daemon-test-utils.ts";
+import { runCtl, runMcpSession } from "../helpers/worker-test-utils.ts";
 
 describe("daemon + telra-ctl wait", () => {
   it("exits on worker idle", async () => {

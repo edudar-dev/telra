@@ -1,5 +1,5 @@
 import readline from "node:readline";
-import { runMcpSession } from "./helpers/worker-test-utils.ts";
+import { runMcpSession } from "./worker-test-utils.ts";
 
 interface ActivePrompt {
   id: string | number;

@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import { WorkerManager } from "../../src/worker-manager.ts";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-export const MOCK_ACP = path.resolve(__dirname, "..", "mock-acp-server.ts");
+export const MOCK_ACP = path.resolve(__dirname, "mock-acp-server.ts");
 export const WORKER_CTL = path.resolve(__dirname, "..", "..", "bin", "telra-ctl");
 export const MCP_BIN = path.resolve(__dirname, "..", "..", "bin", "telra-mcp");
 

@@ -6,11 +6,11 @@ import os from "node:os";
 import path from "node:path";
 import { after, before, describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
-import { buildRelease, type Release } from "../scripts/build-release.ts";
-import { extractZip, listZipEntries, smokeRelease } from "../scripts/smoke-release.ts";
-import { resolveBuildInfo } from "../src/version.ts";
+import { buildRelease, type Release } from "../../scripts/build-release.ts";
+import { extractZip, listZipEntries, smokeRelease } from "../../scripts/smoke-release.ts";
+import { resolveBuildInfo } from "../../src/version.ts";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 // The build packages HEAD, so expectations come from HEAD, not an edited working tree.
 const { version: VERSION } = JSON.parse(
   execFileSync("git", ["show", "HEAD:package.json"], { cwd: ROOT, encoding: "utf8" }),

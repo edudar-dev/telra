@@ -15,7 +15,7 @@ describe("daemon archive watcher and /conversations/close route", () => {
     const daemon = await startDaemon({
       runtimeDir,
       acpCommand: process.execPath,
-      acpArgs: [path.resolve("test/mock-acp-server.ts")],
+      acpArgs: [path.resolve("test/helpers/mock-acp-server.ts")],
       sandbox: false,
       enableLoopbackMcp: true,
       archivePollIntervalMs: 0,

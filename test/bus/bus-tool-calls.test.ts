@@ -1,16 +1,16 @@
 import assert from "node:assert/strict";
 import http from "node:http";
 import { describe, it, type TestContext } from "node:test";
-import { AcpTimeoutError } from "../src/acp-messages.ts";
-import type { LoopbackMcpHandlers } from "../src/bus-tool-calls.ts";
-import { LoopbackMcpServer } from "../src/loopback-mcp.ts";
-import { MAX_TOOL_RESULT_BYTES, WorkerError, type WorkerResultPayload } from "../src/types.ts";
-import { TELRA_BUS_TOOLS } from "../src/bus-tools.ts";
+import { AcpTimeoutError } from "../../src/acp-messages.ts";
+import type { LoopbackMcpHandlers } from "../../src/bus-tool-calls.ts";
+import { LoopbackMcpServer } from "../../src/loopback-mcp.ts";
+import { MAX_TOOL_RESULT_BYTES, WorkerError, type WorkerResultPayload } from "../../src/types.ts";
+import { TELRA_BUS_TOOLS } from "../../src/bus-tools.ts";
 import {
   type BusToolRpcResponse,
   getErrorInfo,
   type RpcResponse,
-} from "./helpers/worker-test-utils.ts";
+} from "../helpers/worker-test-utils.ts";
 
 /** A lost reply, abort or close must fail the test by name rather than hang the run. */
 const TEST_OPTIONS = { timeout: 5_000 };

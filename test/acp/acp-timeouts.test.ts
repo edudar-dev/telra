@@ -3,8 +3,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
-import { AcpClient } from "../src/acp-client.ts";
-import { AcpTimeoutError } from "../src/acp-messages.ts";
+import { AcpClient } from "../../src/acp-client.ts";
+import { AcpTimeoutError } from "../../src/acp-messages.ts";
 
 describe("AcpClient request timeouts and cancellation", () => {
   it("times out session/new with AcpTimeoutError and drops late responses", async () => {

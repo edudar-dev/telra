@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { startTestDaemon } from "./helpers/daemon-test-utils.ts";
-import { runMcpSession, UI_CAPABILITIES } from "./helpers/worker-test-utils.ts";
+import { startTestDaemon } from "../helpers/daemon-test-utils.ts";
+import { runMcpSession, UI_CAPABILITIES } from "../helpers/worker-test-utils.ts";
 
 describe("MCP protocol version negotiation", () => {
   for (const [requested, expected] of [

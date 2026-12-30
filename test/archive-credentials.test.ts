@@ -90,7 +90,7 @@ describe("archive watcher credential updates", () => {
     const daemon = await startDaemon({
       runtimeDir,
       acpCommand: process.execPath,
-      acpArgs: [path.resolve("test/mock-acp-server.ts")],
+      acpArgs: [path.resolve("test/helpers/mock-acp-server.ts")],
       sandbox: false,
       enableLoopbackMcp: true,
       archivePollIntervalMs: 60_000,
@@ -283,7 +283,7 @@ describe("archive watcher credential updates", () => {
     const daemon = await startDaemon({
       runtimeDir,
       acpCommand: process.execPath,
-      acpArgs: [path.resolve("test/mock-acp-server.ts")],
+      acpArgs: [path.resolve("test/helpers/mock-acp-server.ts")],
       sandbox: false,
       enableLoopbackMcp: true,
       archivePollIntervalMs: 0,

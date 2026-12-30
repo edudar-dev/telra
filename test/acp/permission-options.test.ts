@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { pickPermissionOption } from "../src/permission-options.ts";
+import { pickPermissionOption } from "../../src/permission-options.ts";
 
 describe("pickPermissionOption", () => {
   it("never selects allow_always for an allow decision when no allow_once option is offered", () => {

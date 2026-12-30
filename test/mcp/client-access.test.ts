@@ -5,15 +5,15 @@ import type { AddressInfo } from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
-import { declaresUiSupport } from "../src/client-access.ts";
-import { startDaemon } from "../src/daemon.ts";
-import { writeRuntimeInfo } from "../src/runtime.ts";
+import { declaresUiSupport } from "../../src/client-access.ts";
+import { startDaemon } from "../../src/daemon.ts";
+import { writeRuntimeInfo } from "../../src/runtime.ts";
 import {
   MOCK_ACP,
   runMcpSession,
   UI_CAPABILITIES,
   waitForStatus,
-} from "./helpers/worker-test-utils.ts";
+} from "../helpers/worker-test-utils.ts";
 
 const APP_ONLY = [
   "poll_events",

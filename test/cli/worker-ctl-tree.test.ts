@@ -7,12 +7,12 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
-import { getSocketPath, writeRuntimeInfo } from "../src/runtime.ts";
-import type { RuntimeInfo } from "../src/types.ts";
-import type { WorkerTreeEntry } from "../src/worker-tree.ts";
+import { getSocketPath, writeRuntimeInfo } from "../../src/runtime.ts";
+import type { RuntimeInfo } from "../../src/types.ts";
+import type { WorkerTreeEntry } from "../../src/worker-tree.ts";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const CLI_ENTRY = path.resolve(__dirname, "../bin/telra-ctl");
+const CLI_ENTRY = path.resolve(__dirname, "../../bin/telra-ctl");
 const MOCK_TOKEN = "test-ctl-tree-token";
 const CLI_TIMEOUT_MS = 10_000;
 

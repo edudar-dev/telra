@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { buildHookOutput } from "../src/hook.ts";
+import { buildHookOutput } from "../../src/hook.ts";
 
 describe("PreToolUse conversation_id hook", () => {
   it("injects conversation_id for telra_workers calls and ignores other servers", () => {

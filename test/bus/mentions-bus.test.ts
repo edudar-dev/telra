@@ -3,11 +3,11 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
-import { startDaemon } from "../src/daemon.ts";
-import { extractMentionTokens } from "../src/worker-manager.ts";
-import { resolvePeerRecipient } from "../src/worker-mentions.ts";
-import type { WorkerRecord } from "../src/worker-record.ts";
-import { createManager, delay, MOCK_ACP, waitForStatus } from "./helpers/worker-test-utils.ts";
+import { startDaemon } from "../../src/daemon.ts";
+import { extractMentionTokens } from "../../src/worker-manager.ts";
+import { resolvePeerRecipient } from "../../src/worker-mentions.ts";
+import type { WorkerRecord } from "../../src/worker-record.ts";
+import { createManager, delay, MOCK_ACP, waitForStatus } from "../helpers/worker-test-utils.ts";
 
 describe("telra_bus name resolution and @mention auto-handoff", () => {
   it("extracts mention tokens while ignoring code blocks, inline code, emails, and scoped packages", () => {
