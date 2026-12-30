@@ -1,5 +1,5 @@
 import type http from "node:http";
-import { AcpTimeoutError } from "./acp-client.ts";
+import { AcpTimeoutError } from "./acp-messages.ts";
 import { type ConversationArchiveWatcher, normalizeLoopbackLsUrl } from "./archive-watcher.ts";
 import type { IdleTimer } from "./idle-timer.ts";
 import { readRequestBody } from "./request-body.ts";

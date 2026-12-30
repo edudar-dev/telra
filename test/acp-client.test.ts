@@ -3,14 +3,10 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
-import {
-  AcpClient,
-  AcpJsonRpcError,
-  AcpTimeoutError,
-  agentEnvironment,
-  pickPermissionOption,
-  resolveSpawnCommand,
-} from "../src/acp-client.ts";
+import { AcpClient } from "../src/acp-client.ts";
+import { AcpJsonRpcError, AcpTimeoutError } from "../src/acp-messages.ts";
+import { agentEnvironment, resolveSpawnCommand } from "../src/agent-process.ts";
+import { pickPermissionOption } from "../src/permission-options.ts";
 import { WorkerManager } from "../src/worker-manager.ts";
 
 const PERMISSION_SERVER_SCRIPT = `
