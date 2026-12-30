@@ -1,6 +1,6 @@
 // The permission requests a worker waits on: opening, answering, denying and cancelling them.
 
-import { pickPermissionOption } from "./permission-options.ts";
+import { pickPermissionOption } from "./acp/permission-options.ts";
 import { truncateUtf8String } from "./event-limits.ts";
 import { MAX_PERMISSION_TITLE_BYTES, WorkerError, type PermissionOption } from "./types.ts";
 import type { WorkerActivity } from "./worker-activity.ts";

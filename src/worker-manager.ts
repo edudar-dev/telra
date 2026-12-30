@@ -1,5 +1,5 @@
 import { EventEmitter } from "node:events";
-import { AcpClient } from "./acp-client.ts";
+import { AcpClient } from "./acp/acp-client.ts";
 import { createBusHandlers } from "./bus-handlers.ts";
 import { LoopbackMcpServer } from "./loopback-mcp.ts";
 import { MainInbox } from "./main-inbox.ts";

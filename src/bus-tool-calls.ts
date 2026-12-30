@@ -1,6 +1,6 @@
 // What the telra_bus tools do once a worker calls them.
 
-import { AcpTimeoutError } from "./acp-messages.ts";
+import { AcpTimeoutError } from "./acp/acp-messages.ts";
 import { boundWorkerResultPayload } from "./event-limits.ts";
 import { type ToolDefinition, validateToolArguments } from "./mcp-schema.ts";
 import {

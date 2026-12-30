@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { AcpClient } from "../src/acp-client.ts";
-import { agentEnvironment, resolveSpawnCommand } from "../src/agent-process.ts";
+import { AcpClient } from "../src/acp/acp-client.ts";
+import { agentEnvironment, resolveSpawnCommand } from "../src/acp/agent-process.ts";
 
 // Answers session/new with the environment the process was started with.
 const ENV_REPORT_SERVER_SCRIPT = `

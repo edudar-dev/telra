@@ -1,4 +1,4 @@
-import type { PermissionOption } from "./types.ts";
+import type { PermissionOption } from "../types.ts";
 
 const hasOptionId = (o: PermissionOption | null | undefined): o is PermissionOption =>
   Boolean(o && typeof o.optionId === "string" && o.optionId.length > 0);
