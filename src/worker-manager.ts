@@ -1,17 +1,14 @@
-import crypto from "node:crypto";
 import { EventEmitter } from "node:events";
-import { AcpClient, AcpTimeoutError, type AcpMcpServerHttp } from "./acp-client.ts";
-import { loadAgentRole } from "./agent-roles.ts";
+import { AcpClient } from "./acp-client.ts";
+import { createBusHandlers } from "./bus-handlers.ts";
 import { LoopbackMcpServer } from "./loopback-mcp.ts";
 import { MainInbox } from "./main-inbox.ts";
 import { PeerMessages } from "./peer-messages.ts";
 import { PendingPermissions, type PermissionOutcome } from "./pending-permissions.ts";
 import { applySessionUpdate } from "./session-updates.ts";
+import { planSpawn } from "./spawn-plan.ts";
 import {
-  DEFAULT_MAX_SPAWN_DEPTH,
-  extractOrderedConfigEntries,
   normalizeConversationId,
-  WorkerError,
   type AckMainMessagesResult,
   type CloseConversationResult,
   type CloseWorkerResult,
@@ -23,21 +20,13 @@ import {
   type PostMessageResult,
   type SpawnWorkerInput,
   type SpawnWorkerResult,
-  type WaitMode,
   type WorkerConfigInput,
-  type WorkerMode,
   type WorkerResultPayload,
   type WorkerStatus,
   type WorkerSummary,
 } from "./types.ts";
-import {
-  assertDescendant,
-  assertNotMorePermissive,
-  getModePermissiveness,
-  MODE_PERMISSIVENESS,
-  resolveChildCwd,
-} from "./worker-limits.ts";
 import { WorkerActivity } from "./worker-activity.ts";
+import { applyOrderedConfig, validateWorkerMode } from "./worker-config.ts";
 import { extractMentionTokens } from "./worker-mentions.ts";
 import type { WorkerRecord } from "./worker-record.ts";
 import {
@@ -46,15 +35,16 @@ import {
   compactClosedWorker,
   WorkerRegistry,
 } from "./worker-registry.ts";
+import { runSpawn } from "./worker-spawn.ts";
 import { resolveAllWaiters, WorkerTurns } from "./worker-turns.ts";
 import {
   buildConversationSummaries,
   buildPaneSummaryResult,
   buildPollEventsResult,
   buildWorkerResult,
-  toCompactWorkerSummaries,
   toWorkerSummary,
 } from "./worker-views.ts";
+import { waitForWorkerEvent, type WaitOptions, type WaitResult } from "./worker-wait.ts";
 
 export { extractMentionTokens };
 
@@ -72,71 +62,6 @@ export interface WorkerManagerOptions {
   agentsDir?: string;
   cancelSettleTimeoutMs?: number;
   acpRequestTimeoutMs?: number;
-}
-
-function createSpawnCancelledError(signal?: AbortSignal): WorkerError {
-  const reason: unknown = signal?.reason;
-  const message =
-    reason instanceof Error
-      ? reason.message
-      : typeof reason === "string" && reason.trim()
-        ? reason.trim()
-        : "Spawn cancelled before completion";
-  return new WorkerError("SPAWN_CANCELLED", message, undefined, 499);
-}
-
-function raceWithAbort<T>(promise: Promise<T>, signal?: AbortSignal): Promise<T> {
-  if (!signal) return promise;
-  if (signal.aborted) {
-    void promise.catch(() => {});
-    return Promise.reject(createSpawnCancelledError(signal));
-  }
-  return new Promise<T>((resolve, reject) => {
-    const onAbort = () => {
-      void promise.catch(() => {});
-      reject(createSpawnCancelledError(signal));
-    };
-    signal.addEventListener("abort", onAbort, { once: true });
-    void promise.then(
-      (value) => {
-        signal.removeEventListener("abort", onAbort);
-        resolve(value);
-      },
-      (err) => {
-        signal.removeEventListener("abort", onAbort);
-        reject(err);
-      },
-    );
-  });
-}
-
-function validateWorkerMode(mode: unknown): WorkerMode | undefined {
-  if (mode === undefined) return undefined;
-  if (typeof mode !== "string") {
-    throw new WorkerError(
-      "INVALID_INPUT",
-      `Invalid argument "mode": expected one of ${Object.keys(MODE_PERMISSIVENESS).join(", ")}, got ${mode === null ? "null" : typeof mode}`,
-      { argument: "mode", reason: "invalid_type" },
-      400,
-    );
-  }
-  const trimmed = mode.trim();
-  if (getModePermissiveness(trimmed) === undefined) {
-    throw new WorkerError(
-      "INVALID_INPUT",
-      `Invalid argument "mode": expected one of ${Object.keys(MODE_PERMISSIVENESS).join(", ")}, got ${JSON.stringify(trimmed)}`,
-      { argument: "mode", reason: "invalid_enum" },
-      400,
-    );
-  }
-  return trimmed as WorkerMode;
-}
-
-function resolveMaxSpawnDepth(value: number | undefined): number {
-  if (typeof value === "number" && Number.isInteger(value) && value >= 0) {
-    return value;
-  }
-  return DEFAULT_MAX_SPAWN_DEPTH;
 }
 
 export class WorkerManager extends EventEmitter {
@@ -221,56 +146,7 @@ export class WorkerManager extends EventEmitter {
   async start(): Promise<void> {
     if (this.started) return;
     if (this.options.enableLoopbackMcp !== false) {
-      this.loopbackMcp = new LoopbackMcpServer({
-        postMessage: (senderId, recipient, body) => {
-          this.registry.getBusCallerOrThrow(senderId);
-          return this.handlePostMessage(senderId, recipient, body);
-        },
-        spawnWorker: (callerId, input, options) => {
-          const caller = this.registry.getBusCallerOrThrow(callerId);
-          return this.spawnWorker(
-            {
-              ...input,
-              conversation_id: caller.conversationId,
-              parent_worker_id: caller.workerId,
-            },
-            options,
-          );
-        },
-        followUpWorker: (callerId, workerId, prompt, interrupt) => {
-          const caller = this.registry.getBusCallerOrThrow(callerId);
-          if (workerId === caller.workerId) {
-            throw new WorkerError(
-              "INVALID_INPUT",
-              "A worker cannot follow up on itself",
-              undefined,
-              400,
-            );
-          }
-          const target = this.registry.getOrThrow(workerId, caller.conversationId);
-          assertDescendant(caller, target);
-          assertWorkerNotStarting(target);
-          assertNotMorePermissive(caller, target);
-          return this.followUpWorker(workerId, prompt, Boolean(interrupt), caller.conversationId);
-        },
-        getWorkerResult: (callerId, workerId, tailLines, allTurns) => {
-          const caller = this.registry.getBusCallerOrThrow(callerId);
-          return this.getWorkerResult(workerId, tailLines, caller.conversationId, allTurns);
-        },
-        listWorkers: (callerId) => {
-          const caller = this.registry.getBusCallerOrThrow(callerId);
-          const workers = this.listWorkers(caller.conversationId, { strict: true });
-          return {
-            conversation_id: caller.conversationId || null,
-            workers: toCompactWorkerSummaries(workers),
-          };
-        },
-        closeWorker: (callerId, workerId) => {
-          const caller = this.registry.getBusCallerOrThrow(callerId);
-          assertDescendant(caller, this.registry.getOrThrow(workerId, caller.conversationId));
-          return this.closeWorker(workerId, caller.conversationId);
-        },
-      });
+      this.loopbackMcp = new LoopbackMcpServer(createBusHandlers(this.registry, this));
       await this.loopbackMcp.start();
     }
     this.started = true;
@@ -330,302 +206,31 @@ export class WorkerManager extends EventEmitter {
     return this.permissions.request(worker, requestId, params);
   }
 
-  private async applyOrderedConfig(
-    worker: WorkerRecord,
-    config: WorkerConfigInput,
-    signal?: AbortSignal,
-  ): Promise<string[]> {
-    const ordered = extractOrderedConfigEntries(config);
-    const warnings: string[] = [];
-
-    for (const [key, value] of ordered) {
-      if (!this.registry.isActive(worker)) {
-        break;
-      }
-      if (signal?.aborted) {
-        throw createSpawnCancelledError(signal);
-      }
-      try {
-        await this.acp.setConfigOption(
-          {
-            sessionId: worker.sessionId,
-            configId: key,
-            value,
-          },
-          signal ? { signal } : undefined,
-        );
-        if (!this.registry.isActive(worker)) {
-          break;
-        }
-        if (signal?.aborted) {
-          throw createSpawnCancelledError(signal);
-        }
-        if (key === "model") worker.model = value;
-        if (key === "thought_level") worker.thoughtLevel = value;
-        if (key === "mode") worker.mode = value;
-        this.activity.appendEvent(worker, {
-          type: "config_updated",
-          config_key: key,
-          config_value: value,
-        });
-      } catch (err) {
-        if (!this.registry.isActive(worker)) {
-          break;
-        }
-        if (signal?.aborted) {
-          throw createSpawnCancelledError(signal);
-        }
-        if (err instanceof AcpTimeoutError) {
-          throw err;
-        }
-        const msg = err instanceof Error ? err.message : String(err);
-        if (key === "mode") {
-          throw new WorkerError(
-            "MODE_SET_FAILED",
-            `Failed to set mode="${value}": ${msg}`,
-            {
-              worker_id: worker.workerId,
-              mode: value,
-            },
-            502,
-          );
-        }
-        const warning =
-          key === "thought_level"
-            ? `Unsupported thought_level "${value}": ${msg}`
-            : `Failed to set ${key}="${value}": ${msg}`;
-        warnings.push(warning);
-        worker.warnings.push(warning);
-        this.activity.appendEvent(worker, {
-          type: "warning",
-          config_key: key,
-          config_value: value,
-          text: warning,
-        });
-      }
-    }
-
-    return warnings;
-  }
-
-  private rollbackSpawnedWorker(worker: WorkerRecord): void {
-    this.loopbackMcp?.unregisterWorker(worker.workerId);
-    this.registry.remove(worker);
-    worker.peerQueue.length = 0;
-    worker.inFlightPrompts = 0;
-    resolveAllWaiters(worker);
-    worker.status = "closed";
-  }
-
   async spawnWorker(
     input: SpawnWorkerInput,
     options?: { signal?: AbortSignal },
   ): Promise<SpawnWorkerResult> {
-    const signal = options?.signal;
-    let parentWorkerId: string | undefined;
-    let depth = 0;
-    let ancestorIds: readonly string[] = [];
-    let conversationId = normalizeConversationId(input.conversation_id);
-    const requestedMode = validateWorkerMode(input.mode);
-    let cwd = input.cwd?.trim() || process.cwd();
-    let effectiveMode: WorkerMode = requestedMode ?? "auto";
-
-    const rawAgent = typeof input.agent === "string" ? input.agent.trim() : "";
-    const loadedRole = rawAgent ? loadAgentRole(rawAgent, this.options.agentsDir) : null;
-
-    const rawParentId =
-      typeof input.parent_worker_id === "string" ? input.parent_worker_id.trim() : "";
-    if (rawParentId) {
-      const parent = this.registry.getOrThrow(
-        rawParentId,
-        input.conversation_id !== undefined ? conversationId : undefined,
-      );
-      assertWorkerOpen(parent);
-      const maxSpawnDepth = resolveMaxSpawnDepth(this.options.maxSpawnDepth);
-      depth = parent.depth + 1;
-      if (depth > maxSpawnDepth) {
-        throw new WorkerError(
-          "MAX_SPAWN_DEPTH_EXCEEDED",
-          `Cannot spawn child worker: depth ${depth} exceeds maxSpawnDepth (${maxSpawnDepth})`,
-          {
-            max_spawn_depth: maxSpawnDepth,
-            current_depth: parent.depth,
-            requested_depth: depth,
-            parent_worker_id: parent.workerId,
-          },
-          409,
-        );
-      }
-      if (!parent.mode) {
-        throw new WorkerError(
-          "MODE_NOT_APPLIED",
-          `Cannot spawn child worker: parent worker ${parent.workerId} has no applied mode`,
-          { parent_worker_id: parent.workerId },
-          409,
-        );
-      }
-      const parentMode = parent.mode;
-      effectiveMode = requestedMode ?? (parentMode as WorkerMode);
-      const requestedRank = getModePermissiveness(effectiveMode);
-      const parentRank = getModePermissiveness(parentMode);
-      if (parentRank !== undefined && requestedRank !== undefined && requestedRank > parentRank) {
-        throw new WorkerError(
-          "MODE_ESCALATION_DENIED",
-          `Cannot spawn child worker with mode "${effectiveMode}": exceeds parent mode "${parentMode}"`,
-          {
-            parent_worker_id: parent.workerId,
-            parent_mode: parentMode,
-            requested_mode: effectiveMode,
-          },
-          403,
-        );
-      }
-      parentWorkerId = parent.workerId;
-      conversationId = parent.conversationId;
-      ancestorIds = [...parent.ancestorIds, parent.workerId];
-      const requestedCwd = input.cwd?.trim();
-      cwd = requestedCwd ? resolveChildCwd(parent, requestedCwd) : parent.cwd;
-    }
-
-    if (signal?.aborted) {
-      throw createSpawnCancelledError(signal);
-    }
-
-    await this.start();
-    await raceWithAbort(this.acp.ensureStarted(), signal);
-
-    if (signal?.aborted) {
-      throw createSpawnCancelledError(signal);
-    }
-
-    const workerId = `w-${crypto.randomUUID().slice(0, 8)}`;
-    const mcpServers: AcpMcpServerHttp[] = [];
-    if (this.loopbackMcp) {
-      const token = this.loopbackMcp.registerWorker(workerId);
-      mcpServers.push({
-        type: "http",
-        name: "telra_bus",
-        url: this.loopbackMcp.url,
-        headers: [{ name: "Authorization", value: `Bearer ${token}` }],
-      });
-    }
-
-    let sessionRes: { sessionId: string; [key: string]: unknown };
-    try {
-      sessionRes = await this.acp.newSession({ cwd, mcpServers }, signal ? { signal } : undefined);
-    } catch (err) {
-      this.loopbackMcp?.unregisterWorker(workerId);
-      if (signal?.aborted) {
-        throw createSpawnCancelledError(signal);
-      }
-      throw err;
-    }
-    if (parentWorkerId) {
-      const currentParent = this.registry.workers.get(parentWorkerId);
-      if (!currentParent || currentParent.status === "closed") {
-        this.loopbackMcp?.unregisterWorker(workerId);
-        throw new WorkerError(
-          "WORKER_CLOSED",
-          `Parent worker was closed while spawning child: ${parentWorkerId}`,
-          undefined,
-          409,
-        );
-      }
-    }
-    if (signal?.aborted) {
-      this.loopbackMcp?.unregisterWorker(workerId);
-      throw createSpawnCancelledError(signal);
-    }
-    const sessionId = sessionRes.sessionId;
-    if (!sessionId) {
-      this.loopbackMcp?.unregisterWorker(workerId);
-      throw new Error("ACP session/new did not return sessionId");
-    }
-
-    const requestedBaseName = input.name?.trim() || loadedRole?.agent || workerId;
-    const resolvedName = this.registry.uniqueName(conversationId, requestedBaseName);
-    const effectivePrompt = loadedRole?.body
-      ? `${loadedRole.body}\n\n${input.prompt}`
-      : input.prompt;
-
-    const now = new Date().toISOString();
-    const worker: WorkerRecord = {
-      workerId,
-      conversationId,
-      ...(parentWorkerId ? { parentWorkerId } : {}),
-      ancestorIds,
-      depth,
-      name: resolvedName,
-      cwd,
-      sessionId,
-      model: "",
-      thoughtLevel: "",
-      mode: "",
-      status: "starting",
-      inFlightPrompts: 0,
-      nextSeq: 1,
-      events: [],
-      pendingSteerSeqs: [],
-      pendingPermissions: new Map(),
-      toolStates: new Map(),
-      modifiedFiles: new Set(),
-      assistantChunks: [],
-      currentTurnText: "",
-      messagedRecipientsThisTurn: new Set(),
-      autoMentionHopCount: 0,
-      peerQueue: [],
-      warnings: [],
-      createdAt: now,
-      updatedAt: now,
-      promptSettleWaiters: [],
-    };
-
-    this.registry.add(worker);
-
-    // Strict ordering: model -> thought_level -> mode
-    let warnings: string[];
-    try {
-      warnings = await this.applyOrderedConfig(
-        worker,
-        {
-          model: input.model,
-          thought_level: input.thought_level,
-          mode: effectiveMode,
-        },
-        signal,
-      );
-    } catch (err) {
-      if (this.registry.workers.get(workerId) === worker) {
-        this.rollbackSpawnedWorker(worker);
-      }
-      throw err;
-    }
-    if (!this.registry.isActive(worker)) {
-      throw new WorkerError(
-        "WORKER_CLOSED",
-        `Worker was closed during spawn: ${workerId}`,
-        undefined,
-        409,
-      );
-    }
-    if (signal?.aborted) {
-      this.rollbackSpawnedWorker(worker);
-      throw createSpawnCancelledError(signal);
-    }
-
-    this.registry.activeWorkerByConversation.set(conversationId, workerId);
-
-    this.turns.prompt(worker, input.prompt, effectivePrompt);
-
-    return {
-      worker_id: workerId,
-      name: resolvedName,
-      conversation_id: conversationId,
-      ...(parentWorkerId ? { parent_worker_id: parentWorkerId } : {}),
-      depth,
-      status: worker.status,
-      warnings,
-    };
+    const plan = planSpawn(
+      {
+        registry: this.registry,
+        maxSpawnDepth: this.options.maxSpawnDepth,
+        agentsDir: this.options.agentsDir,
+      },
+      input,
+    );
+    return runSpawn(
+      {
+        acp: this.acp,
+        registry: this.registry,
+        activity: this.activity,
+        turns: this.turns,
+        start: () => this.start(),
+        loopbackMcp: () => this.loopbackMcp,
+      },
+      plan,
+      input,
+      options?.signal,
+    );
   }
 
   async setWorkerConfig(
@@ -636,7 +241,11 @@ export class WorkerManager extends EventEmitter {
     const worker = this.registry.getOrThrow(workerId, conversationId);
     assertWorkerOpen(worker);
     validateWorkerMode(config.mode);
-    const warnings = await this.applyOrderedConfig(worker, config);
+    const warnings = await applyOrderedConfig(
+      { acp: this.acp, registry: this.registry, activity: this.activity },
+      worker,
+      config,
+    );
     return {
       worker: toWorkerSummary(worker, this.inbox.messages),
       warnings,
@@ -848,155 +457,15 @@ export class WorkerManager extends EventEmitter {
     return this.inbox.ack(messageIds, conversationId);
   }
 
-  waitForEvent(options?: {
-    ids?: string[];
-    timeoutSec?: number;
-    conversationId?: string;
-    mode?: WaitMode;
-    /** Aborted when the caller has gone, so nothing is delivered to this wait. */
-    signal?: AbortSignal;
-  }): Promise<{
-    reason: "worker_idle" | "all_idle" | "worker_error" | "main_message" | "timeout";
-    worker?: WorkerSummary;
-    message?: MainInboxMessage;
-    workers: WorkerSummary[];
-  }> {
-    const watchIds = options?.ids?.length ? new Set(options.ids) : null;
-    const scope = normalizeConversationId(options?.conversationId);
-    const hasConvFilter = scope.length > 0;
-    const mode: WaitMode = options?.mode ?? "any";
-    const timeoutMs = Math.max(100, (options?.timeoutSec ?? 60) * 1000);
-    const listScoped = () =>
-      hasConvFilter ? this.listWorkers(scope, { strict: true }) : this.listWorkers();
-
-    const isWorkerQuiescent = (worker: WorkerRecord): boolean =>
-      worker.status === "idle" &&
-      worker.inFlightPrompts === 0 &&
-      worker.peerQueue.length === 0 &&
-      worker.pendingPermissions.size === 0;
-
-    const areAllWatchedIdle = (): boolean => {
-      if (watchIds) {
-        let watchedActiveCount = 0;
-        for (const id of watchIds) {
-          const worker = this.registry.workers.get(id);
-          if (!worker) return false;
-          if (hasConvFilter && worker.conversationId !== scope) return false;
-          if (worker.status === "closed") continue;
-          watchedActiveCount += 1;
-          if (!isWorkerQuiescent(worker)) return false;
-        }
-        return watchedActiveCount > 0;
-      }
-
-      let watchedActiveCount = 0;
-      for (const worker of this.registry.workers.values()) {
-        if (hasConvFilter && worker.conversationId !== scope) continue;
-        if (worker.status === "closed") continue;
-        watchedActiveCount += 1;
-        if (!isWorkerQuiescent(worker)) return false;
-      }
-      return watchedActiveCount > 0;
-    };
-
-    for (const worker of this.registry.workers.values()) {
-      if (hasConvFilter && worker.conversationId !== scope) continue;
-      if (watchIds && !watchIds.has(worker.workerId)) continue;
-      if (worker.status === "error") {
-        return Promise.resolve({
-          reason: "worker_error",
-          worker: toWorkerSummary(worker, this.inbox.messages),
-          workers: listScoped(),
-        });
-      }
-    }
-
-    if (this.inbox.messages.length > 0) {
-      const matching = this.inbox.messages.find(
-        (m) =>
-          (!hasConvFilter || m.conversation_id === scope) && (!watchIds || watchIds.has(m.sender)),
-      );
-      if (matching) {
-        this.inbox.markDeliveredToWaiter(matching.id);
-        return Promise.resolve({
-          reason: "main_message",
-          message: matching,
-          workers: listScoped(),
-        });
-      }
-    }
-
-    if (mode === "any") {
-      for (const worker of this.registry.workers.values()) {
-        if (hasConvFilter && worker.conversationId !== scope) continue;
-        if (watchIds && !watchIds.has(worker.workerId)) continue;
-        if (worker.status === "idle") {
-          return Promise.resolve({
-            reason: "worker_idle",
-            worker: toWorkerSummary(worker, this.inbox.messages),
-            workers: listScoped(),
-          });
-        }
-      }
-    } else if (mode === "all_idle" && areAllWatchedIdle()) {
-      return Promise.resolve({
-        reason: "all_idle",
-        workers: listScoped(),
-      });
-    }
-
-    return new Promise((resolve) => {
-      let done = false;
-
-      const cleanup = () => {
-        if (done) return;
-        done = true;
-        clearTimeout(timer);
-        this.off("worker_status", onStatus);
-        this.off("main_message", onMainMessage);
-        options?.signal?.removeEventListener("abort", onAbort);
-      };
-
-      const onAbort = () => {
-        cleanup();
-        resolve({ reason: "timeout", workers: listScoped() });
-      };
-
-      const onStatus = (workerId: string, status: WorkerStatus, summary: WorkerSummary) => {
-        if (hasConvFilter && summary.conversation_id !== scope) return;
-        if (watchIds && !watchIds.has(workerId)) return;
-        if (status === "error") {
-          cleanup();
-          resolve({ reason: "worker_error", worker: summary, workers: listScoped() });
-        } else if (mode === "any" && status === "idle") {
-          cleanup();
-          resolve({ reason: "worker_idle", worker: summary, workers: listScoped() });
-        } else if (
-          mode === "all_idle" &&
-          (status === "idle" || status === "closed") &&
-          areAllWatchedIdle()
-        ) {
-          cleanup();
-          resolve({ reason: "all_idle", worker: summary, workers: listScoped() });
-        }
-      };
-
-      const onMainMessage = (msg: MainInboxMessage) => {
-        if (hasConvFilter && msg.conversation_id !== scope) return;
-        if (watchIds && !watchIds.has(msg.sender)) return;
-        this.inbox.markDeliveredToWaiter(msg.id);
-        cleanup();
-        resolve({ reason: "main_message", message: msg, workers: listScoped() });
-      };
-
-      const timer = setTimeout(() => {
-        cleanup();
-        resolve({ reason: "timeout", workers: listScoped() });
-      }, timeoutMs);
-
-      this.on("worker_status", onStatus);
-      this.on("main_message", onMainMessage);
-      options?.signal?.addEventListener("abort", onAbort);
-    });
+  waitForEvent(options?: WaitOptions): Promise<WaitResult> {
+    return waitForWorkerEvent(
+      {
+        registry: this.registry,
+        inbox: this.inbox,
+        events: this,
+        listWorkers: (conversationId, listOptions) => this.listWorkers(conversationId, listOptions),
+      },
+      options,
+    );
   }
 }
