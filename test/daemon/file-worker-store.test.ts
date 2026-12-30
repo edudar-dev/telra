@@ -3,7 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, it, mock } from "node:test";
-import { FileWorkerStore } from "../../src/daemon/file-worker-store.ts";
+import { FileWorkerStore, lockStateDir } from "../../src/daemon/file-worker-store.ts";
 import type { WorkerEvent } from "../../src/types.ts";
 import type { SavedWorker } from "../../src/workers/worker-store.ts";
 
@@ -35,6 +35,8 @@ function savedWorker(workerId: string): SavedWorker {
     updatedAt: "t",
   };
 }
+
+const ONE_DAY_MS = 86_400_000;
 
 let dir = "";
 
@@ -88,6 +90,27 @@ describe("the worker files", () => {
 
     store.load();
     assert.deepEqual(fs.readdirSync(inWorkers("")).sort(), ["w-1.events.jsonl", "w-1.json"]);
+  });
+
+  it("takes over a lock left from before a reboot, whoever has its pid now", () => {
+    const lockPath = path.join(dir, "state.lock");
+    const beforeBoot = new Date(Date.now() - os.uptime() * 1000 - ONE_DAY_MS).toISOString();
+    fs.writeFileSync(
+      lockPath,
+      JSON.stringify({ pid: process.pid, token: "old", createdAt: beforeBoot }),
+    );
+
+    lockStateDir(dir).release();
+    assert.ok(!fs.existsSync(lockPath));
+  });
+
+  it("names the holder of a lock it cannot take", () => {
+    const lock = lockStateDir(dir);
+    try {
+      assert.throws(() => lockStateDir(dir), new RegExp(`pid=${process.pid}.*state\\.lock`));
+    } finally {
+      lock.release();
+    }
   });
 
   it("removes a partly written append, so that retrying it stays readable", () => {

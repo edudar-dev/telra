@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import type { WorkerEvent } from "../types.ts";
 import type { SavedInbox, SavedState, SavedWorker, WorkerStore } from "../workers/worker-store.ts";
-import { type FileLockHandle, tryAcquireFileLock } from "./file-lock.ts";
+import { type FileLockHandle, readLockFile, tryAcquireFileLock } from "./file-lock.ts";
 import { ensurePrivateDir, getRuntimeDir } from "./runtime.ts";
 import { checkedEvent, checkedInbox, checkedWorker } from "./saved-shapes.ts";
 
@@ -31,9 +31,13 @@ export function resolveStateDir(runtimeDir: string, env: NodeJS.ProcessEnv = pro
  */
 export function lockStateDir(stateDir: string): FileLockHandle {
   ensurePrivateDir(stateDir);
-  const lock = tryAcquireFileLock(path.join(stateDir, "state.lock"));
+  const lockPath = path.join(stateDir, "state.lock");
+  const lock = tryAcquireFileLock(lockPath);
   if (!lock) {
-    throw new Error(`Telra state directory ${stateDir} is in use by another daemon`);
+    const holder = readLockFile(lockPath)?.pid ?? "unknown";
+    throw new Error(
+      `Telra state directory ${stateDir} is in use by another daemon (pid=${holder}, lock ${lockPath})`,
+    );
   }
   return lock;
 }
