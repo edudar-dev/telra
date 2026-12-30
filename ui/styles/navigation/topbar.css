@@ -157,8 +157,8 @@
   flex-shrink: 0;
   background: var(--text-tertiary);
 }
-.dot.running { background: var(--accent); animation: pulse 1.6s ease-in-out infinite; }
-.dot.steering { background: var(--warning); animation: pulse 1.2s ease-in-out infinite; }
+.dot.running,
+.dot.steering { background: var(--success); animation: pulse 1.6s ease-in-out infinite; }
 .dot.needs_permission { background: var(--warning); box-shadow: 0 0 0 3px var(--warning-bg); animation: pulse 1.2s ease-in-out infinite; }
 .dot.idle { background: var(--success); }
 .dot.error { background: var(--danger); }
