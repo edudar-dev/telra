@@ -13,7 +13,8 @@ function keepStreamBottomOnResize() {
   new ResizeObserver(() => {
     const wasNearBottom = isNearStreamBottom(viewportHeight);
     viewportHeight = els.stream.clientHeight;
-    if (wasNearBottom) els.stream.scrollTop = els.stream.scrollHeight;
+    // Without a worker the stream holds the conversation picker or an empty state, read from the top.
+    if (getActiveWorker() && wasNearBottom) els.stream.scrollTop = els.stream.scrollHeight;
   }).observe(els.stream);
 }
 

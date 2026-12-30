@@ -1,5 +1,5 @@
 import { expect, type Locator, test } from "@playwright/test";
-import { AUTH_EVENTS, makePollPayload, WORKER_AUTH } from "./fixtures.ts";
+import { AUTH_EVENTS, MULTI_CONVERSATIONS, makePollPayload, WORKER_AUTH } from "./fixtures.ts";
 import { mountSidebar } from "./host.ts";
 
 const EMPTY_HEIGHT_PX = 44;
@@ -89,6 +89,29 @@ test.describe("Telra prompt input height", () => {
 
     await expect.poll(() => heightOf(input)).toBeGreaterThan(EMPTY_HEIGHT_PX);
     await expect.poll(() => distanceFromBottom(stream)).toBeLessThan(1);
+    harness.assertHealthy();
+  });
+
+  test("leaves the conversation picker at its top when the pane shrinks", async ({ page }) => {
+    await page.setViewportSize(PANE);
+    const harness = await mountSidebar(page, {
+      initialPoll: makePollPayload({
+        conversation_id: null,
+        available_conversations: MULTI_CONVERSATIONS,
+      }),
+    });
+    const stream = harness.frame.locator("#stream");
+    await harness.frame.locator("#stream .empty-browse-btn").click();
+    await expect(harness.frame.locator("#stream .empty-picker-title")).toBeVisible();
+
+    await page.setViewportSize(TINY_PANE);
+
+    await expect.poll(() => overflows(stream)).toBe(true);
+    // Resize observers report after layout, so let two frames pass before reading.
+    await stream.evaluate(
+      () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
+    );
+    expect(await stream.evaluate((el) => el.scrollTop)).toBe(0);
     harness.assertHealthy();
   });
 });
