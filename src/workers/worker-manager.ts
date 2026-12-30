@@ -85,6 +85,7 @@ export class WorkerManager extends EventEmitter {
   private focusConversationId: string | null = null;
   /** Shared by concurrent `start` callers; null while stopped or after a failed startup. */
   private startup: Promise<void> | null = null;
+  private shuttingDown = false;
 
   constructor(options: WorkerManagerOptions = {}) {
     super();
@@ -163,10 +164,13 @@ export class WorkerManager extends EventEmitter {
   }
 
   start(): Promise<void> {
-    this.startup ??= this.restoreAndListen().catch((error: unknown) => {
-      this.startup = null;
-      throw error;
-    });
+    if (!this.startup) {
+      this.shuttingDown = false;
+      this.startup = this.restoreAndListen().catch((error: unknown) => {
+        this.startup = null;
+        throw error;
+      });
+    }
     return this.startup;
   }
 
@@ -187,6 +191,8 @@ export class WorkerManager extends EventEmitter {
   }
 
   async shutdown(): Promise<void> {
+    this.shuttingDown = true;
+    this.emit("shutdown");
     // A server still starting would otherwise be left listening. A failure is for the
     // `start` callers to report.
     await this.startup?.catch(() => {});
@@ -504,6 +510,11 @@ export class WorkerManager extends EventEmitter {
   }
 
   waitForEvent(options?: WaitOptions): Promise<WaitResult> {
+    if (this.shuttingDown) {
+      const scope = normalizeConversationId(options?.conversationId);
+      const workers = scope ? this.listWorkers(scope, { strict: true }) : this.listWorkers();
+      return Promise.resolve({ reason: "timeout", workers });
+    }
     return waitForWorkerEvent(
       {
         registry: this.registry,

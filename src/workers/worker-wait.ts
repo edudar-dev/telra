@@ -16,7 +16,7 @@ import { toWorkerSummary } from "./worker-views.ts";
 export interface WaitSources {
   registry: WorkerRegistry;
   inbox: MainInbox;
-  /** Emits `worker_status` and `main_message`. */
+  /** Emits `worker_status`, `main_message`, and `shutdown`. */
   events: Pick<EventEmitter, "on" | "off">;
   listWorkers: (conversationId?: string, options?: { strict?: boolean }) => WorkerSummary[];
 }
@@ -48,6 +48,10 @@ export function waitForWorkerEvent(
   const mode: WaitMode = options?.mode ?? "any";
   const timeoutMs = Math.max(100, (options?.timeoutSec ?? 60) * 1000);
   const listScoped = () => (hasConvFilter ? listWorkers(scope, { strict: true }) : listWorkers());
+
+  if (options?.signal?.aborted) {
+    return Promise.resolve({ reason: "timeout", workers: listScoped() });
+  }
 
   const isWorkerQuiescent = (worker: WorkerRecord): boolean =>
     worker.status === "idle" &&
@@ -134,6 +138,7 @@ export function waitForWorkerEvent(
       clearTimeout(timer);
       events.off("worker_status", onStatus);
       events.off("main_message", onMainMessage);
+      events.off("shutdown", onAbort);
       options?.signal?.removeEventListener("abort", onAbort);
     };
 
@@ -176,6 +181,7 @@ export function waitForWorkerEvent(
 
     events.on("worker_status", onStatus);
     events.on("main_message", onMainMessage);
+    events.on("shutdown", onAbort);
     options?.signal?.addEventListener("abort", onAbort);
   });
 }

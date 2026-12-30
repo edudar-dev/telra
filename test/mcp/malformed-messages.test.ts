@@ -10,7 +10,7 @@ import { startDaemon } from "../../src/daemon.ts";
 import type { LoopbackMcpHandlers } from "../../src/bus/bus-tool-calls.ts";
 import { LoopbackMcpServer } from "../../src/bus/loopback-mcp.ts";
 import { MAX_REQUEST_BODY_BYTES, type RuntimeInfo } from "../../src/types.ts";
-import { MCP_BIN } from "../helpers/worker-test-utils.ts";
+import { isolatedMcpEnv, MCP_BIN } from "../helpers/worker-test-utils.ts";
 
 const STDIO_TIMEOUT_MS = 10_000;
 const PARSE_ERROR = -32700;
@@ -24,12 +24,11 @@ interface Reply {
 }
 
 // Writes raw lines, then closes stdin and collects every reply until the server exits.
-// The runtime directory is private so the server cannot reach the developer's daemon.
 function runStdioLines(lines: string[]): Promise<{ code: number | null; replies: Reply[] }> {
-  const runtimeDir = fs.mkdtempSync(path.join(os.tmpdir(), "telra-stdio-"));
+  const { env, removeRuntimeDir } = isolatedMcpEnv();
   return new Promise((resolve, reject) => {
     const child = spawn(process.execPath, [MCP_BIN], {
-      env: { ...process.env, TELRA_RUNTIME_DIR: runtimeDir },
+      env,
       timeout: STDIO_TIMEOUT_MS,
     });
     let stdout = "";
@@ -38,7 +37,7 @@ function runStdioLines(lines: string[]): Promise<{ code: number | null; replies:
     });
     child.on("error", reject);
     child.on("close", (code) => {
-      fs.rmSync(runtimeDir, { recursive: true, force: true });
+      removeRuntimeDir();
       const replies = stdout
         .split("\n")
         .filter(Boolean)
