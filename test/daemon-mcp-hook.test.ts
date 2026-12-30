@@ -9,6 +9,7 @@ import { ensureDaemonRunning } from "../src/daemon-launch.ts";
 import { startDaemon } from "../src/daemon.ts";
 import { buildHookOutput } from "../src/hook.ts";
 import { readRuntimeInfo, writeRuntimeInfo } from "../src/runtime.ts";
+import type { WorkerManager } from "../src/worker-manager.ts";
 import {
   MOCK_ACP,
   runCtl,
@@ -108,19 +109,47 @@ describe("PreToolUse conversation_id hook", () => {
   });
 });
 
-describe("daemon + telra-ctl wait", () => {
-  it("exits on worker idle and on post_message('main', ...)", async () => {
-    const runtimeDir = fs.mkdtempSync(path.join(os.tmpdir(), "agy-w-"));
-    const daemon = await startDaemon({
-      runtimeDir,
-      acpCommand: process.execPath,
-      acpArgs: [MOCK_ACP],
-      sandbox: false,
-      enableLoopbackMcp: true,
-    });
+async function startTestDaemon() {
+  const runtimeDir = fs.mkdtempSync(path.join(os.tmpdir(), "agy-w-"));
+  const daemon = await startDaemon({
+    runtimeDir,
+    acpCommand: process.execPath,
+    acpArgs: [MOCK_ACP],
+    sandbox: false,
+    enableLoopbackMcp: true,
+  });
+  const close = async () => {
+    await daemon.close();
+    fs.rmSync(runtimeDir, { recursive: true, force: true });
+  };
+  return { daemon, runtimeDir, close };
+}
 
+async function spawnScopedPair(manager: WorkerManager) {
+  const wConvA = await manager.spawnWorker({
+    conversation_id: "conv-ctl-a",
+    name: "ctl-a",
+    prompt: "quick-a",
+  });
+  const wConvB = await manager.spawnWorker({
+    conversation_id: "conv-ctl-b",
+    name: "ctl-b",
+    prompt: "quick-b",
+  });
+  await waitForStatus(manager, wConvA.worker_id, "idle");
+  await waitForStatus(manager, wConvB.worker_id, "idle");
+  return { wConvA, wConvB };
+}
+
+async function runSecondTurn(manager: WorkerManager, workerId: string) {
+  await manager.followUpWorker(workerId, "[REPLY:second-turn]", false, "conv-ctl-a");
+  await waitForStatus(manager, workerId, "idle");
+}
+
+describe("daemon + telra-ctl wait", () => {
+  it("exits on worker idle", async () => {
+    const { daemon, runtimeDir, close } = await startTestDaemon();
     try {
-      // 1) Exit on idle
       const w1 = await daemon.manager.spawnWorker({ name: "w1", prompt: "quick-job" });
       const waitIdleOut = await runCtl(runtimeDir, [
         "wait",
@@ -134,8 +163,14 @@ describe("daemon + telra-ctl wait", () => {
       const waitIdleJson = JSON.parse(waitIdleOut.stdout);
       assert.equal(waitIdleJson.reason, "worker_idle");
       assert.equal(waitIdleJson.worker.worker_id, w1.worker_id);
+    } finally {
+      await close();
+    }
+  });
 
-      // 2) Exit on post_message("main", ...) BEFORE worker reaches idle
+  it("exits on post_message('main', ...) before the worker reaches idle", async () => {
+    const { daemon, runtimeDir, close } = await startTestDaemon();
+    try {
       const w2 = await daemon.manager.spawnWorker({ name: "w2", prompt: "[POST_MAIN]" });
       const waitMsgOut = await runCtl(runtimeDir, [
         "wait",
@@ -150,8 +185,14 @@ describe("daemon + telra-ctl wait", () => {
       assert.equal(waitMsgJson.reason, "main_message");
       assert.equal(waitMsgJson.message.sender, w2.worker_id);
       assert.equal(waitMsgJson.message.body, "hello from worker");
+    } finally {
+      await close();
+    }
+  });
 
-      // 3) Conversation-scoped telra-ctl list only sees workers from that conversation
+  it("lists and waits only on workers of the caller's conversation", async () => {
+    const { daemon, runtimeDir, close } = await startTestDaemon();
+    try {
       const wConvA = await daemon.manager.spawnWorker({
         conversation_id: "conv-ctl-a",
         name: "ctl-a",
@@ -178,8 +219,19 @@ describe("daemon + telra-ctl wait", () => {
       assert.equal(waitB.code, 0, `telra-ctl wait conv-b failed: ${waitB.stderr}`);
       const waitBJson = JSON.parse(waitB.stdout);
       assert.equal(waitBJson.worker.worker_id, wConvB.worker_id);
+    } finally {
+      await close();
+    }
+  });
+});
 
-      // 4) Daemon HTTP GET /result preserves explicit empty conversation_id= and rejects scoped worker
+describe("daemon conversation scoping", () => {
+  it("scopes GET /result by conversation_id and selects turns with all_turns", async () => {
+    const { daemon, close } = await startTestDaemon();
+    try {
+      const { wConvA } = await spawnScopedPair(daemon.manager);
+
+      // An explicit empty conversation_id= is preserved and rejects a scoped worker
       const emptyResultRes = await daemonHttpRequest<{ error?: { code?: string } }>(
         daemon.info,
         "GET",
@@ -233,8 +285,17 @@ describe("daemon + telra-ctl wait", () => {
       );
       assert.equal(badAllTurnsRes.status, 400);
       assert.equal(badAllTurnsRes.data.error?.code, "INVALID_INPUT");
+    } finally {
+      await close();
+    }
+  });
 
-      // 5) MCP server prioritizes host _meta over caller args and forwards empty conversation_id
+  it("MCP server prefers host _meta over caller args and forwards an empty conversation_id", async () => {
+    const { daemon, runtimeDir, close } = await startTestDaemon();
+    try {
+      const { wConvA } = await spawnScopedPair(daemon.manager);
+      await runSecondTurn(daemon.manager, wConvA.worker_id);
+
       const mcpResponses = await runMcpSession(
         [
           {
@@ -330,8 +391,16 @@ describe("daemon + telra-ctl wait", () => {
         mcpAllTurnsResult?.structuredContent?.final_message,
         "echo:quick-a\n\nsecond-turn",
       );
+    } finally {
+      await close();
+    }
+  });
 
-      // 6) Daemon POST /main-messages/ack and MCP ack_main_messages enforce validation & scoping
+  it("daemon and MCP ack_main_messages validate input and scope by conversation", async () => {
+    const { daemon, runtimeDir, close } = await startTestDaemon();
+    try {
+      const { wConvA } = await spawnScopedPair(daemon.manager);
+
       const badAckRes = await daemonHttpRequest<{ error?: { code?: string } }>(
         daemon.info,
         "POST",
@@ -380,8 +449,18 @@ describe("daemon + telra-ctl wait", () => {
         remaining: 0,
       });
       assert.equal(daemon.manager.pollEvents(undefined, 0, "conv-ctl-a").main_messages.length, 0);
+    } finally {
+      await close();
+    }
+  });
+});
 
-      // 7) telra-ctl close enforces scoping, --conversation-id, --all, and arg validation
+describe("closing workers over telra-ctl and MCP", () => {
+  it("telra-ctl close enforces conversation scope and validates its arguments", async () => {
+    const { daemon, runtimeDir, close } = await startTestDaemon();
+    try {
+      const { wConvA, wConvB } = await spawnScopedPair(daemon.manager);
+
       const noDaemonDir = fs.mkdtempSync(path.join(os.tmpdir(), "agy-no-daemon-"));
       try {
         const missingNoDaemon = await runCtl(noDaemonDir, ["close"]);
@@ -439,7 +518,14 @@ describe("daemon + telra-ctl wait", () => {
         worker_id: wConvB.worker_id,
         status: "closed",
       });
+    } finally {
+      await close();
+    }
+  });
 
+  it("telra-ctl close --all closes a worker of another conversation", async () => {
+    const { daemon, runtimeDir, close } = await startTestDaemon();
+    try {
       const wConvC = await daemon.manager.spawnWorker({
         conversation_id: "conv-ctl-c",
         name: "ctl-c",
@@ -465,7 +551,14 @@ describe("daemon + telra-ctl wait", () => {
         worker_id: wConvC2.worker_id,
         status: "closed",
       });
+    } finally {
+      await close();
+    }
+  });
 
+  it("MCP close_worker closes a worker of the conversation it names", async () => {
+    const { daemon, runtimeDir, close } = await startTestDaemon();
+    try {
       const wConvD = await daemon.manager.spawnWorker({
         conversation_id: "conv-ctl-d",
         name: "ctl-d",
@@ -498,6 +591,15 @@ describe("daemon + telra-ctl wait", () => {
         worker_id: wConvD.worker_id,
         status: "closed",
       });
+    } finally {
+      await close();
+    }
+  });
+
+  it("an explicit empty --conversation-id lists and closes only unscoped workers", async () => {
+    const { daemon, runtimeDir, close } = await startTestDaemon();
+    try {
+      const { wConvA, wConvB } = await spawnScopedPair(daemon.manager);
 
       const wUnscoped = await daemon.manager.spawnWorker({
         name: "unscoped-close",
@@ -528,8 +630,16 @@ describe("daemon + telra-ctl wait", () => {
         worker_id: wUnscoped.worker_id,
         status: "closed",
       });
+    } finally {
+      await close();
+    }
+  });
+});
 
-      // 8) Pane focus handoff: open_workers_pane and top-level spawn_worker bump focus_seq on unscoped polls
+describe("daemon pane focus", () => {
+  it("open_workers_pane and spawn_worker bump focus_seq on unscoped polls", async () => {
+    const { daemon, runtimeDir, close } = await startTestDaemon();
+    try {
       const initialUnscoped = daemon.manager.pollEvents(undefined, 0, "");
       assert.equal(initialUnscoped.focus_seq, 0);
       assert.equal(initialUnscoped.focus_conversation_id, null);
@@ -588,8 +698,7 @@ describe("daemon + telra-ctl wait", () => {
       assert.equal(afterArchive.focus_seq, 2);
       assert.equal(afterArchive.focus_conversation_id, null);
     } finally {
-      await daemon.close();
-      fs.rmSync(runtimeDir, { recursive: true, force: true });
+      await close();
     }
   });
 });
