@@ -1,3 +1,22 @@
+const STREAM_BOTTOM_SLACK_PX = 60;
+
+function isNearStreamBottom(viewportHeight) {
+  const { scrollHeight, scrollTop } = els.stream;
+  return scrollHeight - scrollTop - viewportHeight < STREAM_BOTTOM_SLACK_PX;
+}
+
+// The growing prompt input shrinks the transcript, which would hide its newest lines.
+function keepStreamBottomOnResize() {
+  // The Node test harness runs this script without a layout engine.
+  if (typeof ResizeObserver === "undefined") return;
+  let viewportHeight = els.stream.clientHeight;
+  new ResizeObserver(() => {
+    const wasNearBottom = isNearStreamBottom(viewportHeight);
+    viewportHeight = els.stream.clientHeight;
+    if (wasNearBottom) els.stream.scrollTop = els.stream.scrollHeight;
+  }).observe(els.stream);
+}
+
 function updateLiveTimers() {
   const now = Date.now();
   if (!state.pollStale) {
@@ -44,8 +63,7 @@ function renderStream(worker) {
   }
   state.lastStreamKey = streamKey;
 
-  const stickToBottom =
-    els.stream.scrollHeight - els.stream.scrollTop - els.stream.clientHeight < 60;
+  const stickToBottom = isNearStreamBottom(els.stream.clientHeight);
   const frag = buildStreamEntries(worker, events, isStale);
   appendPermissionCards(frag, worker);
 

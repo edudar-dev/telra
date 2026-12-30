@@ -87,6 +87,7 @@ els.errorDismissBtn.addEventListener("click", () => {
   if (!els.promptInput.disabled) els.promptInput.focus();
 });
 wirePickerKeys();
+keepStreamBottomOnResize();
 wireAboutDialog();
 
 els.promptInput.addEventListener("input", () => {
