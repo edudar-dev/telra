@@ -1,38 +1,13 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { createSidebarHarness } from "./helpers/sidebar-harness.ts";
+import { createSidebarHarness, pollPayload, pollWorker } from "./helpers/sidebar-harness.ts";
 
 describe("sidebar unscoped conversation discovery & host lock-in", () => {
   it("waits instead of auto-attaching a sole conversation, and binds immediately on host tool-input", async () => {
     const harness = createSidebarHarness();
-    const initReq = harness.postedMessages.find(
-      (m): m is { id: number; method: string } =>
-        typeof m === "object" &&
-        m !== null &&
-        (m as { method?: string }).method === "ui/initialize",
-    );
-    assert.ok(initReq, "expected ui/initialize request");
+    await harness.answerInit();
 
-    harness.sendFromHost({
-      jsonrpc: "2.0",
-      id: initReq.id,
-      result: { hostCapabilities: { serverTools: {} }, hostContext: { theme: "dark" } },
-    });
-    await new Promise((r) => setImmediate(r));
-
-    const firstPoll = harness.postedMessages.find(
-      (
-        m,
-      ): m is {
-        id: number;
-        method: string;
-        params: { name: string; arguments: Record<string, unknown> };
-      } =>
-        typeof m === "object" &&
-        m !== null &&
-        (m as { method?: string }).method === "tools/call" &&
-        (m as { params?: { name?: string } }).params?.name === "poll_events",
-    );
+    const firstPoll = harness.toolCalls("poll_events")[0];
     assert.ok(firstPoll, "expected initial unscoped poll_events call");
     assert.equal(firstPoll.params.arguments.conversation_id, undefined);
 
@@ -93,19 +68,7 @@ describe("sidebar unscoped conversation discovery & host lock-in", () => {
     const browseBtn = waiting?.children[0]?.children[0];
     assert.equal(browseBtn?.textContent, "Select another conversation (1)");
 
-    const pollsBeforeHost = harness.postedMessages.filter(
-      (
-        m,
-      ): m is {
-        id: number;
-        method: string;
-        params: { name: string; arguments: Record<string, unknown> };
-      } =>
-        typeof m === "object" &&
-        m !== null &&
-        (m as { method?: string }).method === "tools/call" &&
-        (m as { params?: { name?: string } }).params?.name === "poll_events",
-    );
+    const pollsBeforeHost = harness.toolCalls("poll_events");
     assert.equal(pollsBeforeHost.length, 1);
 
     // Host sends conversation_id via tool-input -> binds and polls scoped immediately
@@ -119,21 +82,7 @@ describe("sidebar unscoped conversation discovery & host lock-in", () => {
     assert.equal(switchBtn.style.display, "none");
     assert.equal(composerWrap.style.display, "none");
     assert.equal(promptInput.disabled, true);
-    const scopedPoll = harness.postedMessages
-      .filter(
-        (
-          m,
-        ): m is {
-          id: number;
-          method: string;
-          params: { name: string; arguments: Record<string, unknown> };
-        } =>
-          typeof m === "object" &&
-          m !== null &&
-          (m as { method?: string }).method === "tools/call" &&
-          (m as { params?: { name?: string } }).params?.name === "poll_events",
-      )
-      .at(-1);
+    const scopedPoll = harness.toolCalls("poll_events").at(-1);
     assert.equal(scopedPoll?.params.arguments.conversation_id, "conv-sole");
 
     // Composer appears once the scoped conversation reports an active worker
@@ -174,37 +123,9 @@ describe("sidebar unscoped conversation discovery & host lock-in", () => {
 
   it("shows waiting fallback by default, opens picker only on explicit action, supports Back and Switch detach", async () => {
     const harness = createSidebarHarness();
-    const initReq = harness.postedMessages.find(
-      (m): m is { id: number; method: string } =>
-        typeof m === "object" &&
-        m !== null &&
-        (m as { method?: string }).method === "ui/initialize",
-    );
-    assert.ok(initReq);
+    await harness.answerInit();
 
-    harness.sendFromHost({
-      jsonrpc: "2.0",
-      id: initReq.id,
-      result: { hostCapabilities: { serverTools: {} }, hostContext: { theme: "dark" } },
-    });
-    await new Promise((r) => setImmediate(r));
-
-    const getLastPoll = () =>
-      harness.postedMessages
-        .filter(
-          (
-            m,
-          ): m is {
-            id: number;
-            method: string;
-            params: { name: string; arguments: Record<string, unknown> };
-          } =>
-            typeof m === "object" &&
-            m !== null &&
-            (m as { method?: string }).method === "tools/call" &&
-            (m as { params?: { name?: string } }).params?.name === "poll_events",
-        )
-        .at(-1);
+    const getLastPoll = () => harness.toolCalls("poll_events").at(-1);
 
     const p1 = getLastPoll();
     assert.ok(p1);
@@ -437,6 +358,8 @@ describe("sidebar unscoped conversation discovery & host lock-in", () => {
   it("keeps composer hidden and @main send disabled on waiting screen, and closes mention popover on host detach", async () => {
     const harness = createSidebarHarness({ autoInit: true, canMessage: true });
     await harness.flush();
+    const waitingScreen = () =>
+      pollPayload(null, { main_messages: [], available_conversations: [] });
     const composerWrap = harness.getEl("composerWrap") as { style: Record<string, string> };
     const promptInput = harness.getEl("promptInput") as {
       value: string;
@@ -450,22 +373,7 @@ describe("sidebar unscoped conversation discovery & host lock-in", () => {
       classList: { contains: (name: string) => boolean };
     };
 
-    harness.sendFromHost({
-      jsonrpc: "2.0",
-      method: "ui/notifications/tool-result",
-      params: {
-        structuredContent: {
-          conversation_id: null,
-          workers: [],
-          active_worker_id: null,
-          events: [],
-          pending_permissions: [],
-          next_seq: 0,
-          main_messages: [],
-          available_conversations: [],
-        },
-      },
-    });
+    harness.sendToolResult(waitingScreen());
 
     assert.equal(composerWrap.style.display, "none");
     assert.equal(promptInput.disabled, true);
@@ -482,21 +390,7 @@ describe("sidebar unscoped conversation discovery & host lock-in", () => {
     assert.equal(mentionPopover.classList.contains("open"), false);
 
     // Attach to a scoped conversation with no workers -> composer stays hidden and @main stays disabled
-    harness.sendFromHost({
-      jsonrpc: "2.0",
-      method: "ui/notifications/tool-result",
-      params: {
-        structuredContent: {
-          conversation_id: "conv-attached",
-          workers: [],
-          active_worker_id: null,
-          events: [],
-          pending_permissions: [],
-          next_seq: 0,
-          main_messages: [],
-        },
-      },
-    });
+    harness.sendToolResult(pollPayload("conv-attached", { main_messages: [] }));
     assert.equal(composerWrap.style.display, "none");
     assert.equal(promptInput.disabled, true);
     assert.equal(steerBtn.disabled, true);
@@ -513,31 +407,14 @@ describe("sidebar unscoped conversation discovery & host lock-in", () => {
     assert.equal(mentionPopover.classList.contains("open"), false);
 
     // Spawning an active worker restores composer; closing the last worker hides it and closes mention popover
-    harness.sendFromHost({
-      jsonrpc: "2.0",
-      method: "ui/notifications/tool-result",
-      params: {
-        structuredContent: {
-          conversation_id: "conv-attached",
-          workers: [
-            {
-              worker_id: "w-1",
-              name: "worker-1",
-              status: "running",
-              model: "gemini-neon",
-              thought_level: "medium",
-              mode: "auto",
-              last_seq: 1,
-            },
-          ],
-          active_worker_id: "w-1",
-          events: [],
-          pending_permissions: [],
-          next_seq: 1,
-          main_messages: [],
-        },
-      },
-    });
+    harness.sendToolResult(
+      pollPayload("conv-attached", {
+        workers: [pollWorker("w-1", "worker-1", { status: "running" })],
+        active_worker_id: "w-1",
+        next_seq: 1,
+        main_messages: [],
+      }),
+    );
     assert.equal(composerWrap.style.display, "");
     assert.equal(promptInput.disabled, false);
 
@@ -546,31 +423,14 @@ describe("sidebar unscoped conversation discovery & host lock-in", () => {
     promptInput.dispatch("input");
     assert.equal(mentionPopover.classList.contains("open"), true);
 
-    harness.sendFromHost({
-      jsonrpc: "2.0",
-      method: "ui/notifications/tool-result",
-      params: {
-        structuredContent: {
-          conversation_id: "conv-attached",
-          workers: [
-            {
-              worker_id: "w-1",
-              name: "worker-1",
-              status: "closed",
-              model: "gemini-neon",
-              thought_level: "medium",
-              mode: "auto",
-              last_seq: 1,
-            },
-          ],
-          active_worker_id: null,
-          events: [],
-          pending_permissions: [],
-          next_seq: 1,
-          main_messages: [],
-        },
-      },
-    });
+    harness.sendToolResult(
+      pollPayload("conv-attached", {
+        workers: [pollWorker("w-1", "worker-1", { status: "closed" })],
+        active_worker_id: null,
+        next_seq: 1,
+        main_messages: [],
+      }),
+    );
     assert.equal(composerWrap.style.display, "none");
     assert.equal(promptInput.disabled, true);
     assert.equal(steerBtn.disabled, true);
@@ -583,31 +443,14 @@ describe("sidebar unscoped conversation discovery & host lock-in", () => {
     );
 
     // Spawning another worker restores composer; host-detaching back to waiting hides it and closes mention popover
-    harness.sendFromHost({
-      jsonrpc: "2.0",
-      method: "ui/notifications/tool-result",
-      params: {
-        structuredContent: {
-          conversation_id: "conv-attached",
-          workers: [
-            {
-              worker_id: "w-2",
-              name: "worker-2",
-              status: "running",
-              model: "gemini-neon",
-              thought_level: "medium",
-              mode: "auto",
-              last_seq: 1,
-            },
-          ],
-          active_worker_id: "w-2",
-          events: [],
-          pending_permissions: [],
-          next_seq: 1,
-          main_messages: [],
-        },
-      },
-    });
+    harness.sendToolResult(
+      pollPayload("conv-attached", {
+        workers: [pollWorker("w-2", "worker-2", { status: "running" })],
+        active_worker_id: "w-2",
+        next_seq: 1,
+        main_messages: [],
+      }),
+    );
     assert.equal(composerWrap.style.display, "");
     assert.equal(promptInput.disabled, false);
 
@@ -616,22 +459,7 @@ describe("sidebar unscoped conversation discovery & host lock-in", () => {
     promptInput.dispatch("input");
     assert.equal(mentionPopover.classList.contains("open"), true);
 
-    harness.sendFromHost({
-      jsonrpc: "2.0",
-      method: "ui/notifications/tool-result",
-      params: {
-        structuredContent: {
-          conversation_id: null,
-          workers: [],
-          active_worker_id: null,
-          events: [],
-          pending_permissions: [],
-          next_seq: 0,
-          main_messages: [],
-          available_conversations: [],
-        },
-      },
-    });
+    harness.sendToolResult(waitingScreen());
     assert.equal(composerWrap.style.display, "none");
     assert.equal(promptInput.disabled, true);
     assert.equal(steerBtn.disabled, true);
@@ -645,28 +473,12 @@ describe("sidebar unscoped conversation discovery & host lock-in", () => {
     const { flush, respond, sendFromHost } = harness;
     const notify = (method: string, params: Record<string, unknown>) =>
       sendFromHost({ jsonrpc: "2.0", method, params });
-    const initReq = harness.postedMessages.find(
-      (m): m is { id: number; method: string } =>
-        typeof m === "object" &&
-        m !== null &&
-        (m as { method?: string }).method === "ui/initialize",
-    );
-    assert.ok(initReq);
-    respond(initReq.id, {
+    await harness.answerInit({
       hostCapabilities: { serverTools: {}, message: {} },
       hostContext: { theme: "dark" },
     });
-    await flush();
 
-    type PollMsg = { id: number; params: { name: string; arguments: Record<string, unknown> } };
-    const getPolls = () =>
-      harness.postedMessages.filter(
-        (m): m is PollMsg =>
-          typeof m === "object" &&
-          m !== null &&
-          (m as { method?: string }).method === "tools/call" &&
-          (m as { params?: { name?: string } }).params?.name === "poll_events",
-      );
+    const getPolls = () => harness.toolCalls("poll_events");
     const nowIso = new Date().toISOString();
     const unscoped = (focusSeq: number, focusConv: string | null, name: string) => ({
       conversation_id: null,
@@ -805,28 +617,12 @@ describe("sidebar unscoped conversation discovery & host lock-in", () => {
     const { flush, respond, sendFromHost } = harness;
     const notify = (method: string, params: Record<string, unknown>) =>
       sendFromHost({ jsonrpc: "2.0", method, params });
-    const initReq = harness.postedMessages.find(
-      (m): m is { id: number; method: string } =>
-        typeof m === "object" &&
-        m !== null &&
-        (m as { method?: string }).method === "ui/initialize",
-    );
-    assert.ok(initReq);
-    respond(initReq.id, {
+    await harness.answerInit({
       hostCapabilities: { serverTools: {}, message: {} },
       hostContext: { theme: "dark" },
     });
-    await flush();
 
-    type PollMsg = { id: number; params: { name: string; arguments: Record<string, unknown> } };
-    const getPolls = () =>
-      harness.postedMessages.filter(
-        (m): m is PollMsg =>
-          typeof m === "object" &&
-          m !== null &&
-          (m as { method?: string }).method === "tools/call" &&
-          (m as { params?: { name?: string } }).params?.name === "poll_events",
-      );
+    const getPolls = () => harness.toolCalls("poll_events");
     const nowIso = new Date().toISOString();
     const makeConv = (id: string, name: string) => ({
       conversation_id: id,
@@ -958,14 +754,7 @@ describe("sidebar unscoped conversation discovery & host lock-in", () => {
   it("extracts conversation_id from JSON-stringified tool-input args, wrapper Arguments, tool-result _meta, and text content", async () => {
     const harness = createSidebarHarness({ autoInit: true });
     const { flush, respond, sendFromHost } = harness;
-    const getPolls = () =>
-      harness.postedMessages.filter(
-        (m): m is { id: number; params: { name: string; arguments: Record<string, unknown> } } =>
-          typeof m === "object" &&
-          m !== null &&
-          (m as { method?: string }).method === "tools/call" &&
-          (m as { params?: { name?: string } }).params?.name === "poll_events",
-      );
+    const getPolls = () => harness.toolCalls("poll_events");
     const ack = async (convId: string) => {
       const p = getPolls().at(-1);
       assert.ok(p);
@@ -1016,20 +805,7 @@ describe("sidebar unscoped conversation discovery & host lock-in", () => {
 
   it("uses unique SVG mask/filter IDs across model selector trigger and popover rows", async () => {
     const harness = createSidebarHarness();
-    const initReq = harness.postedMessages.find(
-      (m): m is { id: number; method: string } =>
-        typeof m === "object" &&
-        m !== null &&
-        (m as { method?: string }).method === "ui/initialize",
-    );
-    assert.ok(initReq);
-
-    harness.sendFromHost({
-      jsonrpc: "2.0",
-      id: initReq.id,
-      result: { hostCapabilities: { serverTools: {} }, hostContext: { theme: "dark" } },
-    });
-    await new Promise((r) => setImmediate(r));
+    await harness.answerInit();
 
     harness.sendFromHost({
       jsonrpc: "2.0",
@@ -1108,20 +884,7 @@ describe("sidebar unscoped conversation discovery & host lock-in", () => {
 
   it("opens effort flyout on model row hover, aligns it to the hovered row, and commits selections cleanly", async () => {
     const harness = createSidebarHarness();
-    const initReq = harness.postedMessages.find(
-      (m): m is { id: number; method: string } =>
-        typeof m === "object" &&
-        m !== null &&
-        (m as { method?: string }).method === "ui/initialize",
-    );
-    assert.ok(initReq);
-
-    harness.sendFromHost({
-      jsonrpc: "2.0",
-      id: initReq.id,
-      result: { hostCapabilities: { serverTools: {} }, hostContext: { theme: "dark" } },
-    });
-    await new Promise((r) => setImmediate(r));
+    await harness.answerInit();
 
     harness.sendFromHost({
       jsonrpc: "2.0",
@@ -1219,18 +982,7 @@ describe("sidebar unscoped conversation discovery & host lock-in", () => {
     hydrogenRow.onmouseenter?.();
     flyout.children[3]?.onclick?.({ stopPropagation: () => {} });
     assert.equal(modelPopover.classList.contains("open"), false);
-    const configCalls = harness.postedMessages.filter(
-      (
-        m,
-      ): m is {
-        method: string;
-        params: { name: string; arguments: Record<string, unknown> };
-      } =>
-        typeof m === "object" &&
-        m !== null &&
-        (m as { method?: string }).method === "tools/call" &&
-        (m as { params?: { name?: string } }).params?.name === "set_worker_config",
-    );
+    const configCalls = harness.toolCalls("set_worker_config");
     assert.deepEqual(
       { ...configCalls.at(-1)?.params.arguments },
       {
@@ -1298,20 +1050,7 @@ describe("sidebar unscoped conversation discovery & host lock-in", () => {
     // Re-open and click a model row directly -> commits model with its default effort
     kbRows[0].onclick?.({ stopPropagation: () => {} });
     assert.equal(modelPopover.classList.contains("open"), false);
-    const latestConfigCall = harness.postedMessages
-      .filter(
-        (
-          m,
-        ): m is {
-          method: string;
-          params: { name: string; arguments: Record<string, unknown> };
-        } =>
-          typeof m === "object" &&
-          m !== null &&
-          (m as { method?: string }).method === "tools/call" &&
-          (m as { params?: { name?: string } }).params?.name === "set_worker_config",
-      )
-      .at(-1);
+    const latestConfigCall = harness.toolCalls("set_worker_config").at(-1);
     assert.deepEqual(
       { ...latestConfigCall?.params.arguments },
       {
@@ -1325,20 +1064,7 @@ describe("sidebar unscoped conversation discovery & host lock-in", () => {
 
   it("disables Steer and Interrupt & Send buttons when the input box is empty and re-enables them on input", async () => {
     const harness = createSidebarHarness();
-    const initReq = harness.postedMessages.find(
-      (m): m is { id: number; method: string } =>
-        typeof m === "object" &&
-        m !== null &&
-        (m as { method?: string }).method === "ui/initialize",
-    );
-    assert.ok(initReq);
-
-    harness.sendFromHost({
-      jsonrpc: "2.0",
-      id: initReq.id,
-      result: { hostCapabilities: { serverTools: {} }, hostContext: { theme: "dark" } },
-    });
-    await new Promise((r) => setImmediate(r));
+    await harness.answerInit();
 
     harness.sendFromHost({
       jsonrpc: "2.0",
@@ -1404,25 +1130,8 @@ describe("sidebar main_inbox wakeup forwarding", () => {
     posted: Array<{ id?: number; method?: string; params?: Record<string, unknown> }>,
   ) => posted.filter((m) => m.method === "ui/message");
 
-  const getAckCalls = (
-    posted: Array<{ id?: number; method?: string; params?: Record<string, unknown> }>,
-  ) =>
-    posted.filter(
-      (m) =>
-        m.method === "tools/call" &&
-        (m.params as { name?: string } | undefined)?.name === "ack_main_messages",
-    );
-
-  const sendPoll = (
-    harness: ReturnType<typeof createSidebarHarness>,
-    payload: Record<string, unknown>,
-  ) => {
-    harness.sendFromHost({
-      jsonrpc: "2.0",
-      method: "ui/notifications/tool-result",
-      params: { structuredContent: payload },
-    });
-  };
+  const getAckCalls = (harness: ReturnType<typeof createSidebarHarness>) =>
+    harness.toolCalls("ack_main_messages");
 
   it("forwards eligible main_messages to ui/message with sender label, deduplicates across polls, and acks after success", async () => {
     const harness = createSidebarHarness({
@@ -1450,9 +1159,9 @@ describe("sidebar main_inbox wakeup forwarding", () => {
       main_messages: [msg],
     };
 
-    sendPoll(harness, payload);
+    harness.sendToolResult(payload);
     // Second poll while first ui/message is still in flight must NOT send a duplicate
-    sendPoll(harness, payload);
+    harness.sendToolResult(payload);
     await harness.flush();
 
     const uiMsgs = getUiMessages(harness.postedMessages);
@@ -1461,14 +1170,14 @@ describe("sidebar main_inbox wakeup forwarding", () => {
       role: "user",
       content: [{ type: "text", text: "[Message from impl (w-1)]\nready for review" }],
     });
-    assert.equal(getAckCalls(harness.postedMessages).length, 0);
+    assert.equal(getAckCalls(harness).length, 0);
 
     // Resolve ui/message -> triggers ack_main_messages scoped to conv-ui
     assert.ok(uiMsgs[0]?.id);
     harness.respond(uiMsgs[0].id, {});
     await harness.flush();
 
-    const ackCalls = getAckCalls(harness.postedMessages);
+    const ackCalls = getAckCalls(harness);
     assert.equal(ackCalls.length, 1);
     assert.deepEqual(JSON.parse(JSON.stringify(ackCalls[0]?.params?.arguments)), {
       conversation_id: "conv-ui",
@@ -1476,21 +1185,21 @@ describe("sidebar main_inbox wakeup forwarding", () => {
     });
 
     // A poll arriving while ack_main_messages is still in flight must NOT fire a duplicate ack
-    sendPoll(harness, payload);
+    harness.sendToolResult(payload);
     await harness.flush();
     assert.equal(getUiMessages(harness.postedMessages).length, 1);
-    assert.equal(getAckCalls(harness.postedMessages).length, 1);
+    assert.equal(getAckCalls(harness).length, 1);
 
     // Fail the first ack response transiently -> next poll retries ack ONLY without re-sending ui/message
     assert.ok(ackCalls[0]?.id);
     harness.respond(ackCalls[0].id, { isError: true });
     await harness.flush();
 
-    sendPoll(harness, payload);
+    harness.sendToolResult(payload);
     await harness.flush();
 
     assert.equal(getUiMessages(harness.postedMessages).length, 1);
-    const ackCallsAfter = getAckCalls(harness.postedMessages);
+    const ackCallsAfter = getAckCalls(harness);
     assert.equal(ackCallsAfter.length, 2);
     assert.ok(ackCallsAfter[1]?.id);
     harness.respond(ackCallsAfter[1].id, {
@@ -1499,10 +1208,10 @@ describe("sidebar main_inbox wakeup forwarding", () => {
     await harness.flush();
 
     // Even if a stale payload arrives again, msg-1 is never sent or acked again
-    sendPoll(harness, payload);
+    harness.sendToolResult(payload);
     await harness.flush();
     assert.equal(getUiMessages(harness.postedMessages).length, 1);
-    assert.equal(getAckCalls(harness.postedMessages).length, 2);
+    assert.equal(getAckCalls(harness).length, 2);
   });
 
   it("enforces hostCapabilities.message guard, conversation scoping, and delivered_to_waiter skip", async () => {
@@ -1513,7 +1222,7 @@ describe("sidebar main_inbox wakeup forwarding", () => {
       conversationId: "conv-nocap",
     });
     await noCap.flush();
-    sendPoll(noCap, {
+    noCap.sendToolResult({
       conversation_id: "conv-nocap",
       workers: [],
       active_worker_id: null,
@@ -1532,7 +1241,7 @@ describe("sidebar main_inbox wakeup forwarding", () => {
     });
     await noCap.flush();
     assert.equal(getUiMessages(noCap.postedMessages).length, 0);
-    assert.equal(getAckCalls(noCap.postedMessages).length, 0);
+    assert.equal(getAckCalls(noCap).length, 0);
 
     // 2) Cross-conversation message and delivered_to_waiter message are ignored
     const scoped = createSidebarHarness({
@@ -1541,7 +1250,7 @@ describe("sidebar main_inbox wakeup forwarding", () => {
       conversationId: "conv-scope",
     });
     await scoped.flush();
-    sendPoll(scoped, {
+    scoped.sendToolResult({
       conversation_id: "conv-scope",
       workers: [],
       active_worker_id: null,
@@ -1568,7 +1277,7 @@ describe("sidebar main_inbox wakeup forwarding", () => {
     });
     await scoped.flush();
     assert.equal(getUiMessages(scoped.postedMessages).length, 0);
-    assert.equal(getAckCalls(scoped.postedMessages).length, 0);
+    assert.equal(getAckCalls(scoped).length, 0);
 
     // 3) Unscoped response (conversation_id: null) never forwards
     const unscoped = createSidebarHarness({ autoInit: false });
@@ -1576,7 +1285,7 @@ describe("sidebar main_inbox wakeup forwarding", () => {
     assert.ok(initMsg?.id);
     unscoped.respond(initMsg.id, { hostCapabilities: { message: true }, hostContext: {} });
     await unscoped.flush();
-    sendPoll(unscoped, {
+    unscoped.sendToolResult({
       conversation_id: null,
       workers: [],
       active_worker_id: null,
@@ -1595,7 +1304,7 @@ describe("sidebar main_inbox wakeup forwarding", () => {
     });
     await unscoped.flush();
     assert.equal(getUiMessages(unscoped.postedMessages).length, 0);
-    assert.equal(getAckCalls(unscoped.postedMessages).length, 0);
+    assert.equal(getAckCalls(unscoped).length, 0);
 
     // 4) Manual fallback picker scope (scopeSource === "manual") must neither forward nor ack
     const manual = createSidebarHarness({ autoInit: false });
@@ -1604,12 +1313,7 @@ describe("sidebar main_inbox wakeup forwarding", () => {
     manual.respond(manualInit.id, { hostCapabilities: { message: true }, hostContext: {} });
     await manual.flush();
 
-    const manualFirstPoll = manual.postedMessages
-      .filter(
-        (m): m is { id: number; method: string; params?: { name?: string } } =>
-          m.method === "tools/call" && (m.params as { name?: string })?.name === "poll_events",
-      )
-      .at(-1);
+    const manualFirstPoll = manual.toolCalls("poll_events").at(-1);
     assert.ok(manualFirstPoll?.id);
     manual.respond(manualFirstPoll.id, {
       structuredContent: {
@@ -1647,17 +1351,7 @@ describe("sidebar main_inbox wakeup forwarding", () => {
     stream.children.at(-1)?.children[1]?.children[0]?.onclick?.();
     await manual.flush();
 
-    const manualScopedPoll = manual.postedMessages
-      .filter(
-        (
-          m,
-        ): m is {
-          id: number;
-          method: string;
-          params: { name: string; arguments: Record<string, unknown> };
-        } => m.method === "tools/call" && (m.params as { name?: string })?.name === "poll_events",
-      )
-      .at(-1);
+    const manualScopedPoll = manual.toolCalls("poll_events").at(-1);
     assert.equal(manualScopedPoll?.params.arguments.conversation_id, "conv-manual");
     manual.respond(manualScopedPoll.id, {
       structuredContent: {
@@ -1681,7 +1375,7 @@ describe("sidebar main_inbox wakeup forwarding", () => {
     });
     await manual.flush();
     assert.equal(getUiMessages(manual.postedMessages).length, 0);
-    assert.equal(getAckCalls(manual.postedMessages).length, 0);
+    assert.equal(getAckCalls(manual).length, 0);
   });
 
   it("preserves failed ui/message delivery in main_inbox without acking and applies retry backoff", async () => {
@@ -1711,7 +1405,7 @@ describe("sidebar main_inbox wakeup forwarding", () => {
       ],
     };
 
-    sendPoll(harness, payload);
+    harness.sendToolResult(payload);
     await harness.flush();
 
     const firstMsg = getUiMessages(harness.postedMessages)[0];
@@ -1724,13 +1418,13 @@ describe("sidebar main_inbox wakeup forwarding", () => {
     await harness.flush();
 
     // Must NOT ack a failed ui/message
-    assert.equal(getAckCalls(harness.postedMessages).length, 0);
+    assert.equal(getAckCalls(harness).length, 0);
 
     // Immediate next poll should back off rather than hammering the host
-    sendPoll(harness, payload);
+    harness.sendToolResult(payload);
     await harness.flush();
     assert.equal(getUiMessages(harness.postedMessages).length, 1);
-    assert.equal(getAckCalls(harness.postedMessages).length, 0);
+    assert.equal(getAckCalls(harness).length, 0);
   });
 });
 

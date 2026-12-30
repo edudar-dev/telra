@@ -10,6 +10,51 @@ export interface SidebarHarnessOptions {
   html?: string;
 }
 
+export type ToolCall = {
+  id: number;
+  method: "tools/call";
+  params: { name: string; arguments: Record<string, unknown> };
+};
+
+/** A worker as `poll_events` reports it. */
+export function pollWorker(
+  workerId: string,
+  name: string,
+  overrides: Record<string, unknown> = {},
+) {
+  return {
+    worker_id: workerId,
+    name,
+    status: "idle",
+    model: "gemini-neon",
+    thought_level: "medium",
+    mode: "auto",
+    last_seq: 1,
+    ...overrides,
+  };
+}
+
+/** The `structuredContent` of a `poll_events` reply. */
+export function pollPayload(
+  conversationId: string | null,
+  overrides: Record<string, unknown> = {},
+) {
+  return {
+    conversation_id: conversationId,
+    workers: [],
+    active_worker_id: null,
+    events: [],
+    pending_permissions: [],
+    next_seq: 0,
+    ...overrides,
+  };
+}
+
+const DEFAULT_INIT_RESULT = {
+  hostCapabilities: { serverTools: {} },
+  hostContext: { theme: "dark" },
+};
+
 // The bridge arms this timer per request; it is not a poll timer.
 const RPC_TIMEOUT_MS = 20_000;
 const LONGEST_POLL_DELAY_MS = 30_000;
@@ -280,6 +325,34 @@ export function createSidebarHarness(opts: SidebarHarnessOptions = {}) {
 
   const flush = () => new Promise<void>((r) => setImmediate(r));
 
+  const toolCalls = (name: string) =>
+    postedMessages.filter(
+      (m): m is ToolCall => m.method === "tools/call" && m.params?.name === name,
+    );
+
+  const answerInit = async (result: Record<string, unknown> = DEFAULT_INIT_RESULT) => {
+    const init = postedMessages.find((m) => m.method === "ui/initialize");
+    assert.ok(init?.id, "expected ui/initialize request");
+    respond(init.id, result);
+    await flush();
+  };
+
+  const answerPoll = async (structuredContent: Record<string, unknown>) => {
+    const poll = toolCalls("poll_events").at(-1);
+    assert.ok(poll, "expected a poll_events call");
+    respond(poll.id, { structuredContent });
+    await flush();
+    return poll;
+  };
+
+  const sendToolResult = (structuredContent: Record<string, unknown>) => {
+    sendFromHost({
+      jsonrpc: "2.0",
+      method: "ui/notifications/tool-result",
+      params: { structuredContent },
+    });
+  };
+
   const triggerSystemThemeChange = (matchesDark: boolean) => {
     for (const listener of mediaListeners) {
       listener({ matches: matchesDark });
@@ -306,6 +379,10 @@ export function createSidebarHarness(opts: SidebarHarnessOptions = {}) {
     sendFromHost,
     respond,
     flush,
+    toolCalls,
+    answerInit,
+    answerPoll,
+    sendToolResult,
     runPollTimer: () => {
       const fns = Array.from(pollTimers.values());
       pollTimers.clear();
