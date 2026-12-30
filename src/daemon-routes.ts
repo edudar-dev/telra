@@ -1,23 +1,41 @@
 import type http from "node:http";
 import { AcpTimeoutError } from "./acp-client.ts";
+import { type ConversationArchiveWatcher, normalizeLoopbackLsUrl } from "./archive-watcher.ts";
+import type { IdleTimer } from "./idle-timer.ts";
 import { readRequestBody } from "./request-body.ts";
-import { type SpawnWorkerInput, type WorkerConfigInput, WorkerError } from "./types.ts";
+import {
+  type SpawnWorkerInput,
+  VALID_WAIT_MODES,
+  type WaitMode,
+  type WorkerConfigInput,
+  WorkerError,
+} from "./types.ts";
+import { VERSION } from "./version.ts";
 import type { WorkerManager } from "./worker-manager.ts";
+
+/** Lets the reply to `/shutdown` leave before the daemon stops listening. */
+const SHUTDOWN_DELAY_MS = 50;
+const DEFAULT_WAIT_TIMEOUT_SEC = 60;
 
 /** What the endpoints act on. */
 export interface ServedDaemon {
   manager: WorkerManager;
+  archiveWatcher: ConversationArchiveWatcher;
+  startedAt: string;
+  processPerSession: boolean;
+  shutdown: () => void;
 }
 
-export interface RouteRequest {
+interface RouteRequest {
   req: http.IncomingMessage;
   res: http.ServerResponse;
+  url: URL;
 }
 
 /** Returns the body of a 200 reply, or undefined when no client is left to answer. */
-export type Route = (request: RouteRequest, daemon: ServedDaemon) => unknown;
+type Route = (request: RouteRequest, daemon: ServedDaemon) => unknown;
 
-export async function readJsonBody(req: http.IncomingMessage): Promise<Record<string, unknown>> {
+async function readJsonBody(req: http.IncomingMessage): Promise<Record<string, unknown>> {
   const text = (await readRequestBody(req)).trim();
   if (!text) return {};
   try {
@@ -27,7 +45,7 @@ export async function readJsonBody(req: http.IncomingMessage): Promise<Record<st
   }
 }
 
-export function sendJson(res: http.ServerResponse, status: number, body: unknown): void {
+function sendJson(res: http.ServerResponse, status: number, body: unknown): void {
   const payload = JSON.stringify(body);
   res.writeHead(status, {
     "Content-Type": "application/json",
@@ -37,7 +55,7 @@ export function sendJson(res: http.ServerResponse, status: number, body: unknown
 }
 
 /** Answers with the status and error body for `err`, unless the reply is already gone. */
-export function sendError(res: http.ServerResponse, err: unknown): void {
+function sendError(res: http.ServerResponse, err: unknown): void {
   if (res.headersSent || res.destroyed || res.writableEnded) {
     return;
   }
@@ -70,6 +88,47 @@ function optionalString(value: unknown): string | undefined {
 /** A string without surrounding space; empty for any other value. */
 function trimmedString(value: unknown): string {
   return typeof value === "string" ? value.trim() : "";
+}
+
+/** Undefined when the parameter is absent, which differs from given and empty. */
+function queryParam(url: URL, name: string): string | undefined {
+  return url.searchParams.get(name) ?? undefined;
+}
+
+function health(
+  _: RouteRequest,
+  { manager, archiveWatcher, startedAt, processPerSession }: ServedDaemon,
+) {
+  return {
+    ok: true,
+    pid: process.pid,
+    version: VERSION,
+    started_at: startedAt,
+    process_per_session: processPerSession,
+    loopback_mcp_url: manager.loopbackMcpUrl,
+    acp_pid: manager.acpPid,
+    archive_watcher: archiveWatcher.getStatus(),
+  };
+}
+
+async function configureArchiveWatcher(
+  { req }: RouteRequest,
+  { manager, archiveWatcher }: ServedDaemon,
+) {
+  const body = await readJsonBody(req);
+  const lsAddress = trimmedString(body.ls_address);
+  const csrfToken = trimmedString(body.csrf_token);
+  if (!lsAddress || !csrfToken) {
+    throw invalidInput("ls_address and csrf_token are required");
+  }
+  if (!normalizeLoopbackLsUrl(lsAddress)) {
+    throw invalidInput("ls_address must be a loopback http(s) origin");
+  }
+  const updated = archiveWatcher.updateConnection(lsAddress, csrfToken);
+  if (updated && archiveWatcher.isEnabled() && manager.listTrackedConversationIds().length > 0) {
+    void archiveWatcher.checkOnce();
+  }
+  return { ok: true, updated, archive_watcher: archiveWatcher.getStatus() };
 }
 
 async function spawnWorker({ req, res }: RouteRequest, { manager }: ServedDaemon) {
@@ -190,7 +249,99 @@ async function closeConversation({ req }: RouteRequest, { manager }: ServedDaemo
   return manager.closeConversation(conversationId);
 }
 
+function listWorkers({ url }: RouteRequest, { manager }: ServedDaemon) {
+  const conversationId = queryParam(url, "conversation_id");
+  const strict = conversationId !== undefined || queryParam(url, "scope") === "strict";
+  return { workers: manager.listWorkers(conversationId, { strict }) };
+}
+
+function pollEvents({ url }: RouteRequest, { manager, startedAt }: ServedDaemon) {
+  const workerId = queryParam(url, "worker_id");
+  const sinceSeqRaw = Number(queryParam(url, "since_seq") ?? "0");
+  const sinceSeq = Number.isFinite(sinceSeqRaw) ? sinceSeqRaw : 0;
+  const conversationId = queryParam(url, "conversation_id") ?? "";
+  if (queryParam(url, "focus") === "1" && conversationId.trim()) {
+    manager.recordPaneFocus(conversationId);
+  }
+  const diagnostics = {
+    daemon_ok: true,
+    daemon_version: VERSION,
+    daemon_pid: process.pid,
+    daemon_started_at: startedAt,
+  };
+  if (queryParam(url, "include_events") === "0") {
+    return { ...manager.getPaneSummary(workerId, conversationId), diagnostics };
+  }
+  return { ...manager.pollEvents(workerId, sinceSeq, conversationId), diagnostics };
+}
+
+function workerResult({ url }: RouteRequest, { manager }: ServedDaemon) {
+  const workerId = queryParam(url, "worker_id") ?? "";
+  if (!workerId) {
+    throw invalidInput("worker_id is required");
+  }
+  const tailRaw = queryParam(url, "tail_lines");
+  const tailLines = tailRaw ? Number(tailRaw) : undefined;
+  const allTurnsRaw = queryParam(url, "all_turns");
+  if (allTurnsRaw !== undefined && allTurnsRaw !== "true" && allTurnsRaw !== "false") {
+    throw invalidInput('Invalid query parameter "all_turns": expected "true" or "false"');
+  }
+  const conversationId = queryParam(url, "conversation_id");
+  return manager.getWorkerResult(workerId, tailLines, conversationId, allTurnsRaw === "true");
+}
+
+async function waitForWorkers({ res, url }: RouteRequest, { manager }: ServedDaemon) {
+  const ids = (queryParam(url, "ids") ?? "")
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
+  const timeoutRaw = Number(queryParam(url, "timeout") ?? DEFAULT_WAIT_TIMEOUT_SEC);
+  const timeoutSec =
+    Number.isFinite(timeoutRaw) && timeoutRaw > 0 ? timeoutRaw : DEFAULT_WAIT_TIMEOUT_SEC;
+  const conversationId = queryParam(url, "conversation_id");
+  const rawMode = (queryParam(url, "mode") ?? "any").trim().replace(/-/g, "_");
+  if (!VALID_WAIT_MODES.includes(rawMode as WaitMode)) {
+    throw invalidInput(
+      `Invalid wait mode: ${rawMode} (expected one of: ${VALID_WAIT_MODES.join(", ")})`,
+    );
+  }
+  const mode = rawMode as WaitMode;
+  // A wait whose client has gone must not mark a message as delivered.
+  const abandoned = new AbortController();
+  res.on("close", () => abandoned.abort());
+  const result = await manager.waitForEvent({
+    ids,
+    timeoutSec,
+    conversationId,
+    mode,
+    signal: abandoned.signal,
+  });
+  return res.destroyed ? undefined : result;
+}
+
+function popMainMessages({ url }: RouteRequest, { manager }: ServedDaemon) {
+  const clear = queryParam(url, "clear") !== "0";
+  return { messages: manager.getMainMessages(clear, queryParam(url, "conversation_id")) };
+}
+
+async function ackMainMessages({ req }: RouteRequest, { manager }: ServedDaemon) {
+  const body = await readJsonBody(req);
+  if (!Array.isArray(body.message_ids)) {
+    throw invalidInput("message_ids must be an array of strings");
+  }
+  const messageIds = body.message_ids.filter((id): id is string => typeof id === "string");
+  return manager.ackMainMessages(messageIds, optionalString(body.conversation_id));
+}
+
+function shutdown(_: RouteRequest, daemon: ServedDaemon) {
+  setTimeout(() => daemon.shutdown(), SHUTDOWN_DELAY_MS);
+  return { ok: true };
+}
+
 const ROUTES: ReadonlyMap<string, Route> = new Map<string, Route>([
+  ["GET /health", health],
+  ["POST /archive-watcher/config", configureArchiveWatcher],
+  ["GET /workers", listWorkers],
   ["POST /workers/spawn", spawnWorker],
   ["POST /workers/steer", steerWorker],
   ["POST /workers/interrupt", interruptWorker],
@@ -199,8 +350,48 @@ const ROUTES: ReadonlyMap<string, Route> = new Map<string, Route>([
   ["POST /workers/config", configureWorker],
   ["POST /workers/close", closeWorker],
   ["POST /conversations/close", closeConversation],
+  ["GET /events", pollEvents],
+  ["GET /result", workerResult],
+  ["GET /wait", waitForWorkers],
+  ["POST /main-messages/pop", popMainMessages],
+  ["POST /main-messages/ack", ackMainMessages],
+  ["POST /shutdown", shutdown],
 ]);
 
-export function findRoute(method: string | undefined, pathname: string): Route | undefined {
-  return ROUTES.get(`${method} ${pathname}`);
+export function createRequestHandler({
+  token,
+  idleTimer,
+  daemon,
+}: {
+  token: string;
+  idleTimer: IdleTimer;
+  daemon: ServedDaemon;
+}): http.RequestListener {
+  return async (req, res) => {
+    let finishRequest: (() => void) | undefined;
+    try {
+      const url = new URL(req.url ?? "/", "http://127.0.0.1");
+      const auth = req.headers.authorization ?? "";
+      const provided = auth.startsWith("Bearer ") ? auth.slice(7).trim() : "";
+      if (!provided || provided !== token) {
+        sendJson(res, 401, { error: { code: "UNAUTHORIZED", message: "Invalid Bearer token" } });
+        return;
+      }
+      finishRequest = idleTimer.beginRequest();
+
+      const route = ROUTES.get(`${req.method} ${url.pathname}`);
+      if (!route) {
+        sendJson(res, 404, {
+          error: { code: "NOT_FOUND", message: `Unknown route: ${url.pathname}` },
+        });
+        return;
+      }
+      const reply = await route({ req, res, url }, daemon);
+      if (reply !== undefined) sendJson(res, 200, reply);
+    } catch (err) {
+      sendError(res, err);
+    } finally {
+      finishRequest?.();
+    }
+  };
 }
