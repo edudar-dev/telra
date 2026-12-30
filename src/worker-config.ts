@@ -1,6 +1,7 @@
 // A worker's model, thought level and mode: checking a mode, and applying the three in order.
 
-import { AcpTimeoutError, type AcpClient } from "./acp-client.ts";
+import type { AcpClient } from "./acp-client.ts";
+import { AcpTimeoutError } from "./acp-messages.ts";
 import { createSpawnCancelledError } from "./spawn-cancellation.ts";
 import {
   extractOrderedConfigEntries,

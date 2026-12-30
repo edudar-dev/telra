@@ -1,7 +1,8 @@
 // Running a planned spawn: the ACP session, the worker record, cancellation and rollback.
 
 import crypto from "node:crypto";
-import type { AcpClient, AcpMcpServerHttp } from "./acp-client.ts";
+import type { AcpClient } from "./acp-client.ts";
+import type { AcpMcpServerHttp } from "./acp-messages.ts";
 import type { LoopbackMcpServer } from "./loopback-mcp.ts";
 import { createSpawnCancelledError, raceWithAbort } from "./spawn-cancellation.ts";
 import type { SpawnPlan } from "./spawn-plan.ts";
