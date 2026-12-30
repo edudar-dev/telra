@@ -373,6 +373,17 @@ export class WorkerManager extends EventEmitter {
     }
   }
 
+  private assertWorkerNotStarting(worker: WorkerRecord): void {
+    if (worker.status === "starting") {
+      throw new WorkerError(
+        "WORKER_STARTING",
+        `Worker is still starting: ${worker.workerId}`,
+        undefined,
+        409,
+      );
+    }
+  }
+
   private appendEvent(worker: WorkerRecord, event: Omit<WorkerEvent, "seq" | "ts">): WorkerEvent {
     const truncated = truncateEventFields(event);
     const full: WorkerEvent = {
@@ -688,6 +699,7 @@ export class WorkerManager extends EventEmitter {
   private drainPeerQueueIfIdle(worker: WorkerRecord): void {
     if (
       worker.status === "closed" ||
+      worker.status === "starting" ||
       worker.inFlightPrompts > 0 ||
       worker.pendingPermissions.size > 0 ||
       worker.peerQueue.length === 0
@@ -737,7 +749,8 @@ export class WorkerManager extends EventEmitter {
     if (
       target.inFlightPrompts === 0 &&
       target.pendingPermissions.size === 0 &&
-      target.status !== "closed"
+      target.status !== "closed" &&
+      target.status !== "starting"
     ) {
       this.dispatchPeerMessage(target, message, promptId);
       return "immediate";
@@ -1040,6 +1053,7 @@ export class WorkerManager extends EventEmitter {
   }> {
     const worker = this.getWorkerOrThrow(workerId, options?.conversationId);
     this.assertWorkerOpen(worker);
+    this.assertWorkerNotStarting(worker);
 
     const deniedIds: string[] = [];
     if (worker.pendingPermissions.size > 0) {
@@ -1158,13 +1172,12 @@ export class WorkerManager extends EventEmitter {
     interrupt = false,
     conversationId?: string,
   ): Promise<FollowUpWorkerResult> {
+    const worker = this.getWorkerOrThrow(workerId, conversationId);
+    this.assertWorkerOpen(worker);
+    this.assertWorkerNotStarting(worker);
     if (interrupt) {
       const res = await this.interruptWorker(workerId, prompt, conversationId);
       return { worker_id: res.worker_id, status: res.status, mode: "interrupt", seq: res.seq };
-    }
-    const worker = this.getWorkerOrThrow(workerId, conversationId);
-    if (worker.status === "closed") {
-      throw new WorkerError("WORKER_CLOSED", `Worker is closed: ${workerId}`, undefined, 409);
     }
     if (worker.inFlightPrompts > 0) {
       const res = await this.steerWorker(workerId, prompt, { conversationId });
@@ -1462,7 +1475,8 @@ export class WorkerManager extends EventEmitter {
     }
 
     const target = resolved.worker;
-    if (sender && isMorePermissive(target.mode, sender.mode)) {
+    // Defer the mode check until drainPeerQueueIfIdle while mode is still being applied.
+    if (sender && target.status !== "starting" && isMorePermissive(target.mode, sender.mode)) {
       const message = `Cannot message ${target.name} (${target.workerId}): its mode "${target.mode}" is more permissive than yours ("${sender.mode}"). Put it in your answer instead.`;
       if (options?.isAutoMention) {
         sender.warnings.push(message);
