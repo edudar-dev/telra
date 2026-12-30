@@ -1,8 +1,8 @@
 // What the telra_bus tools do once a worker calls them.
 
-import { AcpTimeoutError } from "./acp/acp-messages.ts";
-import { boundWorkerResultPayload } from "./event-limits.ts";
-import { type ToolDefinition, validateToolArguments } from "./mcp/mcp-schema.ts";
+import { AcpTimeoutError } from "../acp/acp-messages.ts";
+import { boundWorkerResultPayload } from "../event-limits.ts";
+import { type ToolDefinition, validateToolArguments } from "../mcp/mcp-schema.ts";
 import {
   MAX_TOOL_RESULT_BYTES,
   WorkerError,
@@ -13,7 +13,7 @@ import {
   type SpawnWorkerInput,
   type SpawnWorkerResult,
   type WorkerResultPayload,
-} from "./types.ts";
+} from "../types.ts";
 
 export type BusSpawnWorkerInput = Omit<SpawnWorkerInput, "conversation_id" | "parent_worker_id">;
 

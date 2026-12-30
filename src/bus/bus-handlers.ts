@@ -10,10 +10,10 @@ import {
   type SpawnWorkerResult,
   type WorkerResultPayload,
   type WorkerSummary,
-} from "./types.ts";
-import { assertDescendant, assertNotMorePermissive } from "./worker-limits.ts";
-import { assertWorkerNotStarting, type WorkerRegistry } from "./worker-registry.ts";
-import { toCompactWorkerSummaries } from "./worker-views.ts";
+} from "../types.ts";
+import { assertDescendant, assertNotMorePermissive } from "../worker-limits.ts";
+import { assertWorkerNotStarting, type WorkerRegistry } from "../worker-registry.ts";
+import { toCompactWorkerSummaries } from "../worker-views.ts";
 
 /** The operations of the daemon that a worker's request ends up in. */
 export interface BusOperations {

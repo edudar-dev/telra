@@ -1,7 +1,7 @@
 import { EventEmitter } from "node:events";
 import { AcpClient } from "./acp/acp-client.ts";
-import { createBusHandlers } from "./bus-handlers.ts";
-import { LoopbackMcpServer } from "./loopback-mcp.ts";
+import { createBusHandlers } from "./bus/bus-handlers.ts";
+import { LoopbackMcpServer } from "./bus/loopback-mcp.ts";
 import { MainInbox } from "./main-inbox.ts";
 import { PeerMessages } from "./peer-messages.ts";
 import { PendingPermissions, type PermissionOutcome } from "./pending-permissions.ts";

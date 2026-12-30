@@ -3,7 +3,7 @@
 import crypto from "node:crypto";
 import type { AcpClient } from "./acp/acp-client.ts";
 import type { AcpMcpServerHttp } from "./acp/acp-messages.ts";
-import type { LoopbackMcpServer } from "./loopback-mcp.ts";
+import type { LoopbackMcpServer } from "./bus/loopback-mcp.ts";
 import { createSpawnCancelledError, raceWithAbort } from "./spawn-cancellation.ts";
 import type { SpawnPlan } from "./spawn-plan.ts";
 import { WorkerError, type SpawnWorkerInput, type SpawnWorkerResult } from "./types.ts";
