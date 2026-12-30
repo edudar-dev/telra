@@ -7,6 +7,7 @@ import type { WorkerEvent } from "../types.ts";
 import type { SavedInbox, SavedState, SavedWorker, WorkerStore } from "../workers/worker-store.ts";
 import { type FileLockHandle, tryAcquireFileLock } from "./file-lock.ts";
 import { ensurePrivateDir, getRuntimeDir } from "./runtime.ts";
+import { checkedEvent, checkedInbox, checkedWorker } from "./saved-shapes.ts";
 
 const PRIVATE_FILE_MODE = 0o600;
 const WORKER_SUFFIX = ".json";
@@ -59,7 +60,7 @@ function readEventLog(filePath: string): WorkerEvent[] {
   return complete
     .split("\n")
     .filter(Boolean)
-    .map((line) => JSON.parse(line) as WorkerEvent);
+    .map((line) => checkedEvent(JSON.parse(line)));
 }
 
 export class FileWorkerStore implements WorkerStore {
@@ -79,7 +80,7 @@ export class FileWorkerStore implements WorkerStore {
       if (!name.endsWith(WORKER_SUFFIX)) continue;
       const filePath = path.join(this.workersDir, name);
       try {
-        const worker = JSON.parse(fs.readFileSync(filePath, "utf8")) as SavedWorker;
+        const worker = checkedWorker(JSON.parse(fs.readFileSync(filePath, "utf8")));
         workers.push({ worker, events: readEventLog(this.eventsPath(worker.workerId)) });
       } catch (err) {
         // One damaged worker must not keep the others, or the daemon, from starting.
@@ -119,7 +120,7 @@ export class FileWorkerStore implements WorkerStore {
     const filePath = path.join(this.stateDir, "inbox.json");
     const text = readIfPresent(filePath);
     try {
-      if (text !== undefined) return JSON.parse(text) as SavedInbox;
+      if (text !== undefined) return checkedInbox(JSON.parse(text));
     } catch (err) {
       process.stderr.write(`Could not restore ${filePath}: ${err}\n`);
     }

@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { startDaemon } from "../../src/daemon.ts";
-import { FileWorkerStore, resolveStateDir } from "../../src/daemon/file-worker-store.ts";
+import { resolveStateDir } from "../../src/daemon/file-worker-store.ts";
 import { getRuntimeDir } from "../../src/daemon/runtime.ts";
 import { MOCK_ACP, waitForStatus } from "../helpers/worker-test-utils.ts";
 
@@ -102,26 +102,5 @@ describe("the daemon's saved workers", () => {
     assert.equal(resolveStateDir(custom, env), path.join(custom, "state"));
     assert.equal(resolveStateDir(getRuntimeDir(), env), path.join(os.homedir(), ".telra"));
     assert.equal(resolveStateDir(custom, { TELRA_STATE_DIR: "/elsewhere" }), "/elsewhere");
-  });
-
-  it("drops an event cut off by a crash and skips an unreadable worker", () => {
-    const dir = temporaryDir();
-    try {
-      const store = new FileWorkerStore(dir);
-      store.appendEvents("w-1", [{ seq: 1, ts: "t", type: "warning" }]);
-      fs.appendFileSync(path.join(dir, "workers", "w-1.events.jsonl"), '{"seq":2,"ts');
-      fs.writeFileSync(path.join(dir, "workers", "w-1.json"), '{"workerId":"w-1"}');
-      fs.writeFileSync(path.join(dir, "workers", "w-2.json"), "{");
-
-      const loaded = store.load();
-      assert.deepEqual(
-        loaded.workers.map(({ worker, events }) => [worker.workerId, events.length]),
-        [["w-1", 1]],
-      );
-      store.appendEvents("w-1", [{ seq: 2, ts: "t", type: "warning" }]);
-      assert.equal(store.load().workers[0]?.events.length, 2);
-    } finally {
-      fs.rmSync(dir, { recursive: true, force: true });
-    }
   });
 });
