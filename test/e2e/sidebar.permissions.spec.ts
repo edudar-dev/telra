@@ -283,6 +283,50 @@ test.describe("Telra sidebar permissions", () => {
     harness.assertHealthy();
   });
 
+  test("keeps a permission choice after switching to another worker and back", async ({ page }) => {
+    const pollFor = (pending: typeof PENDING_PERMISSIONS) => (args: Record<string, unknown>) =>
+      args.worker_id === WORKER_AUTH.worker_id
+        ? makePollPayload({
+            workers: [WORKER_DB, WORKER_AUTH],
+            active_worker_id: WORKER_AUTH.worker_id,
+            events: AUTH_EVENTS,
+            next_seq: 10,
+          })
+        : makePollPayload({
+            workers: [WORKER_DB, WORKER_AUTH],
+            active_worker_id: WORKER_DB.worker_id,
+            events: PERMISSION_EVENTS,
+            pending_permissions: pending,
+            next_seq: 7,
+          });
+    const harness = await mountSidebar(page, { initialPoll: pollFor(PENDING_PERMISSIONS) });
+    const pills = harness.frame.locator("#switcher .pill");
+    const choices = harness.frame.locator(".perm-card .perm-choice");
+
+    await choices.nth(1).click();
+    await pills.nth(1).click();
+    await expect(harness.frame.locator(".perm-card")).toHaveCount(0);
+    await pills.nth(0).click();
+
+    await expect(choices.nth(1)).toHaveAttribute("aria-checked", "true");
+    await harness.frame.locator(".perm-card .perm-submit-btn").click();
+    await expect
+      .poll(async () => (await harness.getToolCalls("resolve_permission")).length)
+      .toBe(1);
+    const permCalls = await harness.getToolCalls("resolve_permission");
+    expect(permCalls[0]?.args).toMatchObject({ decision: "reject_once" });
+
+    // A new request that reuses the id while the user is away starts from the default.
+    await pills.nth(1).click();
+    await expect(harness.frame.locator(".perm-card")).toHaveCount(0);
+    await harness.setPollHandler(
+      pollFor(PENDING_PERMISSIONS.map((p) => ({ ...p, tool_call_id: "tc-db-exec-again" }))),
+    );
+    await pills.nth(0).click();
+    await expect(choices.nth(0)).toHaveAttribute("aria-checked", "true");
+    harness.assertHealthy();
+  });
+
   test("wraps long permission commands without horizontal overflow at narrow width", async ({
     page,
   }) => {

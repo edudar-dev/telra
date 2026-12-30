@@ -226,6 +226,9 @@ function mergePollResult(data, expectedConvId) {
   );
   const nextCursor = targetId ? state.cursorByWorker.get(targetId) || 0 : 0;
   const cursorAdvanced = nextCursor > prevCursor;
+  if (targetId && Array.isArray(data.pending_permissions)) {
+    prunePermissionSelections(targetId, data.pending_permissions);
+  }
   if (targetId && targetId === state.activeWorkerId && Array.isArray(data.pending_permissions)) {
     state.pendingPermissions = data.pending_permissions;
   } else if (!state.activeWorkerId || state.activeWorkerId !== prevActiveId) {
