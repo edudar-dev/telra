@@ -6,7 +6,7 @@ async function loadUiModule<T>(name: string): Promise<T> {
   return (await import(url)) as T;
 }
 
-describe("ui/scripts/markdown.js", () => {
+describe("ui/scripts/stream/markdown.js", () => {
   it("parses file refs, builds file:// URLs, and renders markdown safely", async () => {
     const md = await loadUiModule<{
       parseFileRef: (
@@ -21,7 +21,7 @@ describe("ui/scripts/markdown.js", () => {
       } | null;
       toFileHref: (rawPath: string, lineSuffix?: string) => string;
       renderMarkdown: (src: string, cwd?: string) => string;
-    }>("markdown");
+    }>("stream/markdown");
 
     assert.deepEqual(md.parseFileRef("src/mcp-server.ts:42", "/workspace/telra"), {
       fullPath: "/workspace/telra/src/mcp-server.ts:42",
@@ -46,7 +46,7 @@ describe("ui/scripts/markdown.js", () => {
   });
 });
 
-describe("ui/scripts/mentions.js", () => {
+describe("ui/scripts/composer/mentions.js", () => {
   it("parses leading @mentions and builds active mention candidates", async () => {
     const mentions = await loadUiModule<{
       parseLeadingMention: (
@@ -65,7 +65,7 @@ describe("ui/scripts/mentions.js", () => {
         workers: Array<{ worker_id: string; name?: string; status: string }>,
         activeWorkerId?: string | null,
       ) => Array<{ name: string; id: string; status: string; insertToken: string }>;
-    }>("mentions");
+    }>("composer/mentions");
 
     const workers = [
       { worker_id: "w-1", name: "implementer", status: "running" },
@@ -107,7 +107,7 @@ describe("ui/scripts/mentions.js", () => {
   });
 });
 
-describe("ui/scripts/state.js", () => {
+describe("ui/scripts/core/state.js", () => {
   it("deduplicates merged events by seq, updates user_steer status, and excludes closed workers", async () => {
     const mod = await loadUiModule<{
       state: {
@@ -124,7 +124,7 @@ describe("ui/scripts/state.js", () => {
       ) => void;
       getOpenWorkers: () => Array<{ worker_id: string; status: string }>;
       clearConversationCache: () => void;
-    }>("state");
+    }>("core/state");
 
     mod.clearConversationCache();
     mod.state.workers = [
@@ -181,7 +181,7 @@ describe("ui/scripts/state.js", () => {
         availableConversations: Array<Record<string, unknown>>;
       };
       shouldHideComposer: (worker?: Record<string, unknown> | null) => boolean;
-    }>("state");
+    }>("core/state");
 
     mod.state.conversationId = null;
     mod.state.showConversationPicker = false;
@@ -203,7 +203,7 @@ describe("ui/scripts/state.js", () => {
   });
 });
 
-describe("ui/scripts/theme.js", () => {
+describe("ui/scripts/core/theme.js", () => {
   it("resolves preset seeds and strong contrast flags accurately", async () => {
     const theme = await loadUiModule<{
       resolveThemeSeeds: (
@@ -214,7 +214,7 @@ describe("ui/scripts/theme.js", () => {
       normalizeConversationWidth: (raw: unknown) => string;
       resolveSubagentConversationWidth: (mainWidth: unknown) => string;
       extractConversationWidth: (ctx: Record<string, unknown>) => string;
-    }>("theme");
+    }>("core/theme");
 
     const tokyo = theme.resolveThemeSeeds(
       { "com.google.antigravity/theme": { preset: "Tokyo Night" } },
@@ -266,9 +266,9 @@ describe("ui/scripts/theme.js", () => {
   });
 });
 
-describe("ui/scripts/markdown.js code blocks", () => {
+describe("ui/scripts/stream/markdown.js code blocks", () => {
   async function render(fence: string): Promise<string> {
-    const md = await loadUiModule<{ renderMarkdown: (src: string) => string }>("markdown");
+    const md = await loadUiModule<{ renderMarkdown: (src: string) => string }>("stream/markdown");
     return md.renderMarkdown(`\`\`\`${fence}\nISSUES: a long sentence\n\`\`\``);
   }
 

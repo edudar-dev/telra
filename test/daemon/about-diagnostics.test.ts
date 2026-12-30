@@ -11,7 +11,7 @@ import { createSidebarHarness } from "../helpers/sidebar-harness.ts";
 import { MOCK_ACP, runMcpSession, UI_CAPABILITIES } from "../helpers/worker-test-utils.ts";
 
 async function loadAboutModule() {
-  const url = new URL("../../ui/scripts/about.js", import.meta.url).href;
+  const url = new URL("../../ui/scripts/core/about.js", import.meta.url).href;
   return (await import(url)) as {
     sanitizeDiagnosticText: (raw: unknown, maxLength?: number) => string;
     formatBuildDate: (iso: string, zone?: { locale?: string; timeZone?: string }) => string;
@@ -26,7 +26,7 @@ async function loadAboutModule() {
   };
 }
 
-describe("ui/scripts/about.js helpers", () => {
+describe("ui/scripts/core/about.js helpers", () => {
   it("sanitizes tokens, bearer headers, paths, local endpoints, and truncates long errors", async () => {
     const about = await loadAboutModule();
 
