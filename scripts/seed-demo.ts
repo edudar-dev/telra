@@ -1,10 +1,10 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { daemonHttpRequest, probeDaemonHealth } from "../src/daemon-client.ts";
+import { daemonHttpRequest, probeDaemonHealth } from "../src/daemon/daemon-client.ts";
 import { startDaemon } from "../src/daemon.ts";
-import { isProcessAlive } from "../src/file-lock.ts";
-import { getRuntimeDir, readRuntimeInfo } from "../src/runtime.ts";
+import { isProcessAlive } from "../src/daemon/file-lock.ts";
+import { getRuntimeDir, readRuntimeInfo } from "../src/daemon/runtime.ts";
 import type { WorkerMode, WorkerStatus } from "../src/types.ts";
 import type { WorkerManager } from "../src/worker-manager.ts";
 import type { DemoScenario } from "./demo-acp-server.ts";

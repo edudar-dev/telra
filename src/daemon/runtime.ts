@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import type { RuntimeInfo } from "./types.ts";
+import type { RuntimeInfo } from "../types.ts";
 
 export class DaemonAlreadyRunningError extends Error {
   readonly code = "DAEMON_ALREADY_RUNNING";

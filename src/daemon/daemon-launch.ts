@@ -11,7 +11,7 @@ import {
   getRuntimeDir,
   readRuntimeInfo,
 } from "./runtime.ts";
-import type { RuntimeInfo } from "./types.ts";
+import type { RuntimeInfo } from "../types.ts";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const LOCK_POLL_INTERVAL_MS = 80;
@@ -80,7 +80,7 @@ export async function ensureDaemonRunning(options?: {
         continue;
       }
 
-      const daemonScript = path.join(__dirname, "daemon.ts");
+      const daemonScript = path.join(__dirname, "..", "daemon.ts");
       const logPath = path.join(runtimeDir, "daemon.log");
       const logFd = fs.openSync(logPath, "a", 0o600);
 

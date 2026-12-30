@@ -1,6 +1,6 @@
 import type { ClientAccess } from "./client-access.ts";
-import { daemonHttpRequest } from "../daemon-client.ts";
-import { ensureDaemonRunning } from "../daemon-launch.ts";
+import { daemonHttpRequest } from "../daemon/daemon-client.ts";
+import { ensureDaemonRunning } from "../daemon/daemon-launch.ts";
 import { boundWorkerResultPayload } from "../event-limits.ts";
 import { validateToolArguments } from "./mcp-schema.ts";
 import { TOOLS_BY_NAME } from "./mcp-tools.ts";

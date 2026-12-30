@@ -1,5 +1,5 @@
 import http from "node:http";
-import type { RuntimeInfo } from "./types.ts";
+import type { RuntimeInfo } from "../types.ts";
 
 export function daemonHttpRequest<T = unknown>(
   info: RuntimeInfo,

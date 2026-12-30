@@ -3,11 +3,11 @@ import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { ConversationArchiveWatcher } from "./archive-watcher.ts";
-import { createRequestHandler } from "./daemon-routes.ts";
-import { acquireDaemonLock, listenUnixSocketSafely } from "./daemon-socket.ts";
-import type { FileLockHandle } from "./file-lock.ts";
-import { IdleTimer, resolveIdleTimeoutMs } from "./idle-timer.ts";
+import { ConversationArchiveWatcher } from "./daemon/archive-watcher.ts";
+import { createRequestHandler } from "./daemon/daemon-routes.ts";
+import { acquireDaemonLock, listenUnixSocketSafely } from "./daemon/daemon-socket.ts";
+import type { FileLockHandle } from "./daemon/file-lock.ts";
+import { IdleTimer, resolveIdleTimeoutMs } from "./daemon/idle-timer.ts";
 import {
   DaemonAlreadyRunningError,
   ensurePrivateDir,
@@ -15,7 +15,7 @@ import {
   getSocketPath,
   removeRuntimeInfo,
   writeRuntimeInfo,
-} from "./runtime.ts";
+} from "./daemon/runtime.ts";
 import type { RuntimeInfo } from "./types.ts";
 import { WorkerManager, type WorkerManagerOptions } from "./worker-manager.ts";
 

@@ -3,7 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
-import { daemonHttpRequest } from "../../src/daemon-client.ts";
+import { daemonHttpRequest } from "../../src/daemon/daemon-client.ts";
 import { startDaemon } from "../../src/daemon.ts";
 import type { CloseConversationResult } from "../../src/types.ts";
 import { waitForStatus } from "../helpers/worker-test-utils.ts";

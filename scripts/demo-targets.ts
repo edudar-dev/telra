@@ -1,5 +1,5 @@
-import { daemonHttpRequest } from "../src/daemon-client.ts";
-import type { readRuntimeInfo } from "../src/runtime.ts";
+import { daemonHttpRequest } from "../src/daemon/daemon-client.ts";
+import type { readRuntimeInfo } from "../src/daemon/runtime.ts";
 import type { WorkerStatus, WorkerSummary } from "../src/types.ts";
 import type { WorkerManager } from "../src/worker-manager.ts";
 import type { PlannedWorker } from "./demo-plan.ts";

@@ -1,5 +1,5 @@
 import path from "node:path";
-import { getRuntimeDir } from "../src/runtime.ts";
+import { getRuntimeDir } from "../src/daemon/runtime.ts";
 
 export interface SeedCliOptions {
   conversations: number;

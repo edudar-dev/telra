@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { AcpTimeoutError } from "../../src/acp/acp-messages.ts";
-import { daemonHttpRequest } from "../../src/daemon-client.ts";
+import { daemonHttpRequest } from "../../src/daemon/daemon-client.ts";
 import { startDaemon } from "../../src/daemon.ts";
 import { LoopbackMcpServer } from "../../src/bus/loopback-mcp.ts";
 
