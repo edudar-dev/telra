@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { startDaemon } from "../../src/daemon.ts";
-import { jsonByteLength } from "../../src/event-limits.ts";
+import { jsonByteLength } from "../../src/workers/event-limits.ts";
 import {
   MAX_TOOL_RESULT_BYTES,
   type PaneSummaryResult,

@@ -3,7 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
-import type { WorkerManager } from "../../src/worker-manager.ts";
+import type { WorkerManager } from "../../src/workers/worker-manager.ts";
 import { createManager, runBusCall, waitForStatus } from "../helpers/worker-test-utils.ts";
 
 const CONVERSATION = "conv-limits";

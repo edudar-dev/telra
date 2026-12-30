@@ -1,4 +1,4 @@
-import type { WorkerManager } from "../../src/worker-manager.ts";
+import type { WorkerManager } from "../../src/workers/worker-manager.ts";
 
 /** Deliver an ACP session update without driving the mock agent to produce it. */
 export function emitMockSessionUpdate(

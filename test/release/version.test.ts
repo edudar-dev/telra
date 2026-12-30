@@ -6,7 +6,7 @@ import path from "node:path";
 import readline from "node:readline";
 import { after, describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
-import { findVersionMismatches } from "../../scripts/check-version.ts";
+import { findVersionMismatches } from "../../scripts/release/check-version.ts";
 import { assembleSidebarHtml } from "../../src/sidebar-html.ts";
 import { resolveBuildInfo, VERSION } from "../../src/version.ts";
 import { createSidebarHarness } from "../helpers/sidebar-harness.ts";

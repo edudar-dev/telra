@@ -1,0 +1,471 @@
+import { EventEmitter } from "node:events";
+import { AcpClient } from "../acp/acp-client.ts";
+import { createBusHandlers } from "../bus/bus-handlers.ts";
+import { LoopbackMcpServer } from "../bus/loopback-mcp.ts";
+import { MainInbox } from "./main-inbox.ts";
+import { PeerMessages } from "./peer-messages.ts";
+import { PendingPermissions, type PermissionOutcome } from "./pending-permissions.ts";
+import { applySessionUpdate } from "./session-updates.ts";
+import { planSpawn } from "./spawn-plan.ts";
+import {
+  normalizeConversationId,
+  type AckMainMessagesResult,
+  type CloseConversationResult,
+  type CloseWorkerResult,
+  type ConversationSummary,
+  type FollowUpWorkerResult,
+  type MainInboxMessage,
+  type PaneSummaryResult,
+  type PollEventsResult,
+  type PostMessageResult,
+  type SpawnWorkerInput,
+  type SpawnWorkerResult,
+  type WorkerConfigInput,
+  type WorkerResultPayload,
+  type WorkerStatus,
+  type WorkerSummary,
+} from "../types.ts";
+import { WorkerActivity } from "./worker-activity.ts";
+import { applyOrderedConfig, validateWorkerMode } from "./worker-config.ts";
+import { extractMentionTokens } from "./worker-mentions.ts";
+import type { WorkerRecord } from "./worker-record.ts";
+import {
+  assertWorkerNotStarting,
+  assertWorkerOpen,
+  compactClosedWorker,
+  WorkerRegistry,
+} from "./worker-registry.ts";
+import { runSpawn } from "./worker-spawn.ts";
+import { resolveAllWaiters, WorkerTurns } from "./worker-turns.ts";
+import {
+  buildConversationSummaries,
+  buildPaneSummaryResult,
+  buildPollEventsResult,
+  buildWorkerResult,
+  toWorkerSummary,
+} from "./worker-views.ts";
+import { waitForWorkerEvent, type WaitOptions, type WaitResult } from "./worker-wait.ts";
+
+export { extractMentionTokens };
+
+export interface WorkerManagerOptions {
+  acpCommand?: string;
+  acpArgs?: string[];
+  acpEnv?: NodeJS.ProcessEnv;
+  sandbox?: boolean;
+  processPerSession?: boolean;
+  enableLoopbackMcp?: boolean;
+  enableAutoMentionHandoff?: boolean;
+  maxAutoMentionHops?: number;
+  maxSpawnDepth?: number;
+  maxClosedWorkers?: number;
+  agentsDir?: string;
+  cancelSettleTimeoutMs?: number;
+  acpRequestTimeoutMs?: number;
+}
+
+export class WorkerManager extends EventEmitter {
+  private options: WorkerManagerOptions;
+  private acp: AcpClient;
+  private loopbackMcp: LoopbackMcpServer | null = null;
+  private registry: WorkerRegistry;
+  private inbox = new MainInbox();
+  private activity: WorkerActivity;
+  private permissions: PendingPermissions;
+  private turns: WorkerTurns;
+  private peers: PeerMessages;
+  private focusSeq = 0;
+  private focusConversationId: string | null = null;
+  private started = false;
+
+  constructor(options: WorkerManagerOptions = {}) {
+    super();
+    this.options = options;
+    this.registry = new WorkerRegistry(options.maxClosedWorkers);
+    this.acp = new AcpClient({
+      command: options.acpCommand,
+      args: options.acpArgs,
+      env: options.acpEnv,
+      sandbox: options.sandbox ?? true,
+      processPerSession: options.processPerSession ?? false,
+      requestTimeoutMs: options.acpRequestTimeoutMs,
+      onSessionUpdate: (params) => this.handleSessionUpdate(params),
+      onPermissionRequest: (id, params) => this.handlePermissionRequest(id, params),
+      onStderr: (line) => {
+        if (process.env.TELRA_DEBUG === "1") {
+          process.stderr.write(`[acp] ${line}\n`);
+        }
+      },
+      onExit: (code, signal) => {
+        for (const worker of this.registry.workers.values()) {
+          if (worker.status === "closed") continue;
+          this.permissions.cancelAll(worker);
+          if (worker.status !== "idle") {
+            worker.error = `ACP process exited (code=${code}, signal=${signal})`;
+            worker.inFlightPrompts = 0;
+            resolveAllWaiters(worker);
+            this.activity.setStatus(worker, "error");
+          }
+        }
+      },
+    });
+    this.activity = new WorkerActivity({
+      eventAppended: (workerId, event) => this.emit("worker_event", workerId, event),
+      statusChanged: (worker, status) =>
+        this.emit(
+          "worker_status",
+          worker.workerId,
+          status,
+          toWorkerSummary(worker, this.inbox.messages),
+        ),
+    });
+    this.permissions = new PendingPermissions(this.activity);
+    this.turns = new WorkerTurns({
+      acp: this.acp,
+      registry: this.registry,
+      activity: this.activity,
+      permissions: this.permissions,
+      cancelSettleTimeoutMs: options.cancelSettleTimeoutMs,
+      report: {
+        turnCompleted: (worker, turn) => this.peers.turnCompleted(worker, turn),
+        turnFailed: (worker) => this.peers.notifyParentOfFinishedTurn(worker),
+        promptSettled: (...args) => this.emit("prompt_settled", ...args),
+      },
+    });
+    this.peers = new PeerMessages({
+      registry: this.registry,
+      inbox: this.inbox,
+      activity: this.activity,
+      turns: this.turns,
+      onMainMessage: (message) => this.emit("main_message", message),
+      enableAutoMentionHandoff: options.enableAutoMentionHandoff,
+      maxAutoMentionHops: options.maxAutoMentionHops,
+    });
+  }
+
+  async start(): Promise<void> {
+    if (this.started) return;
+    if (this.options.enableLoopbackMcp !== false) {
+      this.loopbackMcp = new LoopbackMcpServer(createBusHandlers(this.registry, this));
+      await this.loopbackMcp.start();
+    }
+    this.started = true;
+  }
+
+  async shutdown(): Promise<void> {
+    for (const worker of this.registry.workers.values()) {
+      this.permissions.dropAll(worker);
+      resolveAllWaiters(worker);
+    }
+    await this.acp.close();
+    if (this.loopbackMcp) {
+      await this.loopbackMcp.close();
+      this.loopbackMcp = null;
+    }
+    this.started = false;
+  }
+
+  /** Whether exiting now would lose a worker, its result or a message to `main`. */
+  holdsUnfinishedWork(): boolean {
+    return (
+      Array.from(this.registry.workers.values()).some((worker) => worker.status !== "closed") ||
+      this.inbox.hasUndelivered()
+    );
+  }
+
+  get acpPid(): number | null {
+    return this.acp.pid;
+  }
+
+  get loopbackMcpUrl(): string | null {
+    return this.loopbackMcp?.url ?? null;
+  }
+
+  private handleSessionUpdate(params: Record<string, unknown>): void {
+    const sessionId = typeof params.sessionId === "string" ? params.sessionId : "";
+    const worker = this.registry.findOpenBySession(sessionId);
+    if (!worker) return;
+
+    const update = (params.update ?? params) as Record<string, unknown>;
+    applySessionUpdate(worker, update, {
+      markPendingSteersApplied: (w) => this.activity.markPendingSteersApplied(w),
+      appendEvent: (w, ev) => this.activity.appendEvent(w, ev),
+    });
+  }
+
+  private async handlePermissionRequest(
+    requestId: string | number,
+    params: Record<string, unknown>,
+  ): Promise<PermissionOutcome> {
+    const sessionId = typeof params.sessionId === "string" ? params.sessionId : "";
+    const worker = this.registry.findOpenBySession(sessionId);
+    if (!worker) {
+      return { outcome: { outcome: "cancelled" } };
+    }
+
+    return this.permissions.request(worker, requestId, params);
+  }
+
+  async spawnWorker(
+    input: SpawnWorkerInput,
+    options?: { signal?: AbortSignal },
+  ): Promise<SpawnWorkerResult> {
+    const plan = planSpawn(
+      {
+        registry: this.registry,
+        maxSpawnDepth: this.options.maxSpawnDepth,
+        agentsDir: this.options.agentsDir,
+      },
+      input,
+    );
+    return runSpawn(
+      {
+        acp: this.acp,
+        registry: this.registry,
+        activity: this.activity,
+        turns: this.turns,
+        start: () => this.start(),
+        loopbackMcp: () => this.loopbackMcp,
+      },
+      plan,
+      input,
+      options?.signal,
+    );
+  }
+
+  async setWorkerConfig(
+    workerId: string,
+    config: WorkerConfigInput,
+    conversationId?: string,
+  ): Promise<{ worker: WorkerSummary; warnings: string[] }> {
+    const worker = this.registry.getOrThrow(workerId, conversationId);
+    assertWorkerOpen(worker);
+    validateWorkerMode(config.mode);
+    const warnings = await applyOrderedConfig(
+      { acp: this.acp, registry: this.registry, activity: this.activity },
+      worker,
+      config,
+    );
+    return {
+      worker: toWorkerSummary(worker, this.inbox.messages),
+      warnings,
+    };
+  }
+
+  async steerWorker(
+    workerId: string,
+    prompt: string,
+    options?: { denyPendingAndSteer?: boolean; conversationId?: string },
+  ): Promise<{
+    worker_id: string;
+    status: WorkerStatus;
+    seq: number;
+    in_flight_prompts: number;
+    denied_permission_ids: string[];
+  }> {
+    const worker = this.registry.getOrThrow(workerId, options?.conversationId);
+    assertWorkerOpen(worker);
+    assertWorkerNotStarting(worker);
+
+    return this.turns.steer(worker, prompt, Boolean(options?.denyPendingAndSteer));
+  }
+
+  async interruptWorker(
+    workerId: string,
+    prompt?: string,
+    conversationId?: string,
+  ): Promise<{ worker_id: string; status: WorkerStatus; cancelled: boolean; seq: number }> {
+    const worker = this.registry.getOrThrow(workerId, conversationId);
+    assertWorkerOpen(worker);
+    assertWorkerNotStarting(worker);
+
+    return this.turns.interrupt(worker, prompt);
+  }
+
+  async followUpWorker(
+    workerId: string,
+    prompt: string,
+    interrupt = false,
+    conversationId?: string,
+  ): Promise<FollowUpWorkerResult> {
+    const worker = this.registry.getOrThrow(workerId, conversationId);
+    assertWorkerOpen(worker);
+    assertWorkerNotStarting(worker);
+    return this.turns.followUp(worker, prompt, interrupt);
+  }
+
+  resolvePermission(
+    workerId: string,
+    requestId: string | number,
+    decision: string,
+    conversationId?: string,
+  ): { worker_id: string; request_id: string | number; decision: string; status: WorkerStatus } {
+    const worker = this.registry.getOrThrow(workerId, conversationId);
+    const resolvedId = this.permissions.resolve(worker, requestId, decision);
+    this.activity.recomputeStatus(worker);
+    this.peers.drainQueueIfIdle(worker);
+    return {
+      worker_id: workerId,
+      request_id: resolvedId,
+      decision,
+      status: worker.status,
+    };
+  }
+
+  private closeWorkerRecord(worker: WorkerRecord): void {
+    this.permissions.dropAll(worker);
+    if (worker.inFlightPrompts > 0) {
+      this.acp.cancel(worker.sessionId);
+    }
+    this.loopbackMcp?.unregisterWorker(worker.workerId);
+    this.registry.releaseSession(worker);
+    worker.peerQueue.length = 0;
+    worker.inFlightPrompts = 0;
+    resolveAllWaiters(worker);
+    this.activity.setStatus(worker, "closed");
+    compactClosedWorker(worker);
+  }
+
+  async closeWorker(workerId: string, conversationId?: string): Promise<CloseWorkerResult> {
+    const worker = this.registry.getOrThrow(workerId, conversationId);
+    if (worker.status !== "closed") {
+      this.closeWorkerRecord(worker);
+      this.registry.retainClosed(worker);
+    }
+    return { worker_id: workerId, status: worker.status };
+  }
+
+  listTrackedConversationIds(): string[] {
+    const ids = new Set<string>();
+    for (const worker of this.registry.workers.values()) {
+      if (worker.conversationId) {
+        ids.add(worker.conversationId);
+      }
+    }
+    for (const msg of this.inbox.messages) {
+      if (msg.conversation_id) {
+        ids.add(msg.conversation_id);
+      }
+    }
+    return Array.from(ids);
+  }
+
+  closeConversation(conversationId: string): CloseConversationResult {
+    const scope = normalizeConversationId(conversationId);
+    if (!scope) {
+      return {
+        conversation_id: "",
+        closed_worker_ids: [],
+        removed_messages: 0,
+      };
+    }
+
+    const targets = this.registry.removeConversation(scope);
+    if (this.focusConversationId === scope) {
+      this.focusConversationId = null;
+    }
+    const removedMessages = this.inbox.removeConversation(scope);
+
+    for (const worker of targets) {
+      this.closeWorkerRecord(worker);
+    }
+
+    return {
+      conversation_id: scope,
+      closed_worker_ids: targets.map((worker) => worker.workerId),
+      removed_messages: removedMessages,
+    };
+  }
+
+  listWorkers(conversationId?: string, options?: { strict?: boolean }): WorkerSummary[] {
+    const scope = normalizeConversationId(conversationId);
+    const filterStrict = Boolean(options?.strict) || scope.length > 0;
+    const all = Array.from(this.registry.workers.values());
+    const filtered = filterStrict ? all.filter((w) => w.conversationId === scope) : all;
+    return filtered.map((w) => toWorkerSummary(w, this.inbox.messages));
+  }
+
+  listConversations(): ConversationSummary[] {
+    return buildConversationSummaries(this.registry.workers.values());
+  }
+
+  recordPaneFocus(conversationId?: string): number {
+    const scope = normalizeConversationId(conversationId);
+    if (!scope) return this.focusSeq;
+    this.focusSeq += 1;
+    this.focusConversationId = scope;
+    return this.focusSeq;
+  }
+
+  getPaneSummary(workerId?: string, conversationId?: string): PaneSummaryResult {
+    return buildPaneSummaryResult({
+      workers: this.registry.workers,
+      mainInbox: this.inbox.messages,
+      waiterDeliveredIds: this.inbox.waiterDeliveredIds,
+      activeWorkerByConversation: this.registry.activeWorkerByConversation,
+      workerId,
+      conversationId,
+      focusSeq: this.focusSeq,
+      focusConversationId: this.focusConversationId,
+    });
+  }
+
+  pollEvents(workerId?: string, sinceSeq = 0, conversationId?: string): PollEventsResult {
+    return buildPollEventsResult({
+      workers: this.registry.workers,
+      mainInbox: this.inbox.messages,
+      waiterDeliveredIds: this.inbox.waiterDeliveredIds,
+      activeWorkerByConversation: this.registry.activeWorkerByConversation,
+      workerId,
+      sinceSeq,
+      conversationId,
+      focusSeq: this.focusSeq,
+      focusConversationId: this.focusConversationId,
+    });
+  }
+
+  getWorkerResult(
+    workerId: string,
+    tailLines?: number,
+    conversationId?: string,
+    allTurns = false,
+  ): WorkerResultPayload {
+    const worker = this.registry.getOrThrow(workerId, conversationId);
+    return buildWorkerResult(
+      worker,
+      this.inbox.messages,
+      tailLines,
+      this.inbox.waiterDeliveredIds,
+      allTurns,
+    );
+  }
+
+  handlePostMessage(
+    senderWorkerId: string,
+    recipient: string,
+    body: string,
+    options?: { isAutoMention?: boolean; autoMentionHopCount?: number },
+  ): Promise<PostMessageResult> {
+    return this.peers.post(senderWorkerId, recipient, body, options);
+  }
+
+  getMainMessages(clear = false, conversationId?: string): MainInboxMessage[] {
+    return this.inbox.read(clear, conversationId);
+  }
+
+  ackMainMessages(messageIds: string[], conversationId?: string): AckMainMessagesResult {
+    return this.inbox.ack(messageIds, conversationId);
+  }
+
+  waitForEvent(options?: WaitOptions): Promise<WaitResult> {
+    return waitForWorkerEvent(
+      {
+        registry: this.registry,
+        inbox: this.inbox,
+        events: this,
+        listWorkers: (conversationId, listOptions) => this.listWorkers(conversationId, listOptions),
+      },
+      options,
+    );
+  }
+}

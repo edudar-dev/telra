@@ -209,7 +209,7 @@ test("every telra-ctl wait flag is in the command's usage text", async () => {
 });
 
 test("every parameter of the example call is in the spawn_worker schema", async () => {
-  const { TOOLS } = await import("../src/mcp-tools.ts");
+  const { TOOLS } = await import("../src/mcp/mcp-tools.ts");
   const { properties } = TOOLS.find(({ name }) => name === "spawn_worker").inputSchema;
   const calls = await spawnCalls();
   assert.equal(calls.length, WORKERS.length);
