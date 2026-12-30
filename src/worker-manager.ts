@@ -271,6 +271,7 @@ export class WorkerManager extends EventEmitter {
           }
           const target = this.getWorkerOrThrow(workerId, caller.conversationId);
           assertDescendant(caller, target);
+          this.assertWorkerNotStarting(target);
           assertNotMorePermissive(caller, target);
           return this.followUpWorker(workerId, prompt, Boolean(interrupt), caller.conversationId);
         },
@@ -1114,6 +1115,7 @@ export class WorkerManager extends EventEmitter {
   ): Promise<{ worker_id: string; status: WorkerStatus; cancelled: boolean; seq: number }> {
     const worker = this.getWorkerOrThrow(workerId, conversationId);
     this.assertWorkerOpen(worker);
+    this.assertWorkerNotStarting(worker);
 
     // Cancel open permissions as well so cancellation settles cleanly.
     for (const [key, perm] of Array.from(worker.pendingPermissions.entries())) {

@@ -970,6 +970,7 @@ const releasePath = process.argv[3];
 const failMode = process.argv[4] === "fail";
 let nextSession = 1;
 const gatedSessionIds = new Set();
+const busServers = new Map();
 
 function record(entry) {
   fs.appendFileSync(logPath, JSON.stringify(entry) + "\\n");
@@ -1000,6 +1001,9 @@ rl.on("line", (line) => {
     const sessionId = "sess-" + nextSession++;
     // Session 1 is the sender; gate session 2+.
     if (nextSession > 2) gatedSessionIds.add(sessionId);
+    const mcpList = Array.isArray(msg.params?.mcpServers) ? msg.params.mcpServers : [];
+    const bus = mcpList.find((s) => s.name === "telra_bus");
+    if (bus) busServers.set(sessionId, bus);
     process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { sessionId } }) + "\\n");
     return;
   }
@@ -1025,6 +1029,38 @@ rl.on("line", (line) => {
     const { sessionId, prompt } = msg.params;
     const text = (prompt || []).map((p) => p.text || "").join("");
     record({ method: "session/prompt", sessionId, text });
+    const busMatch = text.match(/^\\[BUS_CALL:([^:]+):([\\s\\S]*)\\]$/);
+    if (busMatch) {
+      const bus = busServers.get(sessionId);
+      const headers = { "Content-Type": "application/json" };
+      for (const h of bus?.headers || []) headers[h.name] = h.value;
+      fetch(bus.url, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 9001,
+          method: "tools/call",
+          params: { name: busMatch[1], arguments: JSON.parse(busMatch[2]) },
+        }),
+      })
+        .then((res) => res.json())
+        .then((rpc) => {
+          process.stdout.write(JSON.stringify({
+            jsonrpc: "2.0",
+            method: "session/update",
+            params: {
+              sessionId,
+              update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: JSON.stringify(rpc) } },
+            },
+          }) + "\\n");
+          process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { stopReason: "end_turn" } }) + "\\n");
+        })
+        .catch((err) => {
+          process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: msg.id, error: { code: -32000, message: String(err) } }) + "\\n");
+        });
+      return;
+    }
     process.stdout.write(JSON.stringify({
       jsonrpc: "2.0",
       method: "session/update",
@@ -1108,7 +1144,7 @@ rl.on("line", (line) => {
       assert.equal(peerRes.resolved_worker_id, starting.worker_id);
       assert.equal(peerRes.resolved_name, "target");
 
-      // Follow-up (both non-interrupt and interrupt) and steer must reject while starting.
+      // Follow-up (non-interrupt and interrupt), steer, and interrupt must reject while starting.
       for (const action of [
         () => manager.followUpWorker(starting.worker_id, "fu-false", false, "conv-start-queue"),
         () => manager.followUpWorker(starting.worker_id, "fu-true", true, "conv-start-queue"),
@@ -1116,6 +1152,8 @@ rl.on("line", (line) => {
           manager.steerWorker(starting.worker_id, "steer-msg", {
             conversationId: "conv-start-queue",
           }),
+        () => manager.interruptWorker(starting.worker_id, "int-prompt", "conv-start-queue"),
+        () => manager.interruptWorker(starting.worker_id, undefined, "conv-start-queue"),
       ]) {
         await assert.rejects(
           action,
@@ -1123,6 +1161,13 @@ rl.on("line", (line) => {
             err instanceof WorkerError && err.code === "WORKER_STARTING" && err.statusCode === 409,
         );
       }
+
+      // Status must remain "starting" after rejected interrupt/follow-up/steer calls.
+      assert.equal(
+        manager.listWorkers("conv-start-queue", { strict: true }).find((w) => w.name === "target")
+          ?.status,
+        "starting",
+      );
 
       const targetSessionId = fs.readFileSync(gatePath, "utf8").trim();
       assert.equal(
@@ -1274,6 +1319,58 @@ rl.on("line", (line) => {
         manager.listWorkers("conv-start-fail", { strict: true }).some((w) => w.name === "doomed"),
         false,
       );
+    } finally {
+      await manager.shutdown();
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it("reports WORKER_STARTING instead of MODE_ESCALATION_DENIED on telra_bus follow_up_worker", async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "telra-start-bus-"));
+    const logPath = path.join(tmpDir, "acp.log");
+    const gatePath = path.join(tmpDir, "gate");
+    const releasePath = path.join(tmpDir, "release");
+    const manager = createManager({
+      acpArgs: ["-e", GATED_MODE_ACP_SCRIPT, logPath, gatePath, releasePath],
+    });
+    try {
+      const parent = await manager.spawnWorker({
+        conversation_id: "conv-start-bus",
+        name: "parent",
+        mode: "auto",
+        prompt: "parent-ready",
+      });
+      await waitForStatus(manager, parent.worker_id, "idle");
+
+      const spawnPromise = manager.spawnWorker({
+        conversation_id: "conv-start-bus",
+        parent_worker_id: parent.worker_id,
+        name: "child",
+        mode: "auto",
+        prompt: "child-task",
+      });
+      await waitForFile(gatePath);
+
+      const child = manager
+        .listWorkers("conv-start-bus", { strict: true })
+        .find((w) => w.name === "child");
+      assert.ok(child);
+      assert.equal(child.status, "starting");
+
+      await manager.followUpWorker(
+        parent.worker_id,
+        `[BUS_CALL:follow_up_worker:${JSON.stringify({ worker_id: child.worker_id, prompt: "too-early" })}]`,
+        false,
+        "conv-start-bus",
+      );
+      await waitForStatus(manager, parent.worker_id, "idle");
+      const reply = manager.getWorkerResult(parent.worker_id, undefined, "conv-start-bus");
+      assert.match(reply.final_message, /WORKER_STARTING/);
+      assert.doesNotMatch(reply.final_message, /MODE_ESCALATION_DENIED/);
+
+      fs.writeFileSync(releasePath, "go");
+      const spawnedChild = await spawnPromise;
+      await waitForStatus(manager, spawnedChild.worker_id, "idle");
     } finally {
       await manager.shutdown();
       fs.rmSync(tmpDir, { recursive: true, force: true });
