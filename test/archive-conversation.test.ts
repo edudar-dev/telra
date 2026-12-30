@@ -11,8 +11,8 @@ import {
   normalizeLoopbackLsUrl,
   resolveArchivePollIntervalMs,
 } from "../src/archive-watcher.ts";
+import { daemonHttpRequest, syncLsConnectionFromEnv } from "../src/daemon-client.ts";
 import { startDaemon } from "../src/daemon.ts";
-import { daemonHttpRequest, syncLsConnectionFromEnv } from "../src/runtime.ts";
 import type { CloseConversationResult, WorkerStatus, WorkerSummary } from "../src/types.ts";
 import { createManager, delay, runCtl, waitForStatus } from "./helpers/worker-test-utils.ts";
 

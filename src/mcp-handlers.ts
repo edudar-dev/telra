@@ -1,8 +1,9 @@
 import type { ClientAccess } from "./client-access.ts";
+import { daemonHttpRequest } from "./daemon-client.ts";
+import { ensureDaemonRunning } from "./daemon-launch.ts";
 import { boundWorkerResultPayload } from "./event-limits.ts";
 import { validateToolArguments } from "./mcp-schema.ts";
 import { TOOLS_BY_NAME } from "./mcp-tools.ts";
-import { daemonHttpRequest, ensureDaemonRunning } from "./runtime.ts";
 import {
   DEFAULT_ACP_REQUEST_TIMEOUT_MS,
   MAX_TOOL_RESULT_BYTES,

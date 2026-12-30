@@ -3,12 +3,12 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
+import { daemonHttpRequest } from "../src/daemon-client.ts";
 import { startDaemon } from "../src/daemon.ts";
 import { TELRA_BUS_TOOLS, TELRA_BUS_TOOLS_BY_NAME } from "../src/bus-tools.ts";
 import { LoopbackMcpServer } from "../src/loopback-mcp.ts";
 import { validateToolArguments } from "../src/mcp-schema.ts";
 import { TOOLS, TOOLS_BY_NAME } from "../src/mcp-tools.ts";
-import { daemonHttpRequest } from "../src/runtime.ts";
 import { VALID_MODES, WorkerError } from "../src/types.ts";
 import {
   createManager,
