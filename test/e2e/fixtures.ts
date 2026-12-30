@@ -32,6 +32,7 @@ export interface MockEvent {
     | "user_steer"
     | "user_steer_applied"
     | "peer_message"
+    | "peer_message_updated"
     | "error"
     | "status";
   text?: string;
@@ -192,7 +193,7 @@ export const AUTH_EVENTS: MockEvent[] = [
     type: "peer_message",
     sender: "w-ui-2",
     recipient: "w-auth-1",
-    status: "delivered",
+    status: "received",
     text: "Auth badge copy is ready once middleware lands.",
   },
   {

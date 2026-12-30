@@ -38,11 +38,16 @@ type Route = (request: RouteRequest, daemon: ServedDaemon) => unknown;
 async function readJsonBody(req: http.IncomingMessage): Promise<Record<string, unknown>> {
   const text = (await readRequestBody(req)).trim();
   if (!text) return {};
+  let parsed: unknown;
   try {
-    return JSON.parse(text) as Record<string, unknown>;
+    parsed = JSON.parse(text);
   } catch (err) {
     throw new WorkerError("INVALID_JSON", `Invalid JSON body: ${err}`, undefined, 400);
   }
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+    throw new WorkerError("INVALID_JSON", "Request body must be a JSON object", undefined, 400);
+  }
+  return parsed as Record<string, unknown>;
 }
 
 function sendJson(res: http.ServerResponse, status: number, body: unknown): void {

@@ -114,12 +114,29 @@ export function renderFileRefChip(ref) {
   return `<a class="file-ref" href="${escapeHtml(ref.href)}" title="${escapeHtml(ref.fullPath)}" data-file-href="${escapeHtml(ref.href)}" target="_blank" rel="noopener"><span class="file-ref-icon">${fileTypeIconSvg(ref.ext)}</span><span class="file-ref-name">${escapeHtml(ref.basename)}</span>${lineHtml}</a>`;
 }
 
+// Fence languages whose line breaks carry no column layout, so long lines can wrap.
+const PROSE_FENCE_LANGUAGES = new Set(["", "text", "txt", "md", "markdown"]);
+
+const WRAP_ICON_SVG = `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 3.5h11M2.5 8h9a2.25 2.25 0 0 1 0 4.5H8.5M10 10.5l-2 2 2 2M2.5 12.5h3"/></svg>`;
+
+function renderCodeBlock(language, code) {
+  const wraps = PROSE_FENCE_LANGUAGES.has(language.toLowerCase());
+  return `<div class="code-block" data-wrap="${wraps ? "on" : "off"}"><button type="button" class="code-wrap-btn" aria-label="Wrap lines" aria-pressed="${wraps}" title="Wrap lines">${WRAP_ICON_SVG}</button><pre><code>${code}</code></pre></div>`;
+}
+
+// The choice lives in the DOM, where stream patching keeps it until the block is replaced.
+export function toggleCodeWrap(button) {
+  const wraps = button.getAttribute("aria-pressed") !== "true";
+  button.setAttribute("aria-pressed", String(wraps));
+  button.closest(".code-block").setAttribute("data-wrap", wraps ? "on" : "off");
+}
+
 export function renderMarkdown(raw, baseCwd) {
   let text = escapeHtml(raw || "");
   const codeBlocks = [];
-  text = text.replace(/```([a-zA-Z0-9_-]*)\n([\s\S]*?)```/g, (_, _lang, code) => {
+  text = text.replace(/```([a-zA-Z0-9_-]*)\n([\s\S]*?)```/g, (_, language, code) => {
     const token = `\u0000CODEBLOCK${codeBlocks.length}\u0000`;
-    codeBlocks.push(`<pre><code>${code}</code></pre>`);
+    codeBlocks.push(renderCodeBlock(language, code));
     return token;
   });
   text = text.replace(/\[([^\]]+)\]\((file:\/\/[^)\s]+)\)/g, (match, _label, url) => {

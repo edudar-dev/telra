@@ -1,5 +1,11 @@
 // ---- Wire UI Events ----
 els.stream.addEventListener("click", (e) => {
+  const wrapButton =
+    e.target && typeof e.target.closest === "function" ? e.target.closest(".code-wrap-btn") : null;
+  if (wrapButton) {
+    toggleCodeWrap(wrapButton);
+    return;
+  }
   const link =
     e.target && typeof e.target.closest === "function" ? e.target.closest("a.file-ref") : null;
   if (!link) return;
