@@ -3,12 +3,11 @@ import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { AcpTimeoutError } from "./acp-client.ts";
 import { ConversationArchiveWatcher, normalizeLoopbackLsUrl } from "./archive-watcher.ts";
+import { findRoute, readJsonBody, sendError, sendJson } from "./daemon-routes.ts";
 import { acquireDaemonLock, listenUnixSocketSafely } from "./daemon-socket.ts";
 import type { FileLockHandle } from "./file-lock.ts";
 import { IdleTimer, resolveIdleTimeoutMs } from "./idle-timer.ts";
-import { readRequestBody } from "./request-body.ts";
 import {
   DaemonAlreadyRunningError,
   ensurePrivateDir,
@@ -21,7 +20,6 @@ import {
   VALID_WAIT_MODES,
   WorkerError,
   type RuntimeInfo,
-  type SpawnWorkerInput,
   type WaitMode,
   type WorkerConfigInput,
 } from "./types.ts";
@@ -48,25 +46,6 @@ export interface RunningDaemon {
   archiveWatcher: ConversationArchiveWatcher;
   info: RuntimeInfo;
   close: () => Promise<void>;
-}
-
-async function readJsonBody(req: http.IncomingMessage): Promise<Record<string, unknown>> {
-  const text = (await readRequestBody(req)).trim();
-  if (!text) return {};
-  try {
-    return JSON.parse(text) as Record<string, unknown>;
-  } catch (err) {
-    throw new WorkerError("INVALID_JSON", `Invalid JSON body: ${err}`, undefined, 400);
-  }
-}
-
-function sendJson(res: http.ServerResponse, status: number, body: unknown): void {
-  const payload = JSON.stringify(body);
-  res.writeHead(status, {
-    "Content-Type": "application/json",
-    "Content-Length": String(Buffer.byteLength(payload)),
-  });
-  res.end(payload);
 }
 
 /** A limit set in the environment: a non-negative integer, or undefined for anything else. */
@@ -212,6 +191,13 @@ async function startDaemonWithLock(
       }
       finishRequest = idleTimer.beginRequest();
 
+      const route = findRoute(req.method, url.pathname);
+      if (route) {
+        const reply = await route({ req, res }, { manager });
+        if (reply !== undefined) sendJson(res, 200, reply);
+        return;
+      }
+
       if (req.method === "GET" && url.pathname === "/health") {
         sendJson(res, 200, {
           ok: true,
@@ -269,81 +255,6 @@ async function startDaemonWithLock(
           ? (url.searchParams.get("conversation_id") ?? "")
           : undefined;
         sendJson(res, 200, { workers: manager.listWorkers(conversationId, { strict }) });
-        return;
-      }
-
-      if (req.method === "POST" && url.pathname === "/workers/spawn") {
-        const body = await readJsonBody(req);
-        if (typeof body.prompt !== "string" || !body.prompt.trim()) {
-          throw new WorkerError("INVALID_INPUT", "prompt is required", undefined, 400);
-        }
-        if (res.destroyed || res.writableEnded) {
-          return;
-        }
-        const abortController = new AbortController();
-        const onClose = () => {
-          if (!res.writableEnded) {
-            abortController.abort(new Error("Client disconnected before spawn completed"));
-          }
-        };
-        res.on("close", onClose);
-        try {
-          const result = await manager.spawnWorker(body as unknown as SpawnWorkerInput, {
-            signal: abortController.signal,
-          });
-          if (res.destroyed || res.writableEnded) {
-            if (!res.writableEnded) {
-              try {
-                await manager.closeWorker(result.worker_id, result.conversation_id);
-              } catch (closeErr) {
-                if (!(closeErr instanceof WorkerError && closeErr.code === "WORKER_NOT_FOUND")) {
-                  throw closeErr;
-                }
-              }
-            }
-            return;
-          }
-          sendJson(res, 200, result);
-        } finally {
-          res.off("close", onClose);
-        }
-        return;
-      }
-
-      if (req.method === "POST" && url.pathname === "/workers/steer") {
-        const body = await readJsonBody(req);
-        const workerId = String(body.worker_id ?? "");
-        const prompt = String(body.prompt ?? "");
-        const denyPending = Boolean(body.deny_pending_and_steer ?? body.denyPendingAndSteer);
-        const conversationId =
-          typeof body.conversation_id === "string" ? body.conversation_id : undefined;
-        if (!workerId || !prompt) {
-          throw new WorkerError(
-            "INVALID_INPUT",
-            "worker_id and prompt are required",
-            undefined,
-            400,
-          );
-        }
-        const result = await manager.steerWorker(workerId, prompt, {
-          denyPendingAndSteer: denyPending,
-          conversationId,
-        });
-        sendJson(res, 200, result);
-        return;
-      }
-
-      if (req.method === "POST" && url.pathname === "/workers/interrupt") {
-        const body = await readJsonBody(req);
-        const workerId = String(body.worker_id ?? "");
-        const prompt = typeof body.prompt === "string" ? body.prompt : undefined;
-        const conversationId =
-          typeof body.conversation_id === "string" ? body.conversation_id : undefined;
-        if (!workerId) {
-          throw new WorkerError("INVALID_INPUT", "worker_id is required", undefined, 400);
-        }
-        const result = await manager.interruptWorker(workerId, prompt, conversationId);
-        sendJson(res, 200, result);
         return;
       }
 
@@ -555,19 +466,7 @@ async function startDaemonWithLock(
         error: { code: "NOT_FOUND", message: `Unknown route: ${url.pathname}` },
       });
     } catch (err) {
-      if (res.headersSent || res.destroyed || res.writableEnded) {
-        return;
-      }
-      if (err instanceof WorkerError) {
-        sendJson(res, err.statusCode, err.toJSON());
-        return;
-      }
-      if (err instanceof AcpTimeoutError) {
-        sendJson(res, 504, { error: { code: err.code, message: err.message } });
-        return;
-      }
-      const message = err instanceof Error ? err.message : String(err);
-      sendJson(res, 500, { error: { code: "INTERNAL_ERROR", message } });
+      sendError(res, err);
     } finally {
       finishRequest?.();
     }
