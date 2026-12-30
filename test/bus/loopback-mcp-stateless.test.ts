@@ -136,7 +136,8 @@ describe("telra_bus on MCP revision 2026-07-28", () => {
       const unsupported = await post({
         method: "tools/list",
         meta: { ...META, "io.modelcontextprotocol/protocolVersion": "1900-01-01" },
-        headers: { "MCP-Protocol-Version": "1900-01-01" },
+        // Mcp-Method belongs to this revision, so another one need not send it.
+        headers: { "MCP-Protocol-Version": "1900-01-01", "Mcp-Method": undefined },
       });
       assert.equal(unsupported.status, 400);
       assert.equal(unsupported.error?.code, UNSUPPORTED_PROTOCOL_VERSION);

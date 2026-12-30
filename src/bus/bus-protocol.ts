@@ -38,11 +38,13 @@ function mismatchedHeader(
   version: string,
   headers: IncomingHttpHeaders,
 ): string | undefined {
-  const expected: [string, unknown][] = [
-    ["MCP-Protocol-Version", version],
-    ["Mcp-Method", method],
-  ];
-  if (method === "tools/call") expected.push(["Mcp-Name", params.name]);
+  const expected: [string, unknown][] = [["MCP-Protocol-Version", version]];
+  // The other headers are rules of the revisions served here, not of one refused anyway.
+  const supported: readonly string[] = STATELESS_PROTOCOL_VERSIONS;
+  if (supported.includes(version)) {
+    expected.push(["Mcp-Method", method]);
+    if (method === "tools/call") expected.push(["Mcp-Name", params.name]);
+  }
   return expected.find(([name, value]) => {
     const sent = headerValue(headers, name);
     return sent === undefined || sent !== value;
