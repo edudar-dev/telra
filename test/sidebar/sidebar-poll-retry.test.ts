@@ -53,7 +53,7 @@ const goStale = async () => {
 };
 
 const warningText = (harness: Harness) =>
-  (harness.getEl("warningsBar") as { textContent: string }).textContent;
+  (harness.getEl("warningsText") as { textContent: string }).textContent;
 
 describe("polling retry backoff", () => {
   it("keeps the normal cadence below the stale threshold", async () => {

@@ -1,6 +1,8 @@
 export const state = {
   conversationId: null,
   scopeSource: null,
+  // Lasts as long as the current conversation; clearConversationCache() resets it.
+  autoAttachNoticeDismissed: false,
   availableConversations: [],
   showConversationPicker: false,
   lastFocusSeq: null,
@@ -109,6 +111,7 @@ export function applyWorkerEvents(eventsByWorker, cursorByWorker, targetId, even
 }
 
 export function clearConversationCache() {
+  state.autoAttachNoticeDismissed = false;
   state.workers = [];
   state.activeWorkerId = null;
   state.eventsByWorker.clear();

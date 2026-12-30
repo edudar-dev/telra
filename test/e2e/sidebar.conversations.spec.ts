@@ -223,6 +223,38 @@ test.describe("Telra sidebar conversations", () => {
     harness.assertHealthy();
   });
 
+  test("dismisses the auto-attach notice and keeps Switch available", async ({ page }) => {
+    let focusSeq = 1;
+    const harness = await mountSidebar(page, {
+      initialPoll: (args) =>
+        args.conversation_id === "conv-db-migration-02"
+          ? makePollPayload({
+              conversation_id: "conv-db-migration-02",
+              workers: [WORKER_DB],
+              active_worker_id: WORKER_DB.worker_id,
+            })
+          : makePollPayload({
+              conversation_id: null,
+              available_conversations: MULTI_CONVERSATIONS.slice(1, 2),
+              focus_seq: focusSeq,
+              focus_conversation_id: "conv-db-migration-02",
+            }),
+    });
+    await expect(harness.frame.locator("#stream .empty")).toBeVisible();
+    focusSeq = 2;
+    await page.clock.runFor(2000);
+
+    const dismiss = harness.frame.getByRole("button", { name: "Dismiss auto-attach notice" });
+    await expect(dismiss).toBeVisible();
+    await dismiss.press("Enter");
+
+    await expect(harness.frame.locator("#warningsBar")).toBeHidden();
+    await expect(harness.frame.locator("#switchConvBtn")).toBeFocused();
+    await page.clock.runFor(2000);
+    await expect(harness.frame.locator("#warningsBar")).toBeHidden();
+    harness.assertHealthy();
+  });
+
   test("hides composer on waiting screen with no available conversations and handles host detach", async ({
     page,
   }) => {
