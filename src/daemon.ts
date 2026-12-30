@@ -8,6 +8,7 @@ import { type BuildIdentity, runningBuild } from "./daemon/daemon-build.ts";
 import { createRequestHandler } from "./daemon/daemon-routes.ts";
 import { acquireDaemonLock, listenUnixSocketSafely } from "./daemon/daemon-socket.ts";
 import type { FileLockHandle } from "./daemon/file-lock.ts";
+import { FileWorkerStore, resolveStateDir } from "./daemon/file-worker-store.ts";
 import { IdleTimer, resolveIdleTimeoutMs } from "./daemon/idle-timer.ts";
 import {
   DaemonAlreadyRunningError,
@@ -130,7 +131,10 @@ async function startDaemonWithLock(
   const maxAutoMentionHops =
     options.maxAutoMentionHops ?? readLimitFromEnv("TELRA_MAX_AUTO_MENTION_HOPS");
 
+  const stateDir = resolveStateDir(runtimeDir);
+  const store = new FileWorkerStore(stateDir);
   const manager = new WorkerManager({
+    store,
     acpCommand: options.acpCommand,
     acpArgs: options.acpArgs,
     acpEnv: options.acpEnv,

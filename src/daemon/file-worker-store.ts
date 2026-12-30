@@ -1,0 +1,110 @@
+// Saved workers on disk: a JSON file and an append-only event log for each.
+
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import type { WorkerEvent } from "../types.ts";
+import type { SavedInbox, SavedState, SavedWorker, WorkerStore } from "../workers/worker-store.ts";
+import { ensurePrivateDir, getRuntimeDir } from "./runtime.ts";
+
+const PRIVATE_FILE_MODE = 0o600;
+const WORKER_SUFFIX = ".json";
+const EVENTS_SUFFIX = ".events.jsonl";
+
+/**
+ * The default runtime directory is in the temporary folder, which a reboot may clear, so
+ * its state goes in the home folder. A chosen runtime directory keeps its state with it.
+ */
+export function resolveStateDir(runtimeDir: string, env: NodeJS.ProcessEnv = process.env): string {
+  const chosen = env.TELRA_STATE_DIR?.trim();
+  if (chosen) return chosen;
+  const isDefault = path.resolve(runtimeDir) === path.resolve(getRuntimeDir({}));
+  return isDefault ? path.join(os.homedir(), ".telra") : path.join(runtimeDir, "state");
+}
+
+function readIfPresent(filePath: string): string | undefined {
+  try {
+    return fs.readFileSync(filePath, "utf8");
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+    throw err;
+  }
+}
+
+function writeJson(filePath: string, value: unknown): void {
+  const temporary = `${filePath}.tmp`;
+  fs.writeFileSync(temporary, JSON.stringify(value), { mode: PRIVATE_FILE_MODE });
+  fs.renameSync(temporary, filePath);
+}
+
+/** A crash can leave half a line at the end; it is cut off so that appending stays valid. */
+function readEventLog(filePath: string): WorkerEvent[] {
+  const text = readIfPresent(filePath) ?? "";
+  const complete = text.slice(0, text.lastIndexOf("\n") + 1);
+  if (complete.length < text.length) fs.truncateSync(filePath, Buffer.byteLength(complete));
+  return complete
+    .split("\n")
+    .filter(Boolean)
+    .map((line) => JSON.parse(line) as WorkerEvent);
+}
+
+export class FileWorkerStore implements WorkerStore {
+  private stateDir: string;
+  private workersDir: string;
+
+  constructor(stateDir: string) {
+    this.stateDir = stateDir;
+    this.workersDir = path.join(stateDir, "workers");
+    ensurePrivateDir(stateDir);
+    ensurePrivateDir(this.workersDir);
+  }
+
+  load(): SavedState {
+    const workers: SavedState["workers"] = [];
+    for (const name of fs.readdirSync(this.workersDir)) {
+      if (!name.endsWith(WORKER_SUFFIX)) continue;
+      const filePath = path.join(this.workersDir, name);
+      try {
+        const worker = JSON.parse(fs.readFileSync(filePath, "utf8")) as SavedWorker;
+        workers.push({ worker, events: readEventLog(this.eventsPath(worker.workerId)) });
+      } catch (err) {
+        // One damaged worker must not keep the others, or the daemon, from starting.
+        process.stderr.write(`Could not restore ${filePath}: ${err}\n`);
+      }
+    }
+    return { workers, inbox: this.loadInbox() };
+  }
+
+  appendEvents(workerId: string, events: readonly WorkerEvent[]): void {
+    const lines = events.map((event) => `${JSON.stringify(event)}\n`).join("");
+    fs.appendFileSync(this.eventsPath(workerId), lines, { mode: PRIVATE_FILE_MODE });
+  }
+
+  saveWorker(worker: SavedWorker): void {
+    writeJson(path.join(this.workersDir, `${worker.workerId}${WORKER_SUFFIX}`), worker);
+  }
+
+  removeWorker(workerId: string): void {
+    fs.rmSync(path.join(this.workersDir, `${workerId}${WORKER_SUFFIX}`), { force: true });
+    fs.rmSync(this.eventsPath(workerId), { force: true });
+  }
+
+  saveInbox(inbox: SavedInbox): void {
+    writeJson(path.join(this.stateDir, "inbox.json"), inbox);
+  }
+
+  private loadInbox(): SavedInbox {
+    const filePath = path.join(this.stateDir, "inbox.json");
+    const text = readIfPresent(filePath);
+    try {
+      if (text !== undefined) return JSON.parse(text) as SavedInbox;
+    } catch (err) {
+      process.stderr.write(`Could not restore ${filePath}: ${err}\n`);
+    }
+    return { messages: [], deliveredIds: [] };
+  }
+
+  private eventsPath(workerId: string): string {
+    return path.join(this.workersDir, `${workerId}${EVENTS_SUFFIX}`);
+  }
+}

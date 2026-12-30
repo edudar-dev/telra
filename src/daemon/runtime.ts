@@ -19,8 +19,8 @@ export class DaemonAlreadyRunningError extends Error {
   }
 }
 
-export function getRuntimeDir(): string {
-  const envDir = process.env.TELRA_RUNTIME_DIR?.trim();
+export function getRuntimeDir(env: NodeJS.ProcessEnv = process.env): string {
+  const envDir = env.TELRA_RUNTIME_DIR?.trim();
   if (envDir) return envDir;
   if (typeof process.getuid === "function") {
     return path.join(os.tmpdir(), `telra-${process.getuid()}`);
