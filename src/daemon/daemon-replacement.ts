@@ -17,8 +17,9 @@ function runs(reported: ReportedBuild, build: BuildIdentity): boolean {
 }
 
 /**
- * Whether the daemon is from this folder but not from the build in it now. A daemon
- * from another folder stays, so that two installs cannot replace each other in turn.
+ * Whether the daemon is from this folder and runs neither the caller's build nor the one
+ * in the folder now. A caller that predates an upgrade thus keeps the daemon it matches,
+ * and a daemon from another folder stays, so two installs cannot replace each other.
  */
 function isLeftOver(reported: ReportedBuild, caller: BuildIdentity): boolean {
   if (reported.install_root !== caller.installRoot || runs(reported, caller)) return false;
@@ -26,13 +27,22 @@ function isLeftOver(reported: ReportedBuild, caller: BuildIdentity): boolean {
   return !runs(reported, installedBuild());
 }
 
-/** Whether the daemon agreed to stop, or had already gone. */
-async function retire(info: RuntimeInfo, runtimeDir?: string): Promise<boolean> {
+async function ask<T>(info: RuntimeInfo, method: "GET" | "POST", path: string): Promise<T> {
+  const res = await daemonHttpRequest<T>(info, method, path);
+  if (res.status !== 200) throw new Error(`Daemon answered HTTP ${res.status} to ${path}`);
+  return res.data;
+}
+
+/** Whether `info` is out of date: the daemon agreed to stop, or another caller stopped it. */
+async function retireIfLeftOver(
+  info: RuntimeInfo,
+  caller: BuildIdentity,
+  runtimeDir?: string,
+): Promise<boolean> {
   try {
-    const res = await daemonHttpRequest<{ stopping?: boolean }>(info, "POST", "/shutdown-if-idle");
-    return res.data.stopping === true;
+    if (!isLeftOver(await ask<ReportedBuild>(info, "GET", "/health"), caller)) return false;
+    return (await ask<{ stopping: boolean }>(info, "POST", "/shutdown-if-idle")).stopping;
   } catch (err) {
-    // Another caller may have stopped it between the two requests.
     if (readRuntimeInfo(runtimeDir)?.token !== info.token) return true;
     throw err;
   }
@@ -43,8 +53,7 @@ export async function ensureCurrentDaemonRunning(
   options: { runtimeDir?: string; caller?: BuildIdentity } = {},
 ): Promise<RuntimeInfo> {
   const info = await ensureDaemonRunning(options);
-  const { data } = await daemonHttpRequest<ReportedBuild>(info, "GET", "/health");
-  if (!isLeftOver(data, options.caller ?? runningBuild())) return info;
-  if (!(await retire(info, options.runtimeDir))) return info;
+  const caller = options.caller ?? runningBuild();
+  if (!(await retireIfLeftOver(info, caller, options.runtimeDir))) return info;
   return ensureDaemonRunning(options);
 }

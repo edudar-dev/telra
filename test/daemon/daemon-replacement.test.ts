@@ -14,6 +14,9 @@ import { MOCK_ACP, waitForStatus } from "../helpers/worker-test-utils.ts";
 const CONVERSATION = "c";
 const EXIT_DEADLINE_MS = 10_000;
 const POLL_MS = 20;
+const ROUNDS = 5;
+const CALLERS = 8;
+const STAGGER_MS = 1;
 const OLD_BUILD: BuildIdentity = { ...runningBuild(), buildId: "0ldbu1d" };
 
 describe("replacing a daemon from another build", () => {
@@ -27,6 +30,11 @@ describe("replacing a daemon from another build", () => {
   });
 
   afterEach(async () => {
+    await stopDaemons();
+    fs.rmSync(runtimeDir, { recursive: true, force: true, maxRetries: 10 });
+  });
+
+  async function stopDaemons(): Promise<void> {
     const info = readRuntimeInfo(runtimeDir);
     if (info && info.pid !== process.pid) {
       await daemonHttpRequest(info, "POST", "/shutdown", {});
@@ -38,8 +46,7 @@ describe("replacing a daemon from another build", () => {
     }
     await daemon?.close();
     daemon = undefined;
-    fs.rmSync(runtimeDir, { recursive: true, force: true, maxRetries: 10 });
-  });
+  }
 
   async function startBuild(build: BuildIdentity): Promise<RunningDaemon> {
     daemon = await startDaemon({
@@ -76,6 +83,20 @@ describe("replacing a daemon from another build", () => {
     const health = await daemonHttpRequest<Record<string, unknown>>(info, "GET", "/health");
     assert.equal(health.data.build_id, runningBuild().buildId);
     assert.equal(health.data.install_root, runningBuild().installRoot);
+  });
+
+  it("serves every caller that overlaps a replacement", async () => {
+    for (let round = 0; round < ROUNDS; round++) {
+      await startBuild(OLD_BUILD);
+
+      const callers = Array.from({ length: CALLERS }, async (_, index) => {
+        await new Promise((r) => setTimeout(r, index * STAGGER_MS));
+        return ensureCurrentDaemonRunning({ runtimeDir });
+      });
+
+      await Promise.all(callers);
+      await stopDaemons();
+    }
   });
 
   it("replaces an idle daemon of another version", async () => {
