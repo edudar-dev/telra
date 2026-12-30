@@ -87,14 +87,20 @@ describe("replacing a daemon from another build", () => {
 
   it("serves every caller that overlaps a replacement", async () => {
     for (let round = 0; round < ROUNDS; round++) {
-      await startBuild(OLD_BUILD);
+      const old = await startBuild(OLD_BUILD);
 
-      const callers = Array.from({ length: CALLERS }, async (_, index) => {
-        await new Promise((r) => setTimeout(r, index * STAGGER_MS));
-        return ensureCurrentDaemonRunning({ runtimeDir });
-      });
+      // Settled, so that cleanup never runs while a caller is still starting a daemon.
+      const callers = await Promise.allSettled(
+        Array.from({ length: CALLERS }, async (_, index) => {
+          await new Promise((r) => setTimeout(r, index * STAGGER_MS));
+          return ensureCurrentDaemonRunning({ runtimeDir });
+        }),
+      );
 
-      await Promise.all(callers);
+      for (const caller of callers) {
+        assert.equal(caller.status, "fulfilled", String((caller as PromiseRejectedResult).reason));
+        assert.notEqual(caller.value.token, old.info.token);
+      }
       await stopDaemons();
     }
   });
