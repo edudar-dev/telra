@@ -1,6 +1,6 @@
 import type { ClientAccess } from "./client-access.ts";
 import { daemonHttpRequest } from "../daemon/daemon-client.ts";
-import { ensureDaemonRunning } from "../daemon/daemon-launch.ts";
+import { ensureCurrentDaemonRunning } from "../daemon/daemon-replacement.ts";
 import { boundWorkerResultPayload } from "../workers/event-limits.ts";
 import { validateToolArguments } from "./mcp-schema.ts";
 import { TOOLS_BY_NAME } from "./mcp-tools.ts";
@@ -115,7 +115,7 @@ export async function handleToolCall(
   }
   const args = validation.args;
 
-  const info = await ensureDaemonRunning();
+  const info = await ensureCurrentDaemonRunning();
   const conversationId = resolveConversationId(args, meta);
   const scopedArgs = { ...args, conversation_id: conversationId };
 

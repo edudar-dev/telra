@@ -260,8 +260,13 @@ $bin = "$env:USERPROFILE\.gemini\config\plugins\telra\bin"
 ### Upgrade
 
 Run the `agy plugin install` command you installed with again; it replaces the installed
-copy. The old background daemon keeps running the old code until it exits when idle. To
-switch to the new one right away, stop it (this ends running workers):
+copy. The next tool call from a Telra MCP server started after that replaces the old
+background daemon if it is idle: no open worker, no message to `main` still undelivered,
+and no request in progress. A server already running keeps using the daemon that matches
+it. Only a daemon started from the same folder whose version or build ID differs is
+replaced; uncommitted edits to a linked checkout change neither. A busy daemon, and one
+from v0.1.0 or earlier, keeps running the old code until it exits when idle. To switch to
+the new one right away, stop it (this ends running workers):
 
 macOS / Linux:
 

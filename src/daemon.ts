@@ -4,6 +4,7 @@ import http from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { ConversationArchiveWatcher } from "./daemon/archive-watcher.ts";
+import { type BuildIdentity, runningBuild } from "./daemon/daemon-build.ts";
 import { createRequestHandler } from "./daemon/daemon-routes.ts";
 import { acquireDaemonLock, listenUnixSocketSafely } from "./daemon/daemon-socket.ts";
 import type { FileLockHandle } from "./daemon/file-lock.ts";
@@ -29,6 +30,8 @@ export interface DaemonServerOptions extends WorkerManagerOptions {
   archiveFetch?: typeof fetch;
   /** Exit after this long with nothing to do; 0 disables. Defaults to the environment. */
   idleTimeoutMs?: number;
+  /** Reported by `/health`; defaults to the running code. */
+  build?: BuildIdentity;
   /** Called once an idle exit has released everything. */
   onIdleExit?: () => void;
 }
@@ -180,7 +183,10 @@ async function startDaemonWithLock(
         manager,
         archiveWatcher,
         startedAt,
+        build: options.build ?? runningBuild(),
         processPerSession,
+        // The request asking is one of them.
+        isIdle: () => idleTimer.openRequests <= 1 && !manager.holdsUnfinishedWork(),
         shutdown: () => void closeImpl(),
       },
     }),

@@ -30,6 +30,10 @@ export class IdleTimer {
     this.options = options;
   }
 
+  get openRequests(): number {
+    return this.requestsInProgress;
+  }
+
   start(): void {
     this.stopped = false;
     this.restartPeriod();
