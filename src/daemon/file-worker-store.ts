@@ -12,6 +12,7 @@ import { checkedEvent, checkedInbox, checkedWorker } from "./saved-shapes.ts";
 const PRIVATE_FILE_MODE = 0o600;
 const WORKER_SUFFIX = ".json";
 const EVENTS_SUFFIX = ".events.jsonl";
+const TEMPORARY_SUFFIX = ".tmp";
 
 /**
  * The default runtime directory is in the temporary folder, which a reboot may clear, so
@@ -48,7 +49,7 @@ function readIfPresent(filePath: string): string | undefined {
 
 /** Replaces the file in one step, so a crash leaves the old contents or the new. */
 export function writeJson(filePath: string, value: unknown): void {
-  const temporary = `${filePath}.tmp`;
+  const temporary = `${filePath}${TEMPORARY_SUFFIX}`;
   fs.writeFileSync(temporary, JSON.stringify(value), { mode: PRIVATE_FILE_MODE });
   fs.renameSync(temporary, filePath);
 }
@@ -76,6 +77,7 @@ export class FileWorkerStore implements WorkerStore {
   }
 
   load(): SavedState {
+    this.removeLeftovers();
     const workers: SavedState["workers"] = [];
     for (const name of fs.readdirSync(this.workersDir)) {
       if (!name.endsWith(WORKER_SUFFIX)) continue;
@@ -115,6 +117,19 @@ export class FileWorkerStore implements WorkerStore {
 
   saveInbox(inbox: SavedInbox): void {
     writeJson(path.join(this.stateDir, "inbox.json"), inbox);
+  }
+
+  /** A crash can leave a log or a half-written file that no worker will ever claim. */
+  private removeLeftovers(): void {
+    const names = new Set(fs.readdirSync(this.workersDir));
+    for (const name of names) {
+      const orphaned =
+        name.endsWith(EVENTS_SUFFIX) &&
+        !names.has(`${name.slice(0, -EVENTS_SUFFIX.length)}${WORKER_SUFFIX}`);
+      if (orphaned || name.endsWith(TEMPORARY_SUFFIX)) {
+        fs.rmSync(path.join(this.workersDir, name), { force: true });
+      }
+    }
   }
 
   private loadInbox(): SavedInbox {

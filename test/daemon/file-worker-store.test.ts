@@ -79,6 +79,17 @@ describe("the worker files", () => {
     assert.equal(store.load().workers[0]?.events.length, 2);
   });
 
+  it("removes what a crash left behind without its worker", () => {
+    const store = new FileWorkerStore(dir);
+    store.saveWorker(savedWorker("w-1"));
+    store.appendEvents("w-1", [event(1)]);
+    store.appendEvents("w-2", [event(1)]);
+    fs.writeFileSync(inWorkers("w-3.json.tmp"), "{");
+
+    store.load();
+    assert.deepEqual(fs.readdirSync(inWorkers("")).sort(), ["w-1.events.jsonl", "w-1.json"]);
+  });
+
   it("removes a partly written append, so that retrying it stays readable", () => {
     const store = new FileWorkerStore(dir);
     store.appendEvents("w-1", [event(1)]);
