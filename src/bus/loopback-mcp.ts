@@ -1,10 +1,14 @@
 import crypto from "node:crypto";
 import http from "node:http";
 import { callBusTool, type BusConnection, type LoopbackMcpHandlers } from "./bus-tool-calls.ts";
+import { readHttpEnvelope } from "./bus-protocol.ts";
 import { TELRA_BUS_TOOLS, TELRA_BUS_TOOLS_BY_NAME } from "./bus-tools.ts";
 import {
+  completeStatelessResult,
+  INVALID_PARAMS,
   negotiateProtocolVersion,
   type RpcError,
+  STATELESS_PROTOCOL_VERSIONS,
   STREAMABLE_HTTP_PROTOCOL_VERSIONS,
 } from "../mcp/mcp-protocol.ts";
 import { readRequestBody } from "../request-body.ts";
@@ -13,8 +17,8 @@ import { VERSION } from "../version.ts";
 
 const INVALID_REQUEST = -32600;
 const METHOD_NOT_FOUND = -32601;
-const INVALID_PARAMS = -32602;
 const INTERNAL_ERROR = -32603;
+const NOT_FOUND = 404;
 const SERVER_CAPABILITIES = { tools: {} };
 
 type Reply = { result: object } | { error: RpcError };
@@ -43,11 +47,12 @@ function sendJsonRpcError(
   res: http.ServerResponse,
   id: string | number | null,
   error: RpcError,
+  status = 200,
 ): void {
   if (res.headersSent || res.destroyed || res.writableEnded) {
     return;
   }
-  res.writeHead(200, { "Content-Type": "application/json" });
+  res.writeHead(status, { "Content-Type": "application/json" });
   res.end(JSON.stringify({ jsonrpc: "2.0", id, error }));
 }
 
@@ -92,8 +97,8 @@ export class LoopbackMcpServer {
     }
   }
 
-  /** The methods beyond the handshake. Undefined when the caller has disconnected. */
-  private async answerToolMethod(
+  /** The methods both kinds of client use. Undefined when the caller has disconnected. */
+  private async answerCommon(
     method: unknown,
     params: Record<string, unknown>,
     callerWorkerId: string,
@@ -131,10 +136,30 @@ export class LoopbackMcpServer {
       };
     }
     if (method === "ping") return { result: {} };
-    return this.answerToolMethod(method, params, callerWorkerId, res);
+    return this.answerCommon(method, params, callerWorkerId, res);
+  }
+
+  private async answerStatelessClient(
+    method: string,
+    params: Record<string, unknown>,
+    callerWorkerId: string,
+    res: http.ServerResponse,
+  ): Promise<Reply | undefined> {
+    const reply: Reply | undefined =
+      method === "server/discover"
+        ? {
+            result: {
+              supportedVersions: [...STATELESS_PROTOCOL_VERSIONS],
+              capabilities: SERVER_CAPABILITIES,
+            },
+          }
+        : await this.answerCommon(method, params, callerWorkerId, res);
+    if (!reply || "error" in reply) return reply;
+    return { result: completeStatelessResult(method, { ...reply.result }, serverInfo()) };
   }
 
   private async dispatch(
+    req: http.IncomingMessage,
     res: http.ServerResponse,
     callerWorkerId: string,
     msg: { id?: string | number | null; method?: unknown; params?: unknown },
@@ -144,11 +169,25 @@ export class LoopbackMcpServer {
       msg.params && typeof msg.params === "object" && !Array.isArray(msg.params)
         ? (msg.params as Record<string, unknown>)
         : {};
+    const method = typeof msg.method === "string" ? msg.method : undefined;
 
-    const reply = await this.answerHandshakeClient(msg.method, params, callerWorkerId, res);
+    const envelope = readHttpEnvelope(method, params, req.headers);
+    if (envelope.era === "rejected") {
+      sendJsonRpcError(res, id, envelope.error, envelope.status);
+      return;
+    }
+    const stateless = envelope.era === "stateless";
+    const reply = stateless
+      ? await this.answerStatelessClient(String(msg.method), params, callerWorkerId, res)
+      : await this.answerHandshakeClient(msg.method, params, callerWorkerId, res);
     if (!reply) return;
-    if ("result" in reply) sendJsonRpcResult(res, id, reply.result);
-    else sendJsonRpcError(res, id, reply.error);
+    if ("result" in reply) {
+      sendJsonRpcResult(res, id, reply.result);
+      return;
+    }
+    // Stateless HTTP reports an unknown method in the status too.
+    const unknownMethod = stateless && reply.error.code === METHOD_NOT_FOUND;
+    sendJsonRpcError(res, id, reply.error, unknownMethod ? NOT_FOUND : 200);
   }
 
   async start(): Promise<string> {
@@ -243,7 +282,7 @@ export class LoopbackMcpServer {
       }
 
       try {
-        await this.dispatch(res, callerWorkerId, msg);
+        await this.dispatch(req, res, callerWorkerId, msg);
       } catch (err) {
         // One bad request must not take the daemon down with it.
         const message = err instanceof Error ? err.message : String(err);
