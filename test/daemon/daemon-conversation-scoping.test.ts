@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { daemonHttpRequest } from "../../src/daemon-client.ts";
-import type { WorkerManager } from "../../src/worker-manager.ts";
+import { daemonHttpRequest } from "../../src/daemon/daemon-client.ts";
+import type { WorkerManager } from "../../src/workers/worker-manager.ts";
 import { spawnScopedPair, startTestDaemon } from "../helpers/daemon-test-utils.ts";
 import { runMcpSession, UI_CAPABILITIES, waitForStatus } from "../helpers/worker-test-utils.ts";
 

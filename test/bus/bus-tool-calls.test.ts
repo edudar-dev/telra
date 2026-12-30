@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import http from "node:http";
 import { describe, it, type TestContext } from "node:test";
-import { AcpTimeoutError } from "../../src/acp-messages.ts";
-import type { LoopbackMcpHandlers } from "../../src/bus-tool-calls.ts";
-import { LoopbackMcpServer } from "../../src/loopback-mcp.ts";
+import { AcpTimeoutError } from "../../src/acp/acp-messages.ts";
+import type { LoopbackMcpHandlers } from "../../src/bus/bus-tool-calls.ts";
+import { LoopbackMcpServer } from "../../src/bus/loopback-mcp.ts";
 import { MAX_TOOL_RESULT_BYTES, WorkerError, type WorkerResultPayload } from "../../src/types.ts";
-import { TELRA_BUS_TOOLS } from "../../src/bus-tools.ts";
+import { TELRA_BUS_TOOLS } from "../../src/bus/bus-tools.ts";
 import {
   type BusToolRpcResponse,
   getErrorInfo,

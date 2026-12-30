@@ -6,7 +6,7 @@ async function loadUiModule<T>(name: string): Promise<T> {
   return (await import(url)) as T;
 }
 
-describe("ui/scripts/format.js", () => {
+describe("ui/scripts/core/format.js", () => {
   it("escapes HTML, formats durations/relative times, shortens IDs, and extracts conversation IDs", async () => {
     const fmt = await loadUiModule<{
       escapeHtml: (s: unknown) => string;
@@ -19,7 +19,7 @@ describe("ui/scripts/format.js", () => {
         workers?: Array<{ worker_id: string; name?: string }>,
       ) => string;
       extractConversationId: (obj: unknown) => string;
-    }>("format");
+    }>("core/format");
 
     assert.equal(
       fmt.escapeHtml(`<a href="x">&test</a>`),
@@ -100,7 +100,7 @@ describe("ui/scripts/format.js", () => {
         emphasis?: string;
         hint?: string;
       }>;
-    }>("format");
+    }>("core/format");
 
     assert.deepEqual(
       fmt.parsePermissionDisplay({

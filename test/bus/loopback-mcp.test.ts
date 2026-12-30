@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import http from "node:http";
 import net from "node:net";
 import { describe, it } from "node:test";
-import { LoopbackMcpServer } from "../../src/loopback-mcp.ts";
+import { LoopbackMcpServer } from "../../src/bus/loopback-mcp.ts";
 
 const REPLY_TIMEOUT_MS = 5_000;
 

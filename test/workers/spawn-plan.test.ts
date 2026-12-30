@@ -3,10 +3,10 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { after, before, describe, it } from "node:test";
-import { planSpawn } from "../../src/spawn-plan.ts";
+import { planSpawn } from "../../src/workers/spawn-plan.ts";
 import { DEFAULT_MAX_SPAWN_DEPTH, WorkerError } from "../../src/types.ts";
-import type { WorkerRecord } from "../../src/worker-record.ts";
-import { WorkerRegistry } from "../../src/worker-registry.ts";
+import type { WorkerRecord } from "../../src/workers/worker-record.ts";
+import { WorkerRegistry } from "../../src/workers/worker-registry.ts";
 
 const CONVERSATION = "conv-plan";
 

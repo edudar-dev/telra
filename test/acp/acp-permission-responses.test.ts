@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { AcpClient } from "../../src/acp-client.ts";
+import { AcpClient } from "../../src/acp/acp-client.ts";
 
 const PERMISSION_SERVER_SCRIPT = `
 const readline = require("node:readline");
