@@ -68,6 +68,7 @@ async function withBus(run: (post: (request: Request) => Promise<Reply>) => Prom
   }
 }
 
+const base64 = (value: string) => `=?base64?${Buffer.from(value).toString("base64")}?=`;
 const LIST_WORKERS = { method: "tools/call", params: { name: "list_workers", arguments: {} } };
 
 describe("telra_bus on MCP revision 2026-07-28", () => {
@@ -101,8 +102,10 @@ describe("telra_bus on MCP revision 2026-07-28", () => {
 
   it("accepts a Base64-encoded Mcp-Name", async () => {
     await withBus(async (post) => {
-      const encoded = `=?base64?${Buffer.from("list_workers").toString("base64")}?=`;
-      const reply = await post({ ...LIST_WORKERS, headers: { "Mcp-Name": encoded } });
+      const reply = await post({
+        ...LIST_WORKERS,
+        headers: { "Mcp-Name": base64("list_workers") },
+      });
       assert.equal(reply.status, 200);
       assert.deepEqual(reply.result?.structuredContent?.workers, []);
     });
@@ -115,6 +118,8 @@ describe("telra_bus on MCP revision 2026-07-28", () => {
         { "MCP-Protocol-Version": "2025-11-25" },
         { "Mcp-Method": undefined },
         { "Mcp-Method": "tools/list" },
+        { "Mcp-Method": base64("tools/call") },
+        { "MCP-Protocol-Version": base64(REVISION) },
         { "Mcp-Name": undefined },
         { "Mcp-Name": "close_worker" },
         { "Mcp-Name": "=?base64?not base64?=" },

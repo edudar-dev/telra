@@ -26,7 +26,8 @@ function rejected(code: number, message: string): BusEnvelope {
 function headerValue(headers: IncomingHttpHeaders, name: string): string | undefined {
   const value = headers[name.toLowerCase()];
   if (typeof value !== "string") return undefined;
-  const encoded = BASE64_HEADER_VALUE.exec(value)?.[1];
+  // Only Mcp-Name may be encoded; any other header must match the body as sent.
+  const encoded = name === "Mcp-Name" ? BASE64_HEADER_VALUE.exec(value)?.[1] : undefined;
   return encoded === undefined ? value : Buffer.from(encoded, "base64").toString("utf8");
 }
 
