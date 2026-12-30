@@ -2,8 +2,64 @@ import { daemonHttpRequest } from "../src/daemon-client.ts";
 import type { readRuntimeInfo } from "../src/runtime.ts";
 import type { WorkerStatus, WorkerSummary } from "../src/types.ts";
 import type { WorkerManager } from "../src/worker-manager.ts";
+import type { PlannedWorker } from "./demo-plan.ts";
 
-export function waitForWorkerStatus(
+/** How the seeding loop drives a daemon. */
+export interface SeedTarget {
+  spawn(
+    worker: PlannedWorker,
+    prompt: string,
+  ): Promise<{ worker_id: string; status: WorkerStatus }>;
+  followUp(worker: PlannedWorker, workerId: string, prompt: string): Promise<void>;
+  steer(worker: PlannedWorker, workerId: string): Promise<void>;
+  close(worker: PlannedWorker, workerId: string): Promise<void>;
+  /** Returns when the worker reaches one of the statuses, or after a timeout. */
+  waitForStatus(
+    worker: PlannedWorker,
+    workerId: string,
+    statuses: readonly WorkerStatus[],
+  ): Promise<void>;
+  listWorkers(conversationId: string): Promise<readonly WorkerSummary[]>;
+}
+
+function spawnRequest(worker: PlannedWorker, prompt: string) {
+  return {
+    conversation_id: worker.conversationId,
+    name: worker.name,
+    prompt,
+    model: worker.model,
+    thought_level: worker.thoughtLevel,
+    mode: worker.mode,
+    cwd: process.cwd(),
+  };
+}
+
+/** Drives the daemon running in this process. */
+export function directTarget(manager: WorkerManager): SeedTarget {
+  return {
+    spawn: (worker, prompt) => manager.spawnWorker(spawnRequest(worker, prompt)),
+    followUp: async (worker, workerId, prompt) => {
+      await manager.followUpWorker(workerId, prompt, false, worker.conversationId);
+    },
+    steer: async (worker, workerId) => {
+      await manager.steerWorker(
+        workerId,
+        worker.steerPrompt ?? "Adjust scope to focus on critical paths first.",
+        { conversationId: worker.conversationId },
+      );
+      await delay(80);
+    },
+    close: async (worker, workerId) => {
+      await manager.closeWorker(workerId, worker.conversationId);
+    },
+    waitForStatus: async (_worker, workerId, statuses) => {
+      await waitForWorkerStatus(manager, workerId, statuses);
+    },
+    listWorkers: async (conversationId) => manager.listWorkers(conversationId, { strict: true }),
+  };
+}
+
+function waitForWorkerStatus(
   manager: WorkerManager,
   workerId: string,
   targets: readonly WorkerStatus[],

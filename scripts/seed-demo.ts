@@ -10,7 +10,7 @@ import type { WorkerManager } from "../src/worker-manager.ts";
 import type { DemoScenario } from "./demo-acp-server.ts";
 import { parseArgs, type SeedCliOptions } from "./demo-args.ts";
 import { buildDemoPlan, type TargetState } from "./demo-plan.ts";
-import { delay, waitForHttpWorkerStatus, waitForWorkerStatus } from "./demo-targets.ts";
+import { delay, directTarget, type SeedTarget, waitForHttpWorkerStatus } from "./demo-targets.ts";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DEMO_ACP_SCRIPT = path.join(__dirname, "demo-acp-server.ts");
@@ -77,66 +77,45 @@ async function stopExistingDaemonIfNeeded(runtimeDir: string, replace: boolean):
   }
 }
 
-async function seedDirectly(
-  manager: WorkerManager,
+/** Runs each planned worker's turns against the target, in plan order. */
+async function seedWorkers(
+  target: SeedTarget,
   plan: ReturnType<typeof buildDemoPlan>,
 ): Promise<SeededWorkerInfo[]> {
   const seeded: SeededWorkerInfo[] = [];
-  const workersByConv = new Map<string, string[]>();
 
   for (const w of plan.workers) {
     const firstTurn = w.turns[0];
     if (!firstTurn) continue;
 
-    const spawned = await manager.spawnWorker({
-      conversation_id: w.conversationId,
-      name: w.name,
-      prompt: firstTurn.prompt,
-      model: w.model,
-      thought_level: w.thoughtLevel,
-      mode: w.mode,
-      cwd: process.cwd(),
-    });
-    await waitForWorkerStatus(manager, spawned.worker_id, ["idle", "error"]);
+    const spawned = await target.spawn(w, firstTurn.prompt);
+    await target.waitForStatus(w, spawned.worker_id, ["idle", "error"]);
 
     for (let tIdx = 1; tIdx < w.turns.length; tIdx++) {
       const turn = w.turns[tIdx];
       if (!turn) continue;
-      await manager.followUpWorker(spawned.worker_id, turn.prompt, false, w.conversationId);
+      await target.followUp(w, spawned.worker_id, turn.prompt);
       if (turn.behavior === "idle") {
-        await waitForWorkerStatus(manager, spawned.worker_id, ["idle", "error"]);
+        await target.waitForStatus(w, spawned.worker_id, ["idle", "error"]);
       } else if (turn.behavior === "needs_permission") {
-        await waitForWorkerStatus(manager, spawned.worker_id, [
-          "needs_permission",
-          "idle",
-          "error",
-        ]);
+        await target.waitForStatus(w, spawned.worker_id, ["needs_permission", "idle", "error"]);
       } else if (turn.behavior === "error") {
-        await waitForWorkerStatus(manager, spawned.worker_id, ["error", "idle"]);
-      } else if (w.targetState === "steering") {
-        await delay(120);
-        await manager.steerWorker(
-          spawned.worker_id,
-          w.steerPrompt ?? "Adjust scope to focus on critical paths first.",
-          { conversationId: w.conversationId },
-        );
-        await delay(80);
+        await target.waitForStatus(w, spawned.worker_id, ["error", "idle"]);
       } else {
         await delay(120);
+        if (w.targetState === "steering") {
+          await target.steer(w, spawned.worker_id);
+        }
       }
     }
 
     if (w.targetState === "closed") {
-      await manager.closeWorker(spawned.worker_id, w.conversationId);
+      await target.close(w, spawned.worker_id);
     }
 
-    const list = workersByConv.get(w.conversationId) ?? [];
-    list.push(spawned.worker_id);
-    workersByConv.set(w.conversationId, list);
-
-    const summary = manager
-      .listWorkers(w.conversationId, { strict: true })
-      .find((item) => item.worker_id === spawned.worker_id);
+    const summary = (await target.listWorkers(w.conversationId)).find(
+      (item) => item.worker_id === spawned.worker_id,
+    );
 
     seeded.push({
       worker_id: spawned.worker_id,
@@ -151,7 +130,21 @@ async function seedDirectly(
     });
   }
 
-  // Add a sibling peer message in conversations that have >= 2 workers (non-blocking if busy).
+  return seeded;
+}
+
+/** Messages between the first two workers of each conversation (non-blocking if busy). */
+async function postSiblingMessages(
+  manager: WorkerManager,
+  seeded: readonly SeededWorkerInfo[],
+): Promise<void> {
+  const workersByConv = new Map<string, string[]>();
+  for (const w of seeded) {
+    const list = workersByConv.get(w.conversation_id) ?? [];
+    list.push(w.worker_id);
+    workersByConv.set(w.conversation_id, list);
+  }
+
   for (const [convId, ids] of workersByConv.entries()) {
     const firstId = ids[0];
     const secondId = ids[1];
@@ -163,7 +156,14 @@ async function seedDirectly(
       );
     }
   }
+}
 
+async function seedDirectly(
+  manager: WorkerManager,
+  plan: ReturnType<typeof buildDemoPlan>,
+): Promise<SeededWorkerInfo[]> {
+  const seeded = await seedWorkers(directTarget(manager), plan);
+  await postSiblingMessages(manager, seeded);
   return seeded;
 }
 
