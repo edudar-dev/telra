@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import type { WorkerStatus, WorkerSummary } from "../src/types.ts";
-import { createManager, delay, waitForStatus } from "./helpers/worker-test-utils.ts";
+import type { WorkerStatus, WorkerSummary } from "../../src/types.ts";
+import { createManager, delay, waitForStatus } from "../helpers/worker-test-utils.ts";
 
 describe("WorkerManager.closeConversation", () => {
   it("closes and removes top-level and nested workers, cancels permissions and prompts, and leaves other conversations intact", async () => {

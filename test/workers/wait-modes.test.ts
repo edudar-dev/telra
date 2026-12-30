@@ -3,14 +3,14 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
-import { startDaemon } from "../src/daemon.ts";
+import { startDaemon } from "../../src/daemon.ts";
 import {
   createManager,
   delay,
   MOCK_ACP,
   runCtl,
   waitForStatus,
-} from "./helpers/worker-test-utils.ts";
+} from "../helpers/worker-test-utils.ts";
 
 describe("telra-ctl wait modes (--until-message and --all-idle) and 10-hop default", () => {
   it("--until-message ignores intermediate peer idle transitions, wakes on main_message or worker_error, and exits 124 on timeout", async () => {

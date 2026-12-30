@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { WorkerError } from "../src/types.ts";
-import { createManager, delay, waitForStatus } from "./helpers/worker-test-utils.ts";
+import { WorkerError } from "../../src/types.ts";
+import { createManager, delay, waitForStatus } from "../helpers/worker-test-utils.ts";
 
 describe("telra state machine", () => {
   it("applies config strictly in model -> thought_level -> mode order and warns on unsupported effort", async () => {

@@ -3,8 +3,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
-import { WorkerError } from "../src/types.ts";
-import { createManager, delay, waitForStatus } from "./helpers/worker-test-utils.ts";
+import { WorkerError } from "../../src/types.ts";
+import { createManager, delay, waitForStatus } from "../helpers/worker-test-utils.ts";
 
 describe("starting worker guards", () => {
   const GATED_MODE_ACP_SCRIPT = `

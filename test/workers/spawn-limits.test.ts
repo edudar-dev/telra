@@ -3,8 +3,13 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
-import { startDaemon } from "../src/daemon.ts";
-import { createManager, MOCK_ACP, runBusCall, waitForStatus } from "./helpers/worker-test-utils.ts";
+import { startDaemon } from "../../src/daemon.ts";
+import {
+  createManager,
+  MOCK_ACP,
+  runBusCall,
+  waitForStatus,
+} from "../helpers/worker-test-utils.ts";
 
 describe("Nested worker spawning and management via telra_bus", () => {
   it("enforces default maxSpawnDepth (2) and configurable maxSpawnDepth with structured errors", async () => {

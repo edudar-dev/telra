@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { WorkerError } from "../src/types.ts";
-import { createManager, delay, waitForStatus } from "./helpers/worker-test-utils.ts";
+import { WorkerError } from "../../src/types.ts";
+import { createManager, delay, waitForStatus } from "../helpers/worker-test-utils.ts";
 
 describe("conversation isolation", () => {
   it("isolates workers, active selection, events, results, and messaging per conversation", async () => {

@@ -3,15 +3,15 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
-import { daemonHttpRequest } from "../src/daemon-client.ts";
-import { startDaemon } from "../src/daemon.ts";
-import type { PollEventsResult } from "../src/types.ts";
-import { VERSION } from "../src/version.ts";
-import { createSidebarHarness } from "./helpers/sidebar-harness.ts";
-import { MOCK_ACP, runMcpSession, UI_CAPABILITIES } from "./helpers/worker-test-utils.ts";
+import { daemonHttpRequest } from "../../src/daemon-client.ts";
+import { startDaemon } from "../../src/daemon.ts";
+import type { PollEventsResult } from "../../src/types.ts";
+import { VERSION } from "../../src/version.ts";
+import { createSidebarHarness } from "../helpers/sidebar-harness.ts";
+import { MOCK_ACP, runMcpSession, UI_CAPABILITIES } from "../helpers/worker-test-utils.ts";
 
 async function loadAboutModule() {
-  const url = new URL("../ui/scripts/about.js", import.meta.url).href;
+  const url = new URL("../../ui/scripts/about.js", import.meta.url).href;
   return (await import(url)) as {
     sanitizeDiagnosticText: (raw: unknown, maxLength?: number) => string;
     formatBuildDate: (iso: string, zone?: { locale?: string; timeZone?: string }) => string;

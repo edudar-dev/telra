@@ -3,21 +3,21 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
-import { startDaemon } from "../src/daemon.ts";
-import { jsonByteLength } from "../src/event-limits.ts";
+import { startDaemon } from "../../src/daemon.ts";
+import { jsonByteLength } from "../../src/event-limits.ts";
 import {
   MAX_TOOL_RESULT_BYTES,
   type PaneSummaryResult,
   type PollEventsResult,
   type WorkerEvent,
-} from "../src/types.ts";
-import { emitMockSessionUpdate } from "./helpers/session-update.ts";
+} from "../../src/types.ts";
+import { emitMockSessionUpdate } from "../helpers/session-update.ts";
 import {
   MOCK_ACP,
   runMcpSession,
   waitForStatus,
   UI_CAPABILITIES,
-} from "./helpers/worker-test-utils.ts";
+} from "../helpers/worker-test-utils.ts";
 
 interface McpCallReply<T = unknown> {
   id?: number;

@@ -6,10 +6,10 @@ import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
-import { daemonHttpRequest, probeDaemonHealth } from "../src/daemon-client.ts";
-import { ensureDaemonRunning } from "../src/daemon-launch.ts";
-import { startDaemon } from "../src/daemon.ts";
-import { inspectLockFile, readLockFile, tryAcquireFileLock } from "../src/file-lock.ts";
+import { daemonHttpRequest, probeDaemonHealth } from "../../src/daemon-client.ts";
+import { ensureDaemonRunning } from "../../src/daemon-launch.ts";
+import { startDaemon } from "../../src/daemon.ts";
+import { inspectLockFile, readLockFile, tryAcquireFileLock } from "../../src/file-lock.ts";
 import {
   DaemonAlreadyRunningError,
   getDaemonLockPath,
@@ -19,11 +19,11 @@ import {
   readRuntimeInfo,
   removeRuntimeInfo,
   writeRuntimeInfo,
-} from "../src/runtime.ts";
+} from "../../src/runtime.ts";
 
 const DAEMON_SCRIPT = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
-  "../src/daemon.ts",
+  "../../src/daemon.ts",
 );
 
 function makeRuntimeDir(prefix = "telra-c-"): string {

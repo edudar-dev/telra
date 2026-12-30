@@ -1,11 +1,15 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { fitEventToBudget, jsonByteLength } from "../src/event-limits.ts";
-import { MAX_POLL_MESSAGES_BYTES, MAX_TOOL_RESULT_BYTES, type WorkerEvent } from "../src/types.ts";
-import type { WorkerManager } from "../src/worker-manager.ts";
-import { emitMockSessionUpdate } from "./helpers/session-update.ts";
-import { createSidebarHarness } from "./helpers/sidebar-harness.ts";
-import { createManager, waitForStatus } from "./helpers/worker-test-utils.ts";
+import { fitEventToBudget, jsonByteLength } from "../../src/event-limits.ts";
+import {
+  MAX_POLL_MESSAGES_BYTES,
+  MAX_TOOL_RESULT_BYTES,
+  type WorkerEvent,
+} from "../../src/types.ts";
+import type { WorkerManager } from "../../src/worker-manager.ts";
+import { emitMockSessionUpdate } from "../helpers/session-update.ts";
+import { createSidebarHarness } from "../helpers/sidebar-harness.ts";
+import { createManager, waitForStatus } from "../helpers/worker-test-utils.ts";
 
 const CONVERSATION = "conv-paging";
 const OVERSIZED_BYTES = 2 * 1024 * 1024;

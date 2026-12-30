@@ -4,7 +4,7 @@ import {
   formatWorkerTree,
   orderWorkersByHierarchy,
   type WorkerTreeEntry,
-} from "../src/worker-tree.ts";
+} from "../../src/worker-tree.ts";
 
 function makeWorker(worker_id: string, overrides: Partial<WorkerTreeEntry> = {}): WorkerTreeEntry {
   return {

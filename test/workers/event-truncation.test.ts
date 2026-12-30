@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { jsonByteLength, truncateEventFields, truncateUtf8String } from "../src/event-limits.ts";
-import { MAX_EVENT_FIELD_BYTES } from "../src/types.ts";
-import { emitMockSessionUpdate } from "./helpers/session-update.ts";
-import { createManager, waitForStatus } from "./helpers/worker-test-utils.ts";
+import { jsonByteLength, truncateEventFields, truncateUtf8String } from "../../src/event-limits.ts";
+import { MAX_EVENT_FIELD_BYTES } from "../../src/types.ts";
+import { emitMockSessionUpdate } from "../helpers/session-update.ts";
+import { createManager, waitForStatus } from "../helpers/worker-test-utils.ts";
 
 describe("oversized event fields (#151)", () => {
   it("truncates oversized string, object, diff, and JSON-escaped payloads with visible markers and intact surrogates", () => {

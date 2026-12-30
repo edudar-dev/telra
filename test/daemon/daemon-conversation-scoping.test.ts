@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { daemonHttpRequest } from "../src/daemon-client.ts";
-import type { WorkerManager } from "../src/worker-manager.ts";
-import { spawnScopedPair, startTestDaemon } from "./helpers/daemon-test-utils.ts";
-import { runMcpSession, UI_CAPABILITIES, waitForStatus } from "./helpers/worker-test-utils.ts";
+import { daemonHttpRequest } from "../../src/daemon-client.ts";
+import type { WorkerManager } from "../../src/worker-manager.ts";
+import { spawnScopedPair, startTestDaemon } from "../helpers/daemon-test-utils.ts";
+import { runMcpSession, UI_CAPABILITIES, waitForStatus } from "../helpers/worker-test-utils.ts";
 
 async function runSecondTurn(manager: WorkerManager, workerId: string) {
   await manager.followUpWorker(workerId, "[REPLY:second-turn]", false, "conv-ctl-a");

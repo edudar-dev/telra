@@ -3,11 +3,11 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
-import { daemonHttpRequest } from "../src/daemon-client.ts";
-import { startDaemon } from "../src/daemon.ts";
-import { WorkerError } from "../src/types.ts";
-import type { WorkerRegistry } from "../src/worker-registry.ts";
-import { createManager, MOCK_ACP, waitForStatus } from "./helpers/worker-test-utils.ts";
+import { daemonHttpRequest } from "../../src/daemon-client.ts";
+import { startDaemon } from "../../src/daemon.ts";
+import { WorkerError } from "../../src/types.ts";
+import type { WorkerRegistry } from "../../src/worker-registry.ts";
+import { createManager, MOCK_ACP, waitForStatus } from "../helpers/worker-test-utils.ts";
 
 describe("worker mode enforcement", () => {
   it("rejects spawn without sending prompt when mode cannot be applied and keeps model/thought_level as warnings", async () => {

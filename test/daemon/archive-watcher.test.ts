@@ -6,8 +6,8 @@ import {
   fetchConversationArchived,
   normalizeLoopbackLsUrl,
   resolveArchivePollIntervalMs,
-} from "../src/archive-watcher.ts";
-import { delay } from "./helpers/worker-test-utils.ts";
+} from "../../src/archive-watcher.ts";
+import { delay } from "../helpers/worker-test-utils.ts";
 
 describe("fetchConversationArchived and resolveArchivePollIntervalMs", () => {
   it("resolves poll interval from explicit option, env var, or default", () => {

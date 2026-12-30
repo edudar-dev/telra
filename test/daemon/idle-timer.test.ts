@@ -5,7 +5,7 @@ import {
   IdleTimer,
   MAX_TIMER_DELAY_MS,
   resolveIdleTimeoutMs,
-} from "../src/idle-timer.ts";
+} from "../../src/idle-timer.ts";
 
 const PERIOD_MS = 1_000;
 

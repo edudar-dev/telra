@@ -5,17 +5,17 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, it, mock } from "node:test";
 import { pathToFileURL } from "node:url";
-import { daemonHttpRequest } from "../src/daemon-client.ts";
-import { ensureDaemonRunning } from "../src/daemon-launch.ts";
-import { type RunningDaemon, startDaemon } from "../src/daemon.ts";
-import { isProcessAlive } from "../src/file-lock.ts";
+import { daemonHttpRequest } from "../../src/daemon-client.ts";
+import { ensureDaemonRunning } from "../../src/daemon-launch.ts";
+import { type RunningDaemon, startDaemon } from "../../src/daemon.ts";
+import { isProcessAlive } from "../../src/file-lock.ts";
 import {
   getDaemonLockPath,
   getRuntimeFilePath,
   getSocketPath,
   writeRuntimeInfo,
-} from "../src/runtime.ts";
-import { createManager, MOCK_ACP, waitForStatus } from "./helpers/worker-test-utils.ts";
+} from "../../src/runtime.ts";
+import { createManager, MOCK_ACP, waitForStatus } from "../helpers/worker-test-utils.ts";
 
 const IDLE_PERIOD_MS = 60_000;
 const SHORT_IDLE_PERIOD_MS = 300;

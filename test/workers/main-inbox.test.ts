@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { createManager, delay, waitForStatus } from "./helpers/worker-test-utils.ts";
+import { createManager, delay, waitForStatus } from "../helpers/worker-test-utils.ts";
 
 describe("main inbox wakeup delivery", () => {
   it("populates sender_name, marks delivered_to_waiter only when consumed by a waiter, and scopes ackMainMessages", async () => {

@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { WorkerError } from "../src/types.ts";
+import { WorkerError } from "../../src/types.ts";
 import {
   type BusToolRpcResponse,
   createManager,
   runBusCall,
   waitForStatus,
-} from "./helpers/worker-test-utils.ts";
+} from "../helpers/worker-test-utils.ts";
 
 describe("Nested worker spawning and management via telra_bus", () => {
   it("allows a worker to spawn a child, follow up, inspect result, message, and close it while surfacing permissions in the same sidebar", async () => {

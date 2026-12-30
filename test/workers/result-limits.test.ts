@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { boundWorkerResultPayload, measureToolResultBytes } from "../src/event-limits.ts";
-import { MAX_TOOL_RESULT_BYTES, type WorkerResultPayload } from "../src/types.ts";
+import { boundWorkerResultPayload, measureToolResultBytes } from "../../src/event-limits.ts";
+import { MAX_TOOL_RESULT_BYTES, type WorkerResultPayload } from "../../src/types.ts";
 
 describe("get_worker_result size (#151)", () => {
   it("bounds get_worker_result below MAX_TOOL_RESULT_BYTES when final_message or tool_summary is huge", () => {
