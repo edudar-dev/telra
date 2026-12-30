@@ -5,20 +5,7 @@ import { createSidebarHarness } from "./helpers/sidebar-harness.ts";
 describe("sidebar unscoped conversation discovery & host lock-in", () => {
   it("waits instead of auto-attaching a sole conversation, and binds immediately on host tool-input", async () => {
     const harness = createSidebarHarness();
-    const initReq = harness.postedMessages.find(
-      (m): m is { id: number; method: string } =>
-        typeof m === "object" &&
-        m !== null &&
-        (m as { method?: string }).method === "ui/initialize",
-    );
-    assert.ok(initReq, "expected ui/initialize request");
-
-    harness.sendFromHost({
-      jsonrpc: "2.0",
-      id: initReq.id,
-      result: { hostCapabilities: { serverTools: {} }, hostContext: { theme: "dark" } },
-    });
-    await new Promise((r) => setImmediate(r));
+    await harness.answerInit();
 
     const firstPoll = harness.postedMessages.find(
       (
@@ -174,20 +161,7 @@ describe("sidebar unscoped conversation discovery & host lock-in", () => {
 
   it("shows waiting fallback by default, opens picker only on explicit action, supports Back and Switch detach", async () => {
     const harness = createSidebarHarness();
-    const initReq = harness.postedMessages.find(
-      (m): m is { id: number; method: string } =>
-        typeof m === "object" &&
-        m !== null &&
-        (m as { method?: string }).method === "ui/initialize",
-    );
-    assert.ok(initReq);
-
-    harness.sendFromHost({
-      jsonrpc: "2.0",
-      id: initReq.id,
-      result: { hostCapabilities: { serverTools: {} }, hostContext: { theme: "dark" } },
-    });
-    await new Promise((r) => setImmediate(r));
+    await harness.answerInit();
 
     const getLastPoll = () =>
       harness.postedMessages
@@ -645,18 +619,10 @@ describe("sidebar unscoped conversation discovery & host lock-in", () => {
     const { flush, respond, sendFromHost } = harness;
     const notify = (method: string, params: Record<string, unknown>) =>
       sendFromHost({ jsonrpc: "2.0", method, params });
-    const initReq = harness.postedMessages.find(
-      (m): m is { id: number; method: string } =>
-        typeof m === "object" &&
-        m !== null &&
-        (m as { method?: string }).method === "ui/initialize",
-    );
-    assert.ok(initReq);
-    respond(initReq.id, {
+    await harness.answerInit({
       hostCapabilities: { serverTools: {}, message: {} },
       hostContext: { theme: "dark" },
     });
-    await flush();
 
     type PollMsg = { id: number; params: { name: string; arguments: Record<string, unknown> } };
     const getPolls = () =>
@@ -805,18 +771,10 @@ describe("sidebar unscoped conversation discovery & host lock-in", () => {
     const { flush, respond, sendFromHost } = harness;
     const notify = (method: string, params: Record<string, unknown>) =>
       sendFromHost({ jsonrpc: "2.0", method, params });
-    const initReq = harness.postedMessages.find(
-      (m): m is { id: number; method: string } =>
-        typeof m === "object" &&
-        m !== null &&
-        (m as { method?: string }).method === "ui/initialize",
-    );
-    assert.ok(initReq);
-    respond(initReq.id, {
+    await harness.answerInit({
       hostCapabilities: { serverTools: {}, message: {} },
       hostContext: { theme: "dark" },
     });
-    await flush();
 
     type PollMsg = { id: number; params: { name: string; arguments: Record<string, unknown> } };
     const getPolls = () =>
@@ -1016,20 +974,7 @@ describe("sidebar unscoped conversation discovery & host lock-in", () => {
 
   it("uses unique SVG mask/filter IDs across model selector trigger and popover rows", async () => {
     const harness = createSidebarHarness();
-    const initReq = harness.postedMessages.find(
-      (m): m is { id: number; method: string } =>
-        typeof m === "object" &&
-        m !== null &&
-        (m as { method?: string }).method === "ui/initialize",
-    );
-    assert.ok(initReq);
-
-    harness.sendFromHost({
-      jsonrpc: "2.0",
-      id: initReq.id,
-      result: { hostCapabilities: { serverTools: {} }, hostContext: { theme: "dark" } },
-    });
-    await new Promise((r) => setImmediate(r));
+    await harness.answerInit();
 
     harness.sendFromHost({
       jsonrpc: "2.0",
@@ -1108,20 +1053,7 @@ describe("sidebar unscoped conversation discovery & host lock-in", () => {
 
   it("opens effort flyout on model row hover, aligns it to the hovered row, and commits selections cleanly", async () => {
     const harness = createSidebarHarness();
-    const initReq = harness.postedMessages.find(
-      (m): m is { id: number; method: string } =>
-        typeof m === "object" &&
-        m !== null &&
-        (m as { method?: string }).method === "ui/initialize",
-    );
-    assert.ok(initReq);
-
-    harness.sendFromHost({
-      jsonrpc: "2.0",
-      id: initReq.id,
-      result: { hostCapabilities: { serverTools: {} }, hostContext: { theme: "dark" } },
-    });
-    await new Promise((r) => setImmediate(r));
+    await harness.answerInit();
 
     harness.sendFromHost({
       jsonrpc: "2.0",
@@ -1325,20 +1257,7 @@ describe("sidebar unscoped conversation discovery & host lock-in", () => {
 
   it("disables Steer and Interrupt & Send buttons when the input box is empty and re-enables them on input", async () => {
     const harness = createSidebarHarness();
-    const initReq = harness.postedMessages.find(
-      (m): m is { id: number; method: string } =>
-        typeof m === "object" &&
-        m !== null &&
-        (m as { method?: string }).method === "ui/initialize",
-    );
-    assert.ok(initReq);
-
-    harness.sendFromHost({
-      jsonrpc: "2.0",
-      id: initReq.id,
-      result: { hostCapabilities: { serverTools: {} }, hostContext: { theme: "dark" } },
-    });
-    await new Promise((r) => setImmediate(r));
+    await harness.answerInit();
 
     harness.sendFromHost({
       jsonrpc: "2.0",
