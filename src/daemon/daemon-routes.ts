@@ -1,17 +1,17 @@
 import type http from "node:http";
-import { AcpTimeoutError } from "./acp-messages.ts";
+import { AcpTimeoutError } from "../acp-messages.ts";
 import { type ConversationArchiveWatcher, normalizeLoopbackLsUrl } from "./archive-watcher.ts";
 import type { IdleTimer } from "./idle-timer.ts";
-import { readRequestBody } from "./request-body.ts";
+import { readRequestBody } from "../request-body.ts";
 import {
   type SpawnWorkerInput,
   VALID_WAIT_MODES,
   type WaitMode,
   type WorkerConfigInput,
   WorkerError,
-} from "./types.ts";
-import { VERSION } from "./version.ts";
-import type { WorkerManager } from "./worker-manager.ts";
+} from "../types.ts";
+import { VERSION } from "../version.ts";
+import type { WorkerManager } from "../worker-manager.ts";
 
 /** Lets the reply to `/shutdown` leave before the daemon stops listening. */
 const SHUTDOWN_DELAY_MS = 50;

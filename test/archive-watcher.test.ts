@@ -6,7 +6,7 @@ import {
   fetchConversationArchived,
   normalizeLoopbackLsUrl,
   resolveArchivePollIntervalMs,
-} from "../src/archive-watcher.ts";
+} from "../src/daemon/archive-watcher.ts";
 import { delay } from "./helpers/worker-test-utils.ts";
 
 describe("fetchConversationArchived and resolveArchivePollIntervalMs", () => {

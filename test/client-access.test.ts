@@ -7,7 +7,7 @@ import path from "node:path";
 import { describe, it } from "node:test";
 import { declaresUiSupport } from "../src/client-access.ts";
 import { startDaemon } from "../src/daemon.ts";
-import { writeRuntimeInfo } from "../src/runtime.ts";
+import { writeRuntimeInfo } from "../src/daemon/runtime.ts";
 import {
   MOCK_ACP,
   runMcpSession,

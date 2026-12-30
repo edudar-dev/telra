@@ -3,8 +3,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
-import { ensureDaemonRunning } from "../src/daemon-launch.ts";
-import { readRuntimeInfo, writeRuntimeInfo } from "../src/runtime.ts";
+import { ensureDaemonRunning } from "../src/daemon/daemon-launch.ts";
+import { readRuntimeInfo, writeRuntimeInfo } from "../src/daemon/runtime.ts";
 import { runCtl } from "./helpers/worker-test-utils.ts";
 
 describe("live daemon guard", () => {

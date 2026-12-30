@@ -13,7 +13,7 @@ import { SIDEBAR_RESOURCE_META, toolsFor } from "./mcp-tools.ts";
 import { readSidebarHtml } from "./sidebar-html.ts";
 import { UI_MIME_TYPE, UI_RESOURCE_URI } from "./types.ts";
 import { VERSION } from "./version.ts";
-import { isServedToWorker } from "./worker-ancestry.ts";
+import { isServedToWorker } from "./daemon/worker-ancestry.ts";
 
 const PARSE_ERROR = -32700;
 const INVALID_REQUEST = -32600;

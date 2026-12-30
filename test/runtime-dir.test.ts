@@ -4,7 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, it, mock } from "node:test";
-import { ensurePrivateDir, readRuntimeInfo, writeRuntimeInfo } from "../src/runtime.ts";
+import { ensurePrivateDir, readRuntimeInfo, writeRuntimeInfo } from "../src/daemon/runtime.ts";
 import type { RuntimeInfo } from "../src/types.ts";
 
 const info = { transport: "tcp", token: "t", port: 1, pid: 1 } as RuntimeInfo;

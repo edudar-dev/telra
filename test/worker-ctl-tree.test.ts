@@ -7,7 +7,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
-import { getSocketPath, writeRuntimeInfo } from "../src/runtime.ts";
+import { getSocketPath, writeRuntimeInfo } from "../src/daemon/runtime.ts";
 import type { RuntimeInfo } from "../src/types.ts";
 import type { WorkerTreeEntry } from "../src/worker-tree.ts";
 
