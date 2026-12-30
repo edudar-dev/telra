@@ -32,16 +32,16 @@ jobs:
       - name: Check versions against the tag
         env:
           TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
-        run: node scripts/check-version.ts ${TAG:+"$TAG"}
+        run: node scripts/release/check-version.ts ${TAG:+"$TAG"}
 
       - name: Build and smoke-test
         run: |
-          node scripts/build-release.ts dist
+          node scripts/release/build-release.ts dist
           version=$(node -p 'require("./package.json").version')
           # Only a tag build reports the plain version; a dry run is not a release.
           expected="$version"
           if [ "$GITHUB_REF_TYPE" != tag ]; then expected="$version-dev"; fi
-          node scripts/smoke-release.ts "dist/telra-$version.zip" "$expected"
+          node scripts/release/smoke-release.ts "dist/telra-$version.zip" "$expected"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

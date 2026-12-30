@@ -1,5 +1,5 @@
 import path from "node:path";
-import { getRuntimeDir } from "../src/runtime.ts";
+import { getRuntimeDir } from "../../src/runtime.ts";
 
 export interface SeedCliOptions {
   conversations: number;
@@ -41,7 +41,7 @@ function usage(): void {
   process.stderr.write(
     [
       "Usage:",
-      "  node scripts/seed-demo.ts [options]",
+      "  node scripts/demo/seed-demo.ts [options]",
       "",
       "Options:",
       "  --conversations <n>      Number of random demo conversations (default: 3)",

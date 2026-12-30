@@ -11,11 +11,11 @@ import {
   WORKER_AUTH,
   WORKER_DB,
   WORKER_UI,
-} from "../test/e2e/fixtures.ts";
-import { mountSidebar, SIDEBAR_VERSION, type SidebarHarness } from "../test/e2e/host.ts";
+} from "../../test/e2e/fixtures.ts";
+import { mountSidebar, SIDEBAR_VERSION, type SidebarHarness } from "../../test/e2e/host.ts";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const OUT_DIR = path.resolve(__dirname, "..", "docs", "images");
+const OUT_DIR = path.resolve(__dirname, "..", "..", "docs", "images");
 
 const HERO_WORKERS = [WORKER_AUTH, WORKER_UI, WORKER_DB];
 const HERO_EVENTS = AUTH_EVENTS.slice(0, 8);

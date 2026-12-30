@@ -1,10 +1,10 @@
 // The screenshots the website shows without scripts, taken from its own demo.
 import { fileURLToPath } from "node:url";
 import { chromium } from "@playwright/test";
-import { SITE_URL, serveSite } from "../test/e2e/site-page.ts";
-import { FIXED_NOW_MS } from "../test/e2e/fixtures.ts";
+import { SITE_URL, serveSite } from "../../test/e2e/site-page.ts";
+import { FIXED_NOW_MS } from "../../test/e2e/fixtures.ts";
 
-const { SCREENSHOT } = await import(new URL("../site/sidebar.js", import.meta.url).href);
+const { SCREENSHOT } = await import(new URL("../../site/sidebar.js", import.meta.url).href);
 
 const browser = await chromium.launch();
 try {
@@ -30,7 +30,7 @@ try {
     }, SCREENSHOT);
     await frame.contentFrame().locator("#switcher .pill").first().waitFor();
     const target = fileURLToPath(
-      new URL(`../site/public/demo/sidebar-${colorScheme}.png`, import.meta.url),
+      new URL(`../../site/public/demo/sidebar-${colorScheme}.png`, import.meta.url),
     );
     await frame.screenshot({ path: target, animations: "disabled" });
     // On the first run there is no screenshot yet for the page to load.

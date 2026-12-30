@@ -1,6 +1,6 @@
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import type { WorkerMode } from "../src/types.ts";
+import type { WorkerMode } from "../../src/types.ts";
 import type { DemoToolStep } from "./demo-acp-server.ts";
 
 interface ModelSpec {

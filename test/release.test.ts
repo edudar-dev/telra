@@ -6,8 +6,8 @@ import os from "node:os";
 import path from "node:path";
 import { after, before, describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
-import { buildRelease, type Release } from "../scripts/build-release.ts";
-import { extractZip, listZipEntries, smokeRelease } from "../scripts/smoke-release.ts";
+import { buildRelease, type Release } from "../scripts/release/build-release.ts";
+import { extractZip, listZipEntries, smokeRelease } from "../scripts/release/smoke-release.ts";
 import { resolveBuildInfo } from "../src/version.ts";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");

@@ -66,7 +66,7 @@ export function buildRelease(rootDir: string, outDir: string): Release {
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
   const release = buildRelease(root, process.argv[2] ?? path.join(root, "dist"));
   for (const file of Object.values(release)) console.log(file);
 }

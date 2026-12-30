@@ -30,8 +30,8 @@
   ],
   "scripts": {
     "test": "node --test test/*.test.ts",
-    "check:version": "node scripts/check-version.ts",
-    "build:release": "node scripts/build-release.ts",
+    "check:version": "node scripts/release/check-version.ts",
+    "build:release": "node scripts/release/build-release.ts",
     "test:e2e": "playwright test",
     "test:e2e:update": "playwright test --update-snapshots",
     "typecheck": "tsc --noEmit",
@@ -39,9 +39,9 @@
     "format": "biome format --write",
     "format:check": "biome format",
     "validate": "agy plugin validate --strict .",
-    "demo:seed": "node scripts/seed-demo.ts",
-    "screenshots:readme": "node scripts/capture-readme-screenshots.ts",
-    "screenshots:site": "node scripts/capture-site-screenshots.ts",
+    "demo:seed": "node scripts/demo/seed-demo.ts",
+    "screenshots:readme": "node scripts/screenshots/capture-readme-screenshots.ts",
+    "screenshots:site": "node scripts/screenshots/capture-site-screenshots.ts",
     "start:daemon": "node src/daemon.ts",
     "start:mcp": "node src/mcp-server.ts"
   },
