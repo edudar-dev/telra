@@ -24,6 +24,8 @@ import { WorkerManager, type WorkerManagerOptions } from "./workers/worker-manag
 
 export interface DaemonServerOptions extends WorkerManagerOptions {
   runtimeDir?: string;
+  /** Where workers are saved; defaults to what `resolveStateDir` picks. */
+  stateDir?: string;
   transport?: "unix" | "tcp";
   writeRuntimeFile?: boolean;
   archivePollIntervalMs?: number;
@@ -132,7 +134,7 @@ async function startDaemonWithLock(
   const maxAutoMentionHops =
     options.maxAutoMentionHops ?? readLimitFromEnv("TELRA_MAX_AUTO_MENTION_HOPS");
 
-  const stateDir = resolveStateDir(runtimeDir);
+  const stateDir = options.stateDir ?? resolveStateDir(runtimeDir);
   const store = new FileWorkerStore(stateDir);
   const manager = new WorkerManager({
     store,

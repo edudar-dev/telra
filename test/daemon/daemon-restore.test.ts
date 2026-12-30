@@ -14,9 +14,10 @@ function temporaryDir(): string {
   return fs.mkdtempSync(path.join(os.tmpdir(), "agy-w-"));
 }
 
-function start(runtimeDir: string) {
+function start(runtimeDir: string, stateDir?: string) {
   return startDaemon({
     runtimeDir,
+    stateDir,
     acpCommand: process.execPath,
     acpArgs: [MOCK_ACP],
     sandbox: false,
@@ -53,6 +54,22 @@ describe("the daemon's saved workers", () => {
       }
     } finally {
       fs.rmSync(runtimeDir, { recursive: true, force: true });
+    }
+  });
+
+  it("saves in a chosen state directory", async () => {
+    const runtimeDir = temporaryDir();
+    const stateDir = temporaryDir();
+    try {
+      const daemon = await start(runtimeDir, stateDir);
+      const { worker_id: id } = await daemon.manager.spawnWorker({ prompt: "hello" });
+      await waitForStatus(daemon.manager, id, "idle");
+      await daemon.close();
+      assert.ok(fs.existsSync(path.join(stateDir, "workers", `${id}.json`)));
+      assert.ok(!fs.existsSync(path.join(runtimeDir, "state")));
+    } finally {
+      fs.rmSync(runtimeDir, { recursive: true, force: true });
+      fs.rmSync(stateDir, { recursive: true, force: true });
     }
   });
 

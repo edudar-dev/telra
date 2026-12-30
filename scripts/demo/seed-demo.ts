@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { daemonHttpRequest, probeDaemonHealth } from "../../src/daemon/daemon-client.ts";
@@ -276,6 +277,8 @@ async function main(): Promise<void> {
   const scenariosFile = getDemoScenariosPath(options.runtimeDir);
   let daemon: Awaited<ReturnType<typeof startDaemon>> | null = null;
   let cleanedUp = false;
+  // Demo workers must not mix with the developer's saved ones, which cleanup would close.
+  const stateDir = fs.mkdtempSync(path.join(os.tmpdir(), "telra-demo-state-"));
   const cleanup = async () => {
     if (cleanedUp) return;
     cleanedUp = true;
@@ -288,6 +291,7 @@ async function main(): Promise<void> {
       await new Promise<void>((resolve) => setImmediate(resolve));
       await daemon.close();
     }
+    fs.rmSync(stateDir, { recursive: true, force: true });
     try {
       fs.unlinkSync(scenariosFile);
     } catch {
@@ -303,6 +307,7 @@ async function main(): Promise<void> {
 
     daemon = await startDaemon({
       runtimeDir: options.runtimeDir,
+      stateDir,
       acpCommand: process.execPath,
       acpArgs: [DEMO_ACP_SCRIPT],
       acpEnv: {
