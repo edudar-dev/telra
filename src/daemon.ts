@@ -4,13 +4,7 @@ import http from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { ConversationArchiveWatcher } from "./archive-watcher.ts";
-import {
-  findRoute,
-  readJsonBody,
-  type ServedDaemon,
-  sendError,
-  sendJson,
-} from "./daemon-routes.ts";
+import { createRequestHandler } from "./daemon-routes.ts";
 import { acquireDaemonLock, listenUnixSocketSafely } from "./daemon-socket.ts";
 import type { FileLockHandle } from "./file-lock.ts";
 import { IdleTimer, resolveIdleTimeoutMs } from "./idle-timer.ts";
@@ -22,8 +16,7 @@ import {
   removeRuntimeInfo,
   writeRuntimeInfo,
 } from "./runtime.ts";
-import { VALID_WAIT_MODES, WorkerError, type RuntimeInfo, type WaitMode } from "./types.ts";
-import { VERSION } from "./version.ts";
+import type { RuntimeInfo } from "./types.ts";
 import { WorkerManager, type WorkerManagerOptions } from "./worker-manager.ts";
 
 export interface DaemonServerOptions extends WorkerManagerOptions {
@@ -179,164 +172,19 @@ async function startDaemonWithLock(
         .finally(() => options.onIdleExit?.());
     },
   });
-  const served: ServedDaemon = {
-    manager,
-    archiveWatcher,
-    startedAt,
-    processPerSession,
-    shutdown: () => void closeImpl(),
-  };
-  const server = http.createServer(async (req, res) => {
-    let finishRequest: (() => void) | undefined;
-    try {
-      const url = new URL(req.url ?? "/", "http://127.0.0.1");
-      const auth = req.headers.authorization ?? "";
-      const provided = auth.startsWith("Bearer ") ? auth.slice(7).trim() : "";
-      if (!provided || provided !== token) {
-        sendJson(res, 401, { error: { code: "UNAUTHORIZED", message: "Invalid Bearer token" } });
-        return;
-      }
-      finishRequest = idleTimer.beginRequest();
-
-      const route = findRoute(req.method, url.pathname);
-      if (route) {
-        const reply = await route({ req, res }, served);
-        if (reply !== undefined) sendJson(res, 200, reply);
-        return;
-      }
-
-      if (req.method === "GET" && url.pathname === "/workers") {
-        const hasConv = url.searchParams.has("conversation_id");
-        const strict = hasConv || url.searchParams.get("scope") === "strict";
-        const conversationId = hasConv
-          ? (url.searchParams.get("conversation_id") ?? "")
-          : undefined;
-        sendJson(res, 200, { workers: manager.listWorkers(conversationId, { strict }) });
-        return;
-      }
-
-      if (req.method === "GET" && url.pathname === "/events") {
-        const workerId = url.searchParams.get("worker_id") ?? undefined;
-        const sinceSeqRaw = Number(url.searchParams.get("since_seq") ?? "0");
-        const sinceSeq = Number.isFinite(sinceSeqRaw) ? sinceSeqRaw : 0;
-        const conversationId = url.searchParams.get("conversation_id") ?? "";
-        const includeEvents = url.searchParams.get("include_events") !== "0";
-        if (url.searchParams.get("focus") === "1" && conversationId.trim()) {
-          manager.recordPaneFocus(conversationId);
-        }
-        const diagnostics = {
-          daemon_ok: true,
-          daemon_version: VERSION,
-          daemon_pid: process.pid,
-          daemon_started_at: startedAt,
-        };
-        if (!includeEvents) {
-          sendJson(res, 200, {
-            ...manager.getPaneSummary(workerId, conversationId),
-            diagnostics,
-          });
-          return;
-        }
-        sendJson(res, 200, {
-          ...manager.pollEvents(workerId, sinceSeq, conversationId),
-          diagnostics,
-        });
-        return;
-      }
-
-      if (req.method === "GET" && url.pathname === "/result") {
-        const workerId = url.searchParams.get("worker_id") ?? "";
-        if (!workerId) {
-          throw new WorkerError("INVALID_INPUT", "worker_id is required", undefined, 400);
-        }
-        const tailRaw = url.searchParams.get("tail_lines");
-        const tailLines = tailRaw ? Number(tailRaw) : undefined;
-        const allTurnsRaw = url.searchParams.get("all_turns");
-        if (allTurnsRaw !== null && allTurnsRaw !== "true" && allTurnsRaw !== "false") {
-          throw new WorkerError(
-            "INVALID_INPUT",
-            'Invalid query parameter "all_turns": expected "true" or "false"',
-            undefined,
-            400,
-          );
-        }
-        const allTurns = allTurnsRaw === "true";
-        const conversationId = url.searchParams.has("conversation_id")
-          ? (url.searchParams.get("conversation_id") ?? "")
-          : undefined;
-        sendJson(res, 200, manager.getWorkerResult(workerId, tailLines, conversationId, allTurns));
-        return;
-      }
-
-      if (req.method === "GET" && url.pathname === "/wait") {
-        const idsParam = url.searchParams.get("ids") ?? "";
-        const ids = idsParam
-          .split(",")
-          .map((s) => s.trim())
-          .filter(Boolean);
-        const timeoutRaw = Number(url.searchParams.get("timeout") ?? "60");
-        const timeoutSec = Number.isFinite(timeoutRaw) && timeoutRaw > 0 ? timeoutRaw : 60;
-        const conversationId = url.searchParams.get("conversation_id") ?? undefined;
-        const rawMode = (url.searchParams.get("mode") ?? "any").trim().replace(/-/g, "_");
-        if (!VALID_WAIT_MODES.includes(rawMode as WaitMode)) {
-          throw new WorkerError(
-            "INVALID_INPUT",
-            `Invalid wait mode: ${rawMode} (expected one of: ${VALID_WAIT_MODES.join(", ")})`,
-            undefined,
-            400,
-          );
-        }
-        const mode = rawMode as WaitMode;
-        // A wait whose client has gone must not mark a message as delivered.
-        const abandoned = new AbortController();
-        res.on("close", () => abandoned.abort());
-        const result = await manager.waitForEvent({
-          ids,
-          timeoutSec,
-          conversationId,
-          mode,
-          signal: abandoned.signal,
-        });
-        if (res.destroyed) return;
-        sendJson(res, 200, result);
-        return;
-      }
-
-      if (req.method === "POST" && url.pathname === "/main-messages/pop") {
-        const clear = url.searchParams.get("clear") !== "0";
-        const conversationId = url.searchParams.has("conversation_id")
-          ? (url.searchParams.get("conversation_id") ?? "")
-          : undefined;
-        sendJson(res, 200, { messages: manager.getMainMessages(clear, conversationId) });
-        return;
-      }
-
-      if (req.method === "POST" && url.pathname === "/main-messages/ack") {
-        const body = await readJsonBody(req);
-        if (!Array.isArray(body.message_ids)) {
-          throw new WorkerError(
-            "INVALID_INPUT",
-            "message_ids must be an array of strings",
-            undefined,
-            400,
-          );
-        }
-        const messageIds = body.message_ids.filter((id): id is string => typeof id === "string");
-        const conversationId =
-          typeof body.conversation_id === "string" ? body.conversation_id : undefined;
-        sendJson(res, 200, manager.ackMainMessages(messageIds, conversationId));
-        return;
-      }
-
-      sendJson(res, 404, {
-        error: { code: "NOT_FOUND", message: `Unknown route: ${url.pathname}` },
-      });
-    } catch (err) {
-      sendError(res, err);
-    } finally {
-      finishRequest?.();
-    }
-  });
+  const server = http.createServer(
+    createRequestHandler({
+      token,
+      idleTimer,
+      daemon: {
+        manager,
+        archiveWatcher,
+        startedAt,
+        processPerSession,
+        shutdown: () => void closeImpl(),
+      },
+    }),
+  );
   state.server = server;
 
   const preferredTransport =
