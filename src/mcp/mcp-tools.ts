@@ -1,6 +1,14 @@
 import type { ClientAccess } from "./client-access.ts";
 import { indexToolsByName, type JsonSchemaProperty, type ToolDefinition } from "./mcp-schema.ts";
 import {
+  CLOSE_OUTPUT,
+  FOLLOW_UP_OUTPUT,
+  LIST_OUTPUT,
+  PANE_OUTPUT,
+  RESULT_OUTPUT,
+  SPAWN_OR_PANE_OUTPUT,
+} from "./tool-outputs.ts";
+import {
   DRIVES_AGENT,
   FOLLOW_UP_PROMPT_PROP,
   INTERRUPT_PROP,
@@ -50,6 +58,7 @@ export const TOOLS: ToolDefinition[] = [
     description:
       "Spawn an isolated agy acp worker session tied to the current conversation with optional agent role loading and exact model, thought_level (effort), and mode settings. Non-blocking; returns { worker_id, name, conversation_id, status, warnings } and opens/refreshes the Telra aux_pane sidebar.",
     annotations: DRIVES_AGENT,
+    outputSchema: SPAWN_OR_PANE_OUTPUT,
     inputSchema: {
       type: "object",
       properties: {
@@ -87,6 +96,7 @@ export const TOOLS: ToolDefinition[] = [
     description:
       "Send a follow-up prompt to an existing worker in the current conversation. Non-blocking immediate ACK. If the worker is running and interrupt is false, steers mid-turn; if interrupt is true, cancels the active turn first.",
     annotations: DRIVES_AGENT,
+    outputSchema: FOLLOW_UP_OUTPUT,
     inputSchema: {
       type: "object",
       properties: {
@@ -105,6 +115,7 @@ export const TOOLS: ToolDefinition[] = [
     description:
       "List compact status summaries for active and recent worker sessions started from the current conversation.",
     annotations: READS_STATE,
+    outputSchema: LIST_OUTPUT,
     inputSchema: {
       type: "object",
       properties: {
@@ -119,6 +130,7 @@ export const TOOLS: ToolDefinition[] = [
     description:
       "Fetch a worker's latest turn assistant text (in-progress text while running, or all turns joined with blank lines when all_turns is true), modified files/tool summary, and error/warning state without dumping raw streaming logs.",
     annotations: READS_STATE,
+    outputSchema: RESULT_OUTPUT,
     inputSchema: {
       type: "object",
       properties: {
@@ -146,6 +158,7 @@ export const TOOLS: ToolDefinition[] = [
     description:
       "Cancel and close/archive a worker session in the current conversation and hide it from the sidebar.",
     annotations: REMOVES_STATE,
+    outputSchema: CLOSE_OUTPUT,
     inputSchema: {
       type: "object",
       properties: {
@@ -167,6 +180,7 @@ export const TOOLS: ToolDefinition[] = [
       idempotentHint: false,
       openWorldHint: false,
     },
+    outputSchema: PANE_OUTPUT,
     inputSchema: {
       type: "object",
       properties: {

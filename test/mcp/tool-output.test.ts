@@ -2,9 +2,17 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { TELRA_BUS_TOOLS_BY_NAME, TELRA_BUS_TOOLS } from "../../src/bus/bus-tools.ts";
 import type { ToolDefinition } from "../../src/mcp/mcp-schema.ts";
+import { TOOLS, TOOLS_BY_NAME, toolsFor } from "../../src/mcp/mcp-tools.ts";
 import type { WorkerManager } from "../../src/workers/worker-manager.ts";
+import { startTestDaemon } from "../helpers/daemon-test-utils.ts";
 import { schemaViolations } from "../helpers/output-schema.ts";
-import { createManager, runBusCall, waitForStatus } from "../helpers/worker-test-utils.ts";
+import {
+  createManager,
+  runBusCall,
+  runMcpSession,
+  UI_CAPABILITIES,
+  waitForStatus,
+} from "../helpers/worker-test-utils.ts";
 
 const CONVERSATION = "conv-output";
 
@@ -23,9 +31,13 @@ async function spawn(manager: WorkerManager, prompt: string, status: "idle" | "n
 }
 
 describe("output schema declarations", () => {
-  it("cover every worker-visible tool", () => {
+  it("cover the model-visible and worker-visible tools only", () => {
     const declaring = (tools: readonly ToolDefinition[]) =>
       tools.filter((tool) => tool.outputSchema).map((tool) => tool.name);
+    assert.deepEqual(
+      declaring(TOOLS),
+      toolsFor("plain").map((tool) => tool.name),
+    );
     assert.deepEqual(
       declaring(TELRA_BUS_TOOLS),
       TELRA_BUS_TOOLS.map((tool) => tool.name),
@@ -35,7 +47,7 @@ describe("output schema declarations", () => {
 
 describe("schema violations", () => {
   it("are found for every way a shape can change", () => {
-    const schema = TELRA_BUS_TOOLS_BY_NAME.get("close_worker")?.outputSchema;
+    const schema = TOOLS_BY_NAME.get("close_worker")?.outputSchema;
     assert.ok(schema);
     assert.deepEqual(schemaViolations(schema, { worker_id: 1, status: "gone", extra: true }), [
       "$.worker_id: expected string, got integer",
@@ -43,6 +55,71 @@ describe("schema violations", () => {
       "$.extra: undeclared",
     ]);
     assert.deepEqual(schemaViolations(schema, { worker_id: "w" }), ["$.status: missing"]);
+  });
+});
+
+describe("telra_workers results", () => {
+  it("match their output schemas", async () => {
+    const { daemon, runtimeDir, close } = await startTestDaemon();
+    const { manager } = daemon;
+    const call = async (
+      name: string,
+      args: Result = {},
+      conversationId = CONVERSATION,
+      capabilities: Result = {},
+    ): Promise<Result> => {
+      const replies = await runMcpSession(
+        [
+          { jsonrpc: "2.0", id: 1, method: "initialize", params: { capabilities } },
+          {
+            jsonrpc: "2.0",
+            id: 2,
+            method: "tools/call",
+            params: {
+              name,
+              arguments: conversationId ? { ...args, conversation_id: conversationId } : args,
+            },
+          },
+        ],
+        { TELRA_RUNTIME_DIR: runtimeDir },
+      );
+      const result = replies.find((r) => r.id === 2)?.result as
+        | { isError?: boolean; structuredContent?: Result }
+        | undefined;
+      assert.ok(result?.structuredContent && !result.isError, JSON.stringify(result));
+      assertConforms(TOOLS_BY_NAME, name, result.structuredContent);
+      return result.structuredContent;
+    };
+    try {
+      const reporter = await spawn(manager, "[POST_MAIN]", "idle");
+      const asker = await spawn(manager, "[ASK_PERMISSION]", "needs_permission");
+      const [permission] = manager.pollEvents(asker, 0, CONVERSATION).pending_permissions;
+      assert.ok(permission);
+      manager.resolvePermission(asker, permission.request_id, "allow_once", CONVERSATION);
+      await waitForStatus(manager, asker, "idle");
+      await manager.followUpWorker(asker, "[EMIT_USAGE:5:100]", false, CONVERSATION);
+      await waitForStatus(manager, asker, "idle");
+      await runBusCall(manager, asker, CONVERSATION, "spawn_worker", { prompt: "child" });
+
+      const spawned = await call("spawn_worker", { prompt: "quick" });
+      assert.equal(typeof spawned.worker_id, "string");
+      const pane = await call("spawn_worker");
+      assert.equal(pane.worker_id, undefined);
+      await call("open_workers_pane");
+      const picker = await call("open_workers_pane", {}, "", UI_CAPABILITIES);
+      assert.ok(picker.available_conversations);
+
+      const reported = await call("get_worker_result", { worker_id: reporter });
+      assert.notDeepEqual(reported.main_messages, []);
+      const asked = await call("get_worker_result", { worker_id: asker });
+      assert.notDeepEqual(asked.tool_summary, []);
+      await call("list_workers");
+      await call("follow_up_worker", { worker_id: reporter, prompt: "again" });
+      await waitForStatus(manager, reporter, "idle");
+      await call("close_worker", { worker_id: reporter });
+    } finally {
+      await close();
+    }
   });
 });
 

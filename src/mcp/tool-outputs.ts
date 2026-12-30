@@ -1,15 +1,20 @@
-// The shapes of the results of the worker-visible tools. They allow
+// The shapes of the results of the model-visible and worker-visible tools. They allow
 // further properties, so that a server and a daemon of different versions keep working.
 
 import type { OutputSchema, ToolOutputSchema } from "./mcp-schema.ts";
 import {
   type CloseWorkerResult,
   type CompactWorkerSummary,
+  type ContextUsage,
+  type ConversationSummary,
+  type DiagnosticsMeta,
   type FollowUpWorkerResult,
   type MainInboxMessage,
+  type PaneSummaryResult,
   type PostMessageResult,
   type SpawnWorkerResult,
   type WorkerResultPayload,
+  type WorkerSummary,
   FOLLOW_UP_MODES,
   POST_MESSAGE_DELIVERIES,
   WORKER_STATUSES,
@@ -65,6 +70,55 @@ const COMPACT_WORKER = objectOf<CompactWorkerSummary>(
   ["parent_worker_id"],
 );
 
+const PANE_WORKER = objectOf<WorkerSummary>(
+  {
+    ...(COMPACT_WORKER.properties as Record<keyof CompactWorkerSummary, OutputSchema>),
+    cwd: STRING,
+    session_id: STRING,
+    in_flight_prompts: INTEGER,
+    unread_main_messages: INTEGER,
+    context_usage: objectOf<ContextUsage>({ used: INTEGER, size: INTEGER }),
+    warnings: STRINGS,
+    error: STRING,
+    created_at: STRING,
+    updated_at: STRING,
+  },
+  ["parent_worker_id", "context_usage", "error"],
+);
+
+const CONVERSATION = objectOf<ConversationSummary>({
+  conversation_id: STRING,
+  worker_count: INTEGER,
+  active_count: INTEGER,
+  pending_permissions: INTEGER,
+  worker_names: STRINGS,
+  last_activity_at: STRING,
+});
+
+const DIAGNOSTICS = objectOf<DiagnosticsMeta>(
+  {
+    mcp_version: STRING,
+    daemon_version: STRING,
+    daemon_ok: BOOLEAN,
+    daemon_pid: INTEGER,
+    daemon_started_at: STRING,
+  },
+  ["mcp_version", "daemon_version", "daemon_ok", "daemon_pid", "daemon_started_at"],
+);
+
+export const PANE_OUTPUT = objectOf<PaneSummaryResult>(
+  {
+    conversation_id: NULLABLE_STRING,
+    workers: listOf(PANE_WORKER),
+    active_worker_id: NULLABLE_STRING,
+    available_conversations: listOf(CONVERSATION),
+    focus_seq: INTEGER,
+    focus_conversation_id: NULLABLE_STRING,
+    diagnostics: DIAGNOSTICS,
+  },
+  ["available_conversations", "focus_seq", "focus_conversation_id", "diagnostics"],
+);
+
 export const SPAWN_OUTPUT = objectOf<SpawnWorkerResult>(
   {
     worker_id: STRING,
@@ -77,6 +131,17 @@ export const SPAWN_OUTPUT = objectOf<SpawnWorkerResult>(
   },
   ["parent_worker_id"],
 );
+
+/** With a prompt, the new worker and the pane; without one, the pane alone. */
+export const SPAWN_OR_PANE_OUTPUT: ToolOutputSchema = {
+  type: "object",
+  properties: {
+    ...SPAWN_OUTPUT.properties,
+    ...PANE_OUTPUT.properties,
+  },
+  required: ["conversation_id"],
+  anyOf: [{ required: SPAWN_OUTPUT.required ?? [] }, { required: ["workers", "active_worker_id"] }],
+};
 
 export const FOLLOW_UP_OUTPUT = objectOf<FollowUpWorkerResult>({
   worker_id: STRING,
