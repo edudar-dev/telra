@@ -175,29 +175,22 @@ describe("sidebar @mention routing", () => {
     const harness = createSidebarHarness({ autoInit: true, canMessage: true });
     await harness.flush();
 
-    const pollMsg = harness.postedMessages.find(
-      (m) => m.method === "tools/call" && (m.params as { name?: string })?.name === "poll_events",
-    );
-    assert.ok(pollMsg?.id, "expected initial poll_events");
-    harness.respond(pollMsg.id, {
-      structuredContent: {
-        conversation_id: "conv-ui",
-        workers: [
-          {
-            worker_id: "w-1",
-            conversation_id: "conv-ui",
-            name: "implementer",
-            status: "running",
-            last_seq: 2,
-          },
-        ],
-        active_worker_id: "w-1",
-        events: [],
-        pending_permissions: [],
-        next_seq: 2,
-      },
+    await harness.answerPoll({
+      conversation_id: "conv-ui",
+      workers: [
+        {
+          worker_id: "w-1",
+          conversation_id: "conv-ui",
+          name: "implementer",
+          status: "running",
+          last_seq: 2,
+        },
+      ],
+      active_worker_id: "w-1",
+      events: [],
+      pending_permissions: [],
+      next_seq: 2,
     });
-    await harness.flush();
 
     const promptInput = harness.getEl("promptInput") as {
       value: string;
@@ -217,13 +210,10 @@ describe("sidebar @mention routing", () => {
     });
     await harness.flush();
     assert.equal(promptInput.value, "");
-    const firstInterrupt = harness.postedMessages.find(
-      (m) =>
-        m.method === "tools/call" && (m.params as { name?: string })?.name === "interrupt_worker",
-    );
+    const firstInterrupt = harness.toolCalls("interrupt_worker")[0];
     assert.ok(firstInterrupt?.id, "expected interrupt_worker RPC");
     assert.deepEqual(
-      { ...((firstInterrupt.params as { arguments?: Record<string, unknown> })?.arguments ?? {}) },
+      { ...firstInterrupt.params.arguments },
       {
         worker_id: "w-1",
         prompt: "urgent follow-up",
@@ -249,10 +239,7 @@ describe("sidebar @mention routing", () => {
       preventDefault: () => {},
     });
     await harness.flush();
-    const interruptCalls = harness.postedMessages.filter(
-      (m) =>
-        m.method === "tools/call" && (m.params as { name?: string })?.name === "interrupt_worker",
-    );
+    const interruptCalls = harness.toolCalls("interrupt_worker");
     assert.equal(interruptCalls.length, 2, "expected second interrupt_worker RPC");
     const secondInterrupt = interruptCalls[1];
     assert.ok(secondInterrupt?.id);
@@ -269,10 +256,7 @@ describe("sidebar @mention routing", () => {
       preventDefault: () => {},
     });
     await harness.flush();
-    const afterSuccessCalls = harness.postedMessages.filter(
-      (m) =>
-        m.method === "tools/call" && (m.params as { name?: string })?.name === "interrupt_worker",
-    );
+    const afterSuccessCalls = harness.toolCalls("interrupt_worker");
     assert.equal(afterSuccessCalls.length, 3, "expected third interrupt_worker RPC");
     const thirdInterrupt = afterSuccessCalls[2];
     assert.ok(thirdInterrupt?.id);
@@ -288,41 +272,34 @@ describe("sidebar @mention routing", () => {
     const harness = createSidebarHarness({ autoInit: true, canMessage: true });
     await harness.flush();
 
-    const pollMsg = harness.postedMessages.find(
-      (m) => m.method === "tools/call" && (m.params as { name?: string })?.name === "poll_events",
-    );
-    assert.ok(pollMsg?.id, "expected initial poll_events");
-    harness.respond(pollMsg.id, {
-      structuredContent: {
-        conversation_id: "conv-ui",
-        workers: [
-          {
-            worker_id: "w-1",
-            conversation_id: "conv-ui",
-            name: "implementer",
-            status: "needs_permission",
-            mode: "auto",
-            last_seq: 2,
-          },
-        ],
-        active_worker_id: "w-1",
-        events: [],
-        pending_permissions: [
-          {
-            request_id: "req-1",
-            tool_call_id: "tc-1",
-            title: "Run command",
-            options: [
-              { optionId: "allow_once", kind: "allow_once", name: "Allow" },
-              { optionId: "reject_once", kind: "reject_once", name: "Deny" },
-            ],
-            ts: new Date().toISOString(),
-          },
-        ],
-        next_seq: 2,
-      },
+    await harness.answerPoll({
+      conversation_id: "conv-ui",
+      workers: [
+        {
+          worker_id: "w-1",
+          conversation_id: "conv-ui",
+          name: "implementer",
+          status: "needs_permission",
+          mode: "auto",
+          last_seq: 2,
+        },
+      ],
+      active_worker_id: "w-1",
+      events: [],
+      pending_permissions: [
+        {
+          request_id: "req-1",
+          tool_call_id: "tc-1",
+          title: "Run command",
+          options: [
+            { optionId: "allow_once", kind: "allow_once", name: "Allow" },
+            { optionId: "reject_once", kind: "reject_once", name: "Deny" },
+          ],
+          ts: new Date().toISOString(),
+        },
+      ],
+      next_seq: 2,
     });
-    await harness.flush();
 
     const toast = harness.getEl("toast") as { textContent: string };
     const stream = harness.getEl("stream") as {
@@ -348,11 +325,6 @@ describe("sidebar @mention routing", () => {
       }>;
     };
 
-    const getToolCalls = (name: string) =>
-      harness.postedMessages.filter(
-        (m) => m.method === "tools/call" && (m.params as { name?: string })?.name === name,
-      );
-
     // 1) resolvePermission: error text, fallback, and success
     const permCard = stream.children.find((c) => c.className === "perm-card");
     const permChoices = permCard?.children[0]?.children ?? [];
@@ -368,7 +340,7 @@ describe("sidebar @mention routing", () => {
 
     submitClick();
     await harness.flush();
-    let permCalls = getToolCalls("resolve_permission");
+    let permCalls = harness.toolCalls("resolve_permission");
     assert.equal(permCalls.length, 1);
     const firstPerm = permCalls[0];
     assert.ok(firstPerm?.id);
@@ -382,7 +354,7 @@ describe("sidebar @mention routing", () => {
     selectDenyClick();
     submitClick();
     await harness.flush();
-    permCalls = getToolCalls("resolve_permission");
+    permCalls = harness.toolCalls("resolve_permission");
     assert.equal(permCalls.length, 2);
     const secondPerm = permCalls[1];
     assert.ok(secondPerm?.id);
@@ -393,7 +365,7 @@ describe("sidebar @mention routing", () => {
     selectAllowClick();
     submitClick();
     await harness.flush();
-    permCalls = getToolCalls("resolve_permission");
+    permCalls = harness.toolCalls("resolve_permission");
     assert.equal(permCalls.length, 3);
     const thirdPerm = permCalls[2];
     assert.ok(thirdPerm?.id);
@@ -412,7 +384,7 @@ describe("sidebar @mention routing", () => {
 
     triggerPermOption();
     await harness.flush();
-    let configCalls = getToolCalls("set_worker_config");
+    let configCalls = harness.toolCalls("set_worker_config");
     assert.equal(configCalls.length, 1);
     const firstConfig = configCalls[0];
     assert.ok(firstConfig?.id);
@@ -425,7 +397,7 @@ describe("sidebar @mention routing", () => {
 
     triggerPermOption();
     await harness.flush();
-    configCalls = getToolCalls("set_worker_config");
+    configCalls = harness.toolCalls("set_worker_config");
     assert.equal(configCalls.length, 2);
     const secondConfig = configCalls[1];
     assert.ok(secondConfig?.id);
@@ -435,7 +407,7 @@ describe("sidebar @mention routing", () => {
 
     triggerPermOption();
     await harness.flush();
-    configCalls = getToolCalls("set_worker_config");
+    configCalls = harness.toolCalls("set_worker_config");
     assert.equal(configCalls.length, 3);
     const thirdConfig = configCalls[2];
     assert.ok(thirdConfig?.id);
@@ -458,7 +430,7 @@ describe("sidebar @mention routing", () => {
 
     clickActiveClose();
     await harness.flush();
-    let closeCalls = getToolCalls("close_worker");
+    let closeCalls = harness.toolCalls("close_worker");
     assert.equal(closeCalls.length, 1);
     const firstClose = closeCalls[0];
     assert.ok(firstClose?.id);
@@ -471,7 +443,7 @@ describe("sidebar @mention routing", () => {
 
     clickActiveClose();
     await harness.flush();
-    closeCalls = getToolCalls("close_worker");
+    closeCalls = harness.toolCalls("close_worker");
     assert.equal(closeCalls.length, 2);
     const secondClose = closeCalls[1];
     assert.ok(secondClose?.id);
@@ -481,7 +453,7 @@ describe("sidebar @mention routing", () => {
 
     clickActiveClose();
     await harness.flush();
-    closeCalls = getToolCalls("close_worker");
+    closeCalls = harness.toolCalls("close_worker");
     assert.equal(closeCalls.length, 3);
     const thirdClose = closeCalls[2];
     assert.ok(thirdClose?.id);
