@@ -279,6 +279,10 @@ function appendStreamEvent(draft, ev) {
     return;
   }
   if (ev.type === "peer_message_updated") {
+    if (ev.status === "delivered") {
+      flushAssistant(draft);
+      flushWorkGroup(draft, false);
+    }
     return;
   }
   const isToolEvent = ev.type === "tool_call" || ev.type === "tool_call_update";

@@ -405,10 +405,11 @@ test.describe("Telra sidebar stream updates", () => {
     currentEvents = [
       ...initialEvents,
       { seq: 4, ts: TS, type: "peer_message_updated", target_seq: 1, status: "blocked" },
-      { seq: 5, ts: TS, type: "peer_message_updated", target_seq: 2, status: "delivered" },
-      { seq: 6, ts: TS, type: "assistant_chunk", text: "second part." },
+      { seq: 5, ts: TS, type: "assistant_chunk", text: "second part." },
+      { seq: 6, ts: TS, type: "peer_message_updated", target_seq: 2, status: "delivered" },
+      { seq: 7, ts: TS, type: "assistant_chunk", text: "Delivered turn reply." },
     ];
-    nextSeq = 6;
+    nextSeq = 7;
 
     await harness.sendNotification("ui/notifications/tool-result", {
       structuredContent: makePollPayload({
@@ -424,8 +425,10 @@ test.describe("Telra sidebar stream updates", () => {
     await expect(cards.nth(0).locator(".peer-status")).toHaveText("blocked");
     await expect(cards.nth(1)).toHaveClass(/peer-delivered/);
     await expect(cards.nth(1).locator(".peer-status")).toHaveText("delivered");
-    await expect(harness.frame.locator(".msg-assistant")).toHaveCount(1);
-    await expect(harness.frame.locator(".msg-assistant")).toContainText("First part second part.");
+    const assistantBlocks = harness.frame.locator(".msg-assistant");
+    await expect(assistantBlocks).toHaveCount(2);
+    await expect(assistantBlocks.nth(0)).toContainText("First part second part.");
+    await expect(assistantBlocks.nth(1)).toContainText("Delivered turn reply.");
     await harness.assertNoHorizontalOverflow();
     harness.assertHealthy();
   });
