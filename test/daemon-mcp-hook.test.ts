@@ -111,6 +111,39 @@ describe("PreToolUse conversation_id hook", () => {
   });
 });
 
+describe("daemon worker retention", () => {
+  it("keeps only the most recently closed worker when maxClosedWorkers is one", async () => {
+    const runtimeDir = fs.mkdtempSync(path.join(os.tmpdir(), "agy-w-"));
+    const daemon = await startDaemon({
+      runtimeDir,
+      acpCommand: process.execPath,
+      acpArgs: [MOCK_ACP],
+      sandbox: false,
+      enableLoopbackMcp: false,
+      maxClosedWorkers: 1,
+    });
+
+    try {
+      const { manager } = daemon;
+      const first = await manager.spawnWorker({ name: "first", prompt: "ok" });
+      const second = await manager.spawnWorker({ name: "second", prompt: "ok" });
+      await waitForStatus(manager, first.worker_id, "idle");
+      await waitForStatus(manager, second.worker_id, "idle");
+
+      // Close in reverse order so eviction by creation time would keep the wrong worker.
+      await manager.closeWorker(second.worker_id);
+      await manager.closeWorker(first.worker_id);
+      assert.deepEqual(
+        manager.listWorkers().map((worker) => worker.worker_id),
+        [first.worker_id],
+      );
+    } finally {
+      await daemon.close();
+      fs.rmSync(runtimeDir, { recursive: true, force: true });
+    }
+  });
+});
+
 describe("daemon + telra-ctl wait", () => {
   it("exits on worker idle and on post_message('main', ...)", async () => {
     const runtimeDir = fs.mkdtempSync(path.join(os.tmpdir(), "agy-w-"));
