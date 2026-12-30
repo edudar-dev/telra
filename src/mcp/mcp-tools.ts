@@ -1,5 +1,13 @@
 import type { ClientAccess } from "./client-access.ts";
 import { indexToolsByName, type JsonSchemaProperty, type ToolDefinition } from "./mcp-schema.ts";
+import {
+  DRIVES_AGENT,
+  FOLLOW_UP_PROMPT_PROP,
+  INTERRUPT_PROP,
+  READS_STATE,
+  REMOVES_STATE,
+  WORKER_ID_PROP,
+} from "./tool-properties.ts";
 import { AUX_PANE_TAB_KEY, AUX_PANE_TITLE, UI_RESOURCE_URI, VALID_MODES } from "../types.ts";
 
 export const PANE_META = {
@@ -41,6 +49,7 @@ export const TOOLS: ToolDefinition[] = [
     title: "Spawn Worker",
     description:
       "Spawn an isolated agy acp worker session tied to the current conversation with optional agent role loading and exact model, thought_level (effort), and mode settings. Non-blocking; returns { worker_id, name, conversation_id, status, warnings } and opens/refreshes the Telra aux_pane sidebar.",
+    annotations: DRIVES_AGENT,
     inputSchema: {
       type: "object",
       properties: {
@@ -77,13 +86,14 @@ export const TOOLS: ToolDefinition[] = [
     title: "Follow Up Worker",
     description:
       "Send a follow-up prompt to an existing worker in the current conversation. Non-blocking immediate ACK. If the worker is running and interrupt is false, steers mid-turn; if interrupt is true, cancels the active turn first.",
+    annotations: DRIVES_AGENT,
     inputSchema: {
       type: "object",
       properties: {
         conversation_id: CONVERSATION_ID_PROP,
-        worker_id: { type: "string", minLength: 1 },
-        prompt: { type: "string", minLength: 1 },
-        interrupt: { type: "boolean", default: false },
+        worker_id: WORKER_ID_PROP,
+        prompt: FOLLOW_UP_PROMPT_PROP,
+        interrupt: INTERRUPT_PROP,
       },
       required: ["worker_id", "prompt"],
       additionalProperties: false,
@@ -94,6 +104,7 @@ export const TOOLS: ToolDefinition[] = [
     title: "List Workers",
     description:
       "List compact status summaries for active and recent worker sessions started from the current conversation.",
+    annotations: READS_STATE,
     inputSchema: {
       type: "object",
       properties: {
@@ -107,11 +118,12 @@ export const TOOLS: ToolDefinition[] = [
     title: "Get Worker Result",
     description:
       "Fetch a worker's latest turn assistant text (in-progress text while running, or all turns joined with blank lines when all_turns is true), modified files/tool summary, and error/warning state without dumping raw streaming logs.",
+    annotations: READS_STATE,
     inputSchema: {
       type: "object",
       properties: {
         conversation_id: CONVERSATION_ID_PROP,
-        worker_id: { type: "string", minLength: 1 },
+        worker_id: WORKER_ID_PROP,
         tail_lines: {
           type: "integer",
           minimum: 1,
@@ -133,11 +145,12 @@ export const TOOLS: ToolDefinition[] = [
     title: "Close Worker",
     description:
       "Cancel and close/archive a worker session in the current conversation and hide it from the sidebar.",
+    annotations: REMOVES_STATE,
     inputSchema: {
       type: "object",
       properties: {
         conversation_id: CONVERSATION_ID_PROP,
-        worker_id: { type: "string", minLength: 1 },
+        worker_id: WORKER_ID_PROP,
       },
       required: ["worker_id"],
       additionalProperties: false,
@@ -148,6 +161,12 @@ export const TOOLS: ToolDefinition[] = [
     title: "Telra",
     description:
       "Open or focus the persistent Telra aux_pane sidebar for the current conversation without spawning a worker.",
+    annotations: {
+      readOnlyHint: false,
+      destructiveHint: false,
+      idempotentHint: false,
+      openWorldHint: false,
+    },
     inputSchema: {
       type: "object",
       properties: {
@@ -163,12 +182,27 @@ export const TOOLS: ToolDefinition[] = [
     title: "Poll Worker Events",
     description:
       "App-only cursor-based delta fetch returning worker summaries and a size-bounded page of new events (sets has_more when more pages remain).",
+    // Remembers the active worker, so it is not read-only.
+    annotations: {
+      readOnlyHint: false,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false,
+    },
     inputSchema: {
       type: "object",
       properties: {
         conversation_id: CONVERSATION_ID_PROP,
-        worker_id: { type: "string" },
-        since_seq: { type: "integer", minimum: 0, default: 0 },
+        worker_id: {
+          type: "string",
+          description: "Worker whose events to fetch; defaults to the one fetched last.",
+        },
+        since_seq: {
+          type: "integer",
+          minimum: 0,
+          default: 0,
+          description: "Return only the worker's events after this sequence number.",
+        },
       },
       additionalProperties: false,
     },
@@ -178,13 +212,18 @@ export const TOOLS: ToolDefinition[] = [
     name: "steer_worker",
     title: "Steer Worker",
     description: "App-only non-blocking mid-turn concurrent session/prompt steer.",
+    annotations: DRIVES_AGENT,
     inputSchema: {
       type: "object",
       properties: {
         conversation_id: CONVERSATION_ID_PROP,
-        worker_id: { type: "string", minLength: 1 },
-        prompt: { type: "string", minLength: 1 },
-        deny_pending_and_steer: { type: "boolean", default: false },
+        worker_id: WORKER_ID_PROP,
+        prompt: FOLLOW_UP_PROMPT_PROP,
+        deny_pending_and_steer: {
+          type: "boolean",
+          default: false,
+          description: "When true, deny open permission requests before steering.",
+        },
       },
       required: ["worker_id", "prompt"],
       additionalProperties: false,
@@ -195,12 +234,16 @@ export const TOOLS: ToolDefinition[] = [
     name: "interrupt_worker",
     title: "Interrupt Worker",
     description: "App-only cancel current turn and optionally dispatch a replacement prompt.",
+    annotations: DRIVES_AGENT,
     inputSchema: {
       type: "object",
       properties: {
         conversation_id: CONVERSATION_ID_PROP,
-        worker_id: { type: "string", minLength: 1 },
-        prompt: { type: "string" },
+        worker_id: WORKER_ID_PROP,
+        prompt: {
+          type: "string",
+          description: "Replacement prompt to send once the turn is cancelled.",
+        },
       },
       required: ["worker_id"],
       additionalProperties: false,
@@ -211,12 +254,17 @@ export const TOOLS: ToolDefinition[] = [
     name: "resolve_permission",
     title: "Resolve Permission",
     description: "App-only handler to approve or deny a pending session/request_permission call.",
+    annotations: DRIVES_AGENT,
     inputSchema: {
       type: "object",
       properties: {
         conversation_id: CONVERSATION_ID_PROP,
-        worker_id: { type: "string", minLength: 1 },
-        request_id: { type: ["string", "number"], minLength: 1 },
+        worker_id: WORKER_ID_PROP,
+        request_id: {
+          type: ["string", "number"],
+          minLength: 1,
+          description: "ID of the pending permission request, as reported by poll_events.",
+        },
         decision: {
           type: "string",
           minLength: 1,
@@ -232,16 +280,29 @@ export const TOOLS: ToolDefinition[] = [
     name: "set_worker_config",
     title: "Set Worker Config",
     description: "App-only config update applied strictly in model -> thought_level -> mode order.",
+    annotations: {
+      readOnlyHint: false,
+      destructiveHint: true,
+      idempotentHint: false,
+      openWorldHint: false,
+    },
     inputSchema: {
       type: "object",
       properties: {
         conversation_id: CONVERSATION_ID_PROP,
-        worker_id: { type: "string", minLength: 1 },
-        model: { type: "string" },
-        thought_level: { type: "string" },
+        worker_id: WORKER_ID_PROP,
+        model: {
+          type: "string",
+          description: "Model ID (applied first).",
+        },
+        thought_level: {
+          type: "string",
+          description: "Reasoning effort level (applied second).",
+        },
         mode: {
           type: "string",
           enum: [...VALID_MODES],
+          description: "Execution mode (applied third).",
         },
       },
       required: ["worker_id"],
@@ -254,6 +315,7 @@ export const TOOLS: ToolDefinition[] = [
     title: "Acknowledge Main Messages",
     description:
       "App-only action to remove delivered main_inbox messages for the owning conversation after ui/message succeeds.",
+    annotations: REMOVES_STATE,
     inputSchema: {
       type: "object",
       properties: {

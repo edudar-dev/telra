@@ -124,6 +124,10 @@ Inline permission request, model and thinking-effort picker, and the About dialo
 `worker_id` comes from `spawn_worker` or `list_workers`. Parameters marked `?` are
 optional.
 
+Every tool carries MCP annotations. Only `list_workers` and `get_worker_result` are
+read-only; `poll_events` remembers the worker it last fetched. Tools that hand a prompt or
+an approval to an agent are marked destructive and open-world.
+
 ### Model-visible (`telra_workers`)
 
 The main agent's tools. Each is scoped to a `conversation_id`, which the `PreToolUse`

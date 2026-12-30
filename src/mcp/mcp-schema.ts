@@ -19,11 +19,20 @@ export interface ToolInputSchema {
   additionalProperties?: false;
 }
 
+/** MCP hints about what calling a tool does. All are stated, since the defaults assume the worst. */
+export interface ToolAnnotations {
+  readOnlyHint: boolean;
+  destructiveHint: boolean;
+  idempotentHint: boolean;
+  openWorldHint: boolean;
+}
+
 export interface ToolDefinition {
   name: string;
   title?: string;
   description: string;
   inputSchema: ToolInputSchema;
+  annotations?: ToolAnnotations;
   _meta?: Record<string, unknown>;
 }
 
