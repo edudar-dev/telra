@@ -5,12 +5,12 @@ import { daemonHttpRequest, probeDaemonHealth } from "../src/daemon-client.ts";
 import { startDaemon } from "../src/daemon.ts";
 import { isProcessAlive } from "../src/file-lock.ts";
 import { getRuntimeDir, readRuntimeInfo } from "../src/runtime.ts";
-import type { WorkerMode, WorkerStatus, WorkerSummary } from "../src/types.ts";
+import type { WorkerMode, WorkerStatus } from "../src/types.ts";
 import type { WorkerManager } from "../src/worker-manager.ts";
 import type { DemoScenario } from "./demo-acp-server.ts";
 import { parseArgs, type SeedCliOptions } from "./demo-args.ts";
 import { buildDemoPlan, type TargetState } from "./demo-plan.ts";
-import { delay, directTarget, type SeedTarget, waitForHttpWorkerStatus } from "./demo-targets.ts";
+import { delay, directTarget, httpTarget, type SeedTarget } from "./demo-targets.ts";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DEMO_ACP_SCRIPT = path.join(__dirname, "demo-acp-server.ts");
@@ -198,114 +198,7 @@ async function seedViaHttp(
     { mode: 0o600 },
   );
 
-  const seeded: SeededWorkerInfo[] = [];
-  for (const w of plan.workers) {
-    const firstTurn = w.turns[0];
-    if (!firstTurn) continue;
-
-    const res = await daemonHttpRequest<{
-      worker_id: string;
-      conversation_id: string;
-      status: WorkerStatus;
-    }>(info, "POST", "/workers/spawn", {
-      conversation_id: w.conversationId,
-      name: w.name,
-      prompt: firstTurn.prompt,
-      model: w.model,
-      thought_level: w.thoughtLevel,
-      mode: w.mode,
-      cwd: process.cwd(),
-    });
-    if (res.status >= 400) {
-      throw new Error(`Failed to spawn ${w.name}: HTTP ${res.status} ${JSON.stringify(res.data)}`);
-    }
-
-    await waitForHttpWorkerStatus(info, w.conversationId, res.data.worker_id, ["idle", "error"]);
-
-    for (let tIdx = 1; tIdx < w.turns.length; tIdx++) {
-      const turn = w.turns[tIdx];
-      if (!turn) continue;
-      const followRes = await daemonHttpRequest(info, "POST", "/workers/follow-up", {
-        worker_id: res.data.worker_id,
-        conversation_id: w.conversationId,
-        prompt: turn.prompt,
-        interrupt: false,
-      });
-      if (followRes.status >= 400) {
-        throw new Error(
-          `Failed to follow up ${w.name}: HTTP ${followRes.status} ${JSON.stringify(followRes.data)}`,
-        );
-      }
-
-      if (turn.behavior === "idle") {
-        await waitForHttpWorkerStatus(info, w.conversationId, res.data.worker_id, [
-          "idle",
-          "error",
-        ]);
-      } else if (turn.behavior === "needs_permission") {
-        await waitForHttpWorkerStatus(info, w.conversationId, res.data.worker_id, [
-          "needs_permission",
-          "idle",
-          "error",
-        ]);
-      } else if (turn.behavior === "error") {
-        await waitForHttpWorkerStatus(info, w.conversationId, res.data.worker_id, [
-          "error",
-          "idle",
-        ]);
-      } else if (w.targetState === "steering" && w.steerPrompt) {
-        await delay(120);
-        const steerRes = await daemonHttpRequest(info, "POST", "/workers/steer", {
-          worker_id: res.data.worker_id,
-          conversation_id: w.conversationId,
-          prompt: w.steerPrompt,
-        });
-        if (steerRes.status >= 400) {
-          throw new Error(
-            `Failed to steer ${w.name}: HTTP ${steerRes.status} ${JSON.stringify(steerRes.data)}`,
-          );
-        }
-      } else {
-        await delay(120);
-      }
-    }
-
-    if (w.targetState === "closed") {
-      const closeRes = await daemonHttpRequest(info, "POST", "/workers/close", {
-        worker_id: res.data.worker_id,
-        conversation_id: w.conversationId,
-      });
-      if (closeRes.status >= 400) {
-        throw new Error(
-          `Failed to close ${w.name}: HTTP ${closeRes.status} ${JSON.stringify(closeRes.data)}`,
-        );
-      }
-    }
-
-    const listRes = await daemonHttpRequest<{ workers: WorkerSummary[] }>(
-      info,
-      "GET",
-      `/workers?conversation_id=${encodeURIComponent(w.conversationId)}`,
-    );
-    if (listRes.status >= 400) {
-      throw new Error(
-        `Failed to list workers for ${w.conversationId}: HTTP ${listRes.status} ${JSON.stringify(listRes.data)}`,
-      );
-    }
-    const summary = listRes.data.workers?.find((item) => item.worker_id === res.data.worker_id);
-
-    seeded.push({
-      worker_id: res.data.worker_id,
-      conversation_id: w.conversationId,
-      name: w.name,
-      model: w.model,
-      thought_level: w.thoughtLevel,
-      mode: w.mode,
-      target_state: w.targetState,
-      status: summary?.status ?? res.data.status,
-      turns: w.turns.length,
-    });
-  }
+  const seeded = await seedWorkers(httpTarget(info), plan);
 
   const endpoint =
     info.transport === "unix"

@@ -91,7 +91,7 @@ export async function delay(ms: number): Promise<void> {
   await new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-export async function waitForHttpWorkerStatus(
+async function waitForHttpWorkerStatus(
   info: NonNullable<ReturnType<typeof readRuntimeInfo>>,
   conversationId: string,
   workerId: string,
@@ -114,4 +114,68 @@ export async function waitForHttpWorkerStatus(
     await delay(60);
   }
   return lastStatus;
+}
+
+/** Drives a running daemon over its HTTP API, and throws when the daemon refuses a call. */
+export function httpTarget(info: NonNullable<ReturnType<typeof readRuntimeInfo>>): SeedTarget {
+  async function call<T>(
+    method: "GET" | "POST",
+    urlPath: string,
+    failure: string,
+    body?: unknown,
+  ): Promise<T> {
+    const res = await daemonHttpRequest<T>(info, method, urlPath, body);
+    if (res.status >= 400) {
+      throw new Error(`${failure}: HTTP ${res.status} ${JSON.stringify(res.data)}`);
+    }
+    return res.data;
+  }
+
+  const scope = (worker: PlannedWorker, workerId: string) => ({
+    worker_id: workerId,
+    conversation_id: worker.conversationId,
+  });
+
+  return {
+    spawn: (worker, prompt) =>
+      call(
+        "POST",
+        "/workers/spawn",
+        `Failed to spawn ${worker.name}`,
+        spawnRequest(worker, prompt),
+      ),
+    followUp: async (worker, workerId, prompt) => {
+      await call("POST", "/workers/follow-up", `Failed to follow up ${worker.name}`, {
+        ...scope(worker, workerId),
+        prompt,
+        interrupt: false,
+      });
+    },
+    steer: async (worker, workerId) => {
+      if (!worker.steerPrompt) return;
+      await call("POST", "/workers/steer", `Failed to steer ${worker.name}`, {
+        ...scope(worker, workerId),
+        prompt: worker.steerPrompt,
+      });
+    },
+    close: async (worker, workerId) => {
+      await call(
+        "POST",
+        "/workers/close",
+        `Failed to close ${worker.name}`,
+        scope(worker, workerId),
+      );
+    },
+    waitForStatus: async (worker, workerId, statuses) => {
+      await waitForHttpWorkerStatus(info, worker.conversationId, workerId, statuses);
+    },
+    listWorkers: async (conversationId) => {
+      const data = await call<{ workers?: WorkerSummary[] }>(
+        "GET",
+        `/workers?conversation_id=${encodeURIComponent(conversationId)}`,
+        `Failed to list workers for ${conversationId}`,
+      );
+      return data.workers ?? [];
+    },
+  };
 }
