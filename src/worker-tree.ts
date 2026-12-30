@@ -88,7 +88,11 @@ function buildWorkerForest<T extends WorkerHierarchyNode>(workers: readonly T[])
 }
 
 function formatWorkerLine(worker: WorkerTreeEntry): string {
-  const details = [worker.status, worker.mode];
+  const details: string[] = [worker.status];
+  const mode = worker.mode.trim();
+  if (mode) {
+    details.push(mode);
+  }
   const model = worker.model?.trim() ?? "";
   const thoughtLevel = worker.thought_level?.trim() ?? "";
   if (model && thoughtLevel) {

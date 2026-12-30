@@ -116,6 +116,17 @@ describe("formatWorkerTree", () => {
         status: "error",
         mode: "auto",
       }),
+      makeWorker("w-5", {
+        name: "boot",
+        status: "starting",
+        mode: "",
+      }),
+      makeWorker("w-6", {
+        name: "boot-model",
+        status: "starting",
+        mode: "   ",
+        model: "gemini-helium",
+      }),
     ]);
 
     assert.equal(
@@ -125,6 +136,8 @@ describe("formatWorkerTree", () => {
         "beta (w-2) [idle, default, gemini-4-neon]",
         "gamma (w-3) [idle, plan, low]",
         "delta (w-4) [error, auto]",
+        "boot (w-5) [starting]",
+        "boot-model (w-6) [starting, gemini-helium]",
       ].join("\n"),
     );
   });
@@ -169,6 +182,13 @@ describe("formatWorkerTree", () => {
         model: "gemini-4-neon",
         thought_level: "high",
       }),
+      makeWorker("w-gc-3", {
+        name: "audit",
+        parent_worker_id: "w-c-2",
+        depth: 2,
+        status: "idle",
+        mode: "default",
+      }),
       makeWorker("w-root-2", {
         name: "solo",
         depth: 0,
@@ -185,6 +205,7 @@ describe("formatWorkerTree", () => {
         "│  ├─ visual (w-gc-1) [idle, default]",
         "│  └─ check (w-gc-2) [needs_permission, default]",
         "└─ review (w-c-2) [idle, default, gemini-4-neon/high]",
+        "   └─ audit (w-gc-3) [idle, default]",
         "solo (w-root-2) [idle, plan]",
       ].join("\n"),
     );
