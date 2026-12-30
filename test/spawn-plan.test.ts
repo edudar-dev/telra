@@ -133,6 +133,10 @@ describe("spawn plan", () => {
       () => planSpawn({ registry: registryWithParent(), maxSpawnDepth: 1 }, child),
       refusedWith("MAX_SPAWN_DEPTH_EXCEEDED"),
     );
+    // An invalid limit falls back to the default, which still allows the deepest level.
+    const secondDeepest = registryWithParent({ depth: DEFAULT_MAX_SPAWN_DEPTH - 1 });
+    const plan = planSpawn({ registry: secondDeepest, maxSpawnDepth: -1 }, child);
+    assert.equal(plan.depth, DEFAULT_MAX_SPAWN_DEPTH);
     const deepest = registryWithParent({ depth: DEFAULT_MAX_SPAWN_DEPTH });
     assert.throws(
       () => planSpawn({ registry: deepest, maxSpawnDepth: -1 }, child),
