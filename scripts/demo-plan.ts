@@ -34,7 +34,7 @@ interface PlannedTurn {
   behavior: DemoScenario["behavior"];
 }
 
-interface PlannedWorker {
+export interface PlannedWorker {
   conversationId: string;
   name: string;
   model: string;
