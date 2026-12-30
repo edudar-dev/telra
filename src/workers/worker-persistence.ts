@@ -1,6 +1,7 @@
 // Keeping the store up to date with the open workers and the messages to `main`.
 
 import type { MainInbox } from "./main-inbox.ts";
+import { endInterruptedWork, type InterruptionDeps, workerFromSaved } from "./restored-worker.ts";
 import { savedWorkerOf } from "./saved-worker.ts";
 import type { WorkerRegistry } from "./worker-registry.ts";
 import type { WorkerStore } from "./worker-store.ts";
@@ -23,9 +24,33 @@ export class WorkerPersistence {
   private savedSeqs = new Map<string, number>();
   private timer: NodeJS.Timeout | null = null;
   private stopped = false;
+  private restored = false;
 
   constructor(deps: WorkerPersistenceDeps) {
     this.deps = deps;
+  }
+
+  /** Brings back the saved workers and messages. Only the first call does anything. */
+  restore(interruption: InterruptionDeps): void {
+    if (this.restored) return;
+    const { store, registry, inbox } = this.deps;
+    const state = store.load();
+    this.restored = true;
+    inbox.restore(state.inbox.messages, state.inbox.deliveredIds);
+
+    const oldestFirst = [...state.workers].sort((a, b) =>
+      a.worker.createdAt.localeCompare(b.worker.createdAt),
+    );
+    const workers = oldestFirst.map(({ worker: saved, events }) => {
+      const worker = workerFromSaved(saved, events);
+      this.savedSeqs.set(worker.workerId, events.at(-1)?.seq ?? 0);
+      registry.add(worker);
+      return worker;
+    });
+    // Only once all are back, since ending one worker's work marks messages on others.
+    for (const worker of workers) {
+      endInterruptedWork(interruption, worker);
+    }
   }
 
   workerChanged(workerId: string): void {

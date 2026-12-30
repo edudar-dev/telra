@@ -24,6 +24,12 @@ export class MainInbox {
     return this.deliveredIds;
   }
 
+  /** Puts back what an earlier daemon saved. */
+  restore(messages: readonly MainInboxMessage[], deliveredIds: readonly string[]): void {
+    this.items = [...messages];
+    this.deliveredIds = new Set(deliveredIds);
+  }
+
   add(message: MainInboxMessage): void {
     this.items.push(message);
     this.onChange();
