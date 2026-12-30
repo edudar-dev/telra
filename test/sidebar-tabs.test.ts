@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { assembleSidebarHtml } from "../src/sidebar-html.ts";
-import { createSidebarHarness } from "./helpers/sidebar-harness.ts";
+import { createSidebarHarness, pollPayload, pollWorker } from "./helpers/sidebar-harness.ts";
 
 describe("Sidebar tab close button", () => {
   it("removes trailing #closeWorkerBtn from sidebar markup", () => {
@@ -17,51 +17,17 @@ describe("Sidebar tab close button", () => {
       hostContext: { theme: "dark" },
     });
 
-    harness.sendFromHost({
-      jsonrpc: "2.0",
-      method: "ui/notifications/tool-result",
-      params: {
-        structuredContent: {
-          conversation_id: "conv-tabs",
-          workers: [
-            {
-              worker_id: "w-1",
-              name: "alpha",
-              status: "idle",
-              model: "gemini-neon",
-              thought_level: "medium",
-              mode: "auto",
-              cwd: "/w",
-              last_seq: 1,
-            },
-            {
-              worker_id: "w-2",
-              name: "beta",
-              status: "closed",
-              model: "gemini-neon",
-              thought_level: "low",
-              mode: "auto",
-              cwd: "/w",
-              last_seq: 1,
-            },
-            {
-              worker_id: "w-3",
-              name: "gamma",
-              status: "running",
-              model: "gemini-neon",
-              thought_level: "high",
-              mode: "auto",
-              cwd: "/w",
-              last_seq: 1,
-            },
-          ],
-          active_worker_id: "w-2",
-          events: [],
-          pending_permissions: [],
-          next_seq: 1,
-        },
-      },
-    });
+    harness.sendToolResult(
+      pollPayload("conv-tabs", {
+        workers: [
+          pollWorker("w-1", "alpha", { cwd: "/w" }),
+          pollWorker("w-2", "beta", { status: "closed", thought_level: "low", cwd: "/w" }),
+          pollWorker("w-3", "gamma", { status: "running", thought_level: "high", cwd: "/w" }),
+        ],
+        active_worker_id: "w-2",
+        next_seq: 1,
+      }),
+    );
 
     const switcher = harness.elementsById.get("switcher") as {
       children: Array<{
@@ -104,41 +70,16 @@ describe("Sidebar tab close button", () => {
       hostContext: { theme: "dark" },
     });
 
-    harness.sendFromHost({
-      jsonrpc: "2.0",
-      method: "ui/notifications/tool-result",
-      params: {
-        structuredContent: {
-          conversation_id: "conv-close",
-          workers: [
-            {
-              worker_id: "w-1",
-              name: "alpha",
-              status: "idle",
-              model: "gemini-neon",
-              thought_level: "medium",
-              mode: "auto",
-              cwd: "/w",
-              last_seq: 1,
-            },
-            {
-              worker_id: "w-2",
-              name: "beta",
-              status: "idle",
-              model: "gemini-neon",
-              thought_level: "low",
-              mode: "auto",
-              cwd: "/w",
-              last_seq: 1,
-            },
-          ],
-          active_worker_id: "w-1",
-          events: [],
-          pending_permissions: [],
-          next_seq: 1,
-        },
-      },
-    });
+    harness.sendToolResult(
+      pollPayload("conv-close", {
+        workers: [
+          pollWorker("w-1", "alpha", { cwd: "/w" }),
+          pollWorker("w-2", "beta", { thought_level: "low", cwd: "/w" }),
+        ],
+        active_worker_id: "w-1",
+        next_seq: 1,
+      }),
+    );
 
     const switcher = harness.elementsById.get("switcher") as {
       children: Array<{
@@ -203,41 +144,16 @@ describe("Sidebar tab close button", () => {
       hostContext: { theme: "dark" },
     });
 
-    harness.sendFromHost({
-      jsonrpc: "2.0",
-      method: "ui/notifications/tool-result",
-      params: {
-        structuredContent: {
-          conversation_id: "conv-inactive-close",
-          workers: [
-            {
-              worker_id: "w-1",
-              name: "alpha",
-              status: "idle",
-              model: "gemini-neon",
-              thought_level: "medium",
-              mode: "auto",
-              cwd: "/w",
-              last_seq: 1,
-            },
-            {
-              worker_id: "w-2",
-              name: "beta",
-              status: "idle",
-              model: "gemini-neon",
-              thought_level: "low",
-              mode: "auto",
-              cwd: "/w",
-              last_seq: 1,
-            },
-          ],
-          active_worker_id: "w-1",
-          events: [],
-          pending_permissions: [],
-          next_seq: 1,
-        },
-      },
-    });
+    harness.sendToolResult(
+      pollPayload("conv-inactive-close", {
+        workers: [
+          pollWorker("w-1", "alpha", { cwd: "/w" }),
+          pollWorker("w-2", "beta", { thought_level: "low", cwd: "/w" }),
+        ],
+        active_worker_id: "w-1",
+        next_seq: 1,
+      }),
+    );
 
     const switcher = harness.elementsById.get("switcher") as {
       children: Array<{
@@ -303,26 +219,13 @@ describe("Sidebar tab close button", () => {
         structuredContent: {
           conversation_id: "conv-closed-poll",
           workers: [
-            {
-              worker_id: "w-closed",
-              name: "old",
+            pollWorker("w-closed", "old", {
               status: "closed",
-              model: "gemini-neon",
               thought_level: "low",
-              mode: "auto",
               cwd: "/w",
               last_seq: 99,
-            },
-            {
-              worker_id: "w-open",
-              name: "live",
-              status: "idle",
-              model: "gemini-neon",
-              thought_level: "medium",
-              mode: "auto",
-              cwd: "/w",
-              last_seq: 1,
-            },
+            }),
+            pollWorker("w-open", "live", { cwd: "/w" }),
           ],
           active_worker_id: "w-closed",
           events: [{ seq: 99, type: "assistant_chunk", text: "STALE_CLOSED_TEXT" }],
@@ -479,18 +382,7 @@ describe("polling error handling and stale status", () => {
     harness.respond(firstPoll.id, {
       structuredContent: {
         conversation_id: "conv-stale",
-        workers: [
-          {
-            worker_id: "w-1",
-            name: "reviewer",
-            status: "running",
-            model: "gemini-neon",
-            thought_level: "medium",
-            mode: "auto",
-            cwd: "/w",
-            last_seq: 1,
-          },
-        ],
+        workers: [pollWorker("w-1", "reviewer", { status: "running", cwd: "/w" })],
         active_worker_id: "w-1",
         events: [
           {
@@ -597,18 +489,7 @@ describe("polling error handling and stale status", () => {
     harness.respond(recoveryPoll.id, {
       structuredContent: {
         conversation_id: "conv-stale",
-        workers: [
-          {
-            worker_id: "w-1",
-            name: "reviewer",
-            status: "idle",
-            model: "gemini-neon",
-            thought_level: "medium",
-            mode: "auto",
-            cwd: "/w",
-            last_seq: 2,
-          },
-        ],
+        workers: [pollWorker("w-1", "reviewer", { cwd: "/w", last_seq: 2 })],
         active_worker_id: "w-1",
         events: [
           {
