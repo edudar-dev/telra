@@ -4,12 +4,13 @@ import { jsonByteLength } from "../src/event-limits.ts";
 import { MAX_CLOSED_WORKER_ENTRIES, MAX_EVENT_FIELD_BYTES, WorkerError } from "../src/types.ts";
 import { WorkerManager } from "../src/worker-manager.ts";
 import type { WorkerRecord } from "../src/worker-record.ts";
+import type { WorkerRegistry } from "../src/worker-registry.ts";
 import { emitMockSessionUpdate } from "./helpers/session-update.ts";
 import { createManager, MOCK_ACP, waitForStatus } from "./helpers/worker-test-utils.ts";
 
 function getWorkerRecord(manager: WorkerManager, workerId: string): WorkerRecord {
-  const workers = (manager as unknown as { workers: Map<string, WorkerRecord> }).workers;
-  const record = workers.get(workerId);
+  const { registry } = manager as unknown as { registry: WorkerRegistry };
+  const record = registry.workers.get(workerId);
   assert.ok(record, `expected WorkerRecord for ${workerId}`);
   return record;
 }
