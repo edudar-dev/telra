@@ -10,6 +10,7 @@ import type { WorkerManager } from "../src/worker-manager.ts";
 import type { DemoScenario } from "./demo-acp-server.ts";
 import { parseArgs, type SeedCliOptions } from "./demo-args.ts";
 import { buildDemoPlan, type TargetState } from "./demo-plan.ts";
+import { delay, waitForHttpWorkerStatus, waitForWorkerStatus } from "./demo-targets.ts";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DEMO_ACP_SCRIPT = path.join(__dirname, "demo-acp-server.ts");
@@ -37,38 +38,6 @@ export interface SeedSummary {
     conversation_id: string;
     workers: SeededWorkerInfo[];
   }>;
-}
-
-function waitForWorkerStatus(
-  manager: WorkerManager,
-  workerId: string,
-  targets: readonly WorkerStatus[],
-  timeoutMs = 5_000,
-): Promise<WorkerStatus> {
-  const current = manager.listWorkers().find((w) => w.worker_id === workerId)?.status;
-  if (current && targets.includes(current)) {
-    return Promise.resolve(current);
-  }
-  return new Promise((resolve) => {
-    const timer = setTimeout(() => {
-      manager.off("worker_status", onStatus);
-      const fallback =
-        manager.listWorkers().find((w) => w.worker_id === workerId)?.status ?? "running";
-      resolve(fallback);
-    }, timeoutMs);
-    const onStatus = (id: string, status: WorkerStatus) => {
-      if (id === workerId && targets.includes(status)) {
-        clearTimeout(timer);
-        manager.off("worker_status", onStatus);
-        resolve(status);
-      }
-    };
-    manager.on("worker_status", onStatus);
-  });
-}
-
-async function delay(ms: number): Promise<void> {
-  await new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 async function stopExistingDaemonIfNeeded(runtimeDir: string, replace: boolean): Promise<void> {
@@ -200,31 +169,6 @@ async function seedDirectly(
 
 function getDemoScenariosPath(runtimeDir: string): string {
   return path.join(runtimeDir, "demo-scenarios.json");
-}
-
-async function waitForHttpWorkerStatus(
-  info: NonNullable<ReturnType<typeof readRuntimeInfo>>,
-  conversationId: string,
-  workerId: string,
-  targets: readonly WorkerStatus[],
-  timeoutMs = 5_000,
-): Promise<WorkerStatus> {
-  const deadline = Date.now() + timeoutMs;
-  let lastStatus: WorkerStatus = "running";
-  while (Date.now() < deadline) {
-    const listRes = await daemonHttpRequest<{ workers: WorkerSummary[] }>(
-      info,
-      "GET",
-      `/workers?conversation_id=${encodeURIComponent(conversationId)}`,
-    );
-    const match = listRes.data.workers?.find((item) => item.worker_id === workerId);
-    if (match) {
-      lastStatus = match.status;
-      if (targets.includes(match.status)) return match.status;
-    }
-    await delay(60);
-  }
-  return lastStatus;
 }
 
 async function seedViaHttp(
