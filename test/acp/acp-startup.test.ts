@@ -7,8 +7,13 @@ import { AcpClient } from "../../src/acp/acp-client.ts";
 import { AcpJsonRpcError } from "../../src/acp/acp-messages.ts";
 import { WorkerManager } from "../../src/workers/worker-manager.ts";
 
-async function waitForMicrotasks(): Promise<void> {
-  await new Promise((resolve) => setTimeout(resolve, 25));
+async function waitForEvent(logPath: string, event: string, timeoutMs = 5_000): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (readEventLog(logPath).some((entry) => entry.event === event)) return;
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+  throw new Error(`Timed out waiting for "${event}" event in ${logPath}`);
 }
 
 function createSlowInitServerScript(logPath: string, delayMs: number): string {
@@ -38,6 +43,9 @@ rl.on("line", (line) => {
       .split("\\n")
       .map((l) => JSON.parse(l))
       .filter((e) => e.event === "initialize").length;
+    if (mode === "hold-first" && count === 1) {
+      return;
+    }
     setTimeout(() => {
       if (mode === "fail-first-rpc" && count === 1) {
         process.stdout.write(JSON.stringify({
@@ -248,15 +256,16 @@ describe("AcpClient concurrent ensureStarted()", () => {
     const client = new AcpClient({
       command: process.execPath,
       args: ["-e", createSlowInitServerScript(logPath, 150)],
+      env: { ...process.env, TEST_INIT_MODE: "hold-first" },
     });
 
     try {
       const first = client.ensureStarted();
-      await waitForMicrotasks();
+      await waitForEvent(logPath, "initialize");
       const closePromise = client.close();
       const second = client.ensureStarted();
 
-      await Promise.all([first.catch(() => {}), closePromise, second]);
+      await Promise.all([assert.rejects(first, /ACP client closed/), closePromise, second]);
 
       const events = readEventLog(logPath);
       const starts = events.filter((e) => e.event === "start");
