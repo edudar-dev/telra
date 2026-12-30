@@ -258,15 +258,23 @@ test.describe("Telra sidebar stream updates", () => {
       await expect
         .poll(async () => {
           const cardBox = await locator.boundingBox();
-          const streamBox = await stream.boundingBox();
-          if (!cardBox || !streamBox) return null;
+          const streamMetrics = await stream.evaluate((el) => {
+            const style = getComputedStyle(el);
+            const padLeft = Number.parseFloat(style.paddingLeft);
+            const padRight = Number.parseFloat(style.paddingRight);
+            const rect = el.getBoundingClientRect();
+            return {
+              right: rect.right - padRight,
+              contentWidth: el.clientWidth - padLeft - padRight,
+            };
+          });
+          if (!cardBox) return null;
           return {
-            rightAligned:
-              Math.abs(cardBox.x + cardBox.width - (streamBox.x + streamBox.width)) <= 24,
-            narrowerThanStream: cardBox.width <= streamBox.width * 0.86,
+            rightAligned: Math.abs(cardBox.x + cardBox.width - streamMetrics.right) <= 1,
+            widthIs80Pct: Math.abs(cardBox.width / streamMetrics.contentWidth - 0.8) <= 0.02,
           };
         })
-        .toEqual({ rightAligned: true, narrowerThanStream: true });
+        .toEqual({ rightAligned: true, widthIs80Pct: true });
     }
 
     // Expand work group to verify thought, tool call (deduped), and inline diff rendering

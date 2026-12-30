@@ -12,8 +12,11 @@ describe("sidebar peer messages", () => {
       html,
       /\.msg-card\.peer\.peer-delivered,\s*\.msg-card\.peer\.peer-received\s*\{[^}]*var\(--success-bg\)/s,
     );
-    assert.match(html, /\.msg-card\.peer\.peer-received\s*\{[^}]*align-self:\s*flex-end/s);
-    assert.match(html, /\.steer-divider\s*\{[^}]*align-self:\s*flex-end/s);
+    assert.match(
+      html,
+      /\.msg-card\.peer\.peer-received\s*\{[^}]*align-self:\s*flex-end;[^}]*width:\s*80%/s,
+    );
+    assert.match(html, /\.steer-divider\s*\{[^}]*align-self:\s*flex-end;[^}]*width:\s*80%/s);
     assert.match(html, /\.msg-card\.peer\.peer-blocked\s*\{[^}]*var\(--danger-bg\)/s);
 
     const harness = createSidebarHarness();
