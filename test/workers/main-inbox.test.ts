@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { createManager, delay, waitForStatus } from "../helpers/worker-test-utils.ts";
 
+const SHORT_WAIT_SEC = 0.1;
+
 describe("main inbox wakeup delivery", () => {
   it("populates sender_name, marks delivered_to_waiter only when consumed by a waiter, and scopes ackMainMessages", async () => {
     const manager = createManager();
@@ -72,6 +74,38 @@ describe("main inbox wakeup delivery", () => {
 
       // conv-wake-b message remains untouched
       assert.equal(manager.pollEvents(undefined, 0, "conv-wake-b").main_messages.length, 1);
+    } finally {
+      await manager.shutdown();
+    }
+  });
+
+  it("returns each queued message to only one wait", async () => {
+    const manager = createManager();
+    try {
+      const conv = "conv-consecutive-waits";
+      const worker = await manager.spawnWorker({
+        conversation_id: conv,
+        name: "impl",
+        prompt: "ready",
+      });
+      await waitForStatus(manager, worker.worker_id, "idle");
+      const first = await manager.handlePostMessage(worker.worker_id, "main", "first");
+      const second = await manager.handlePostMessage(worker.worker_id, "main", "second");
+
+      const wait = () =>
+        manager.waitForEvent({
+          conversationId: conv,
+          mode: "until_message",
+          timeoutSec: SHORT_WAIT_SEC,
+        });
+      assert.equal((await wait()).message?.id, first.message_id);
+      assert.equal((await wait()).message?.id, second.message_id);
+      assert.equal((await wait()).reason, "timeout");
+
+      // Delivered messages stay queued until acknowledged, without masking worker state
+      assert.equal(manager.getMainMessages(false, conv).length, 2);
+      const idle = await manager.waitForEvent({ conversationId: conv, timeoutSec: SHORT_WAIT_SEC });
+      assert.equal(idle.reason, "worker_idle");
     } finally {
       await manager.shutdown();
     }

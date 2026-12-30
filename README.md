@@ -60,7 +60,8 @@ a sidebar UI similar to the swarm plugin, if that fits your workflow.
 - **Quiet CLI waiter (`bin/telra-ctl`):** Blocks on `telra-ctl wait` (`--any`,
   `--until-message`, or `--all-idle`) until the target condition is met, a watched
   worker errors, or a worker sends a message to `"main"`, returning compact JSON
-  (exit `124` on timeout).
+  (exit `124` on timeout). A queued message that one wait has returned is not returned
+  again by later waits.
 
 ## Screenshots
 
