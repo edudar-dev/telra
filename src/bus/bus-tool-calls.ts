@@ -54,7 +54,8 @@ export interface LoopbackMcpHandlers {
 export interface BusToolResult {
   isError?: true;
   content: { type: "text"; text: string }[];
-  structuredContent: object;
+  /** Absent from a failure, whose body would not match the tool's output schema. */
+  structuredContent?: object;
 }
 
 /** The connection a call arrived on, as far as a tool depends on it. */
@@ -77,7 +78,7 @@ function toolResult(structuredContent: object, text: unknown = structuredContent
 }
 
 function errorResult(payload: object): BusToolResult {
-  return { isError: true, ...toolResult(payload) };
+  return { isError: true, content: [{ type: "text", text: JSON.stringify(payload) }] };
 }
 
 function structuredError(
@@ -110,7 +111,8 @@ async function postMessage(
 ): Promise<BusToolResult> {
   const recipient = requireNonBlank(args, "recipient").trim();
   const outcome = await handlers.postMessage(callerWorkerId, recipient, args.body as string);
-  return outcome.ok ? toolResult(outcome) : errorResult(outcome);
+  // A refusal has the shape of the tool's result, so it stays structured.
+  return outcome.ok ? toolResult(outcome) : { isError: true, ...toolResult(outcome) };
 }
 
 /** Closes a worker that no caller is left to hear about. */

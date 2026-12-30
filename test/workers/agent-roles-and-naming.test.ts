@@ -6,7 +6,7 @@ import { describe, it } from "node:test";
 import { loadAgentRole, stripYamlFrontmatter } from "../../src/workers/agent-roles.ts";
 import { startDaemon } from "../../src/daemon.ts";
 import { WorkerError } from "../../src/types.ts";
-import { createManager, MOCK_ACP, waitForStatus } from "../helpers/worker-test-utils.ts";
+import { createManager, MOCK_ACP, waitForStatus, errorOf } from "../helpers/worker-test-utils.ts";
 
 describe("agent role loading and frontmatter stripping", () => {
   it("strips leading YAML frontmatter (LF, CRLF, BOM, empty) while preserving markdown rules", () => {
@@ -245,9 +245,9 @@ describe("spawn_worker agent role injection and unique active naming", () => {
           .getWorkerResult(parent.worker_id, undefined, "conv-bus-role")
           .final_message.split("\n\n")
           .at(-1) ?? "",
-      ) as { result?: { isError?: boolean; structuredContent?: { error?: { code?: string } } } };
+      ) as { result?: { isError?: boolean; content?: { text: string }[] } };
       assert.equal(rpcMissing.result?.isError, true);
-      assert.equal(rpcMissing.result?.structuredContent?.error?.code, "AGENT_NOT_FOUND");
+      assert.equal(errorOf(rpcMissing.result)?.code, "AGENT_NOT_FOUND");
     } finally {
       await daemon.close();
       fs.rmSync(agentsDir, { recursive: true, force: true });

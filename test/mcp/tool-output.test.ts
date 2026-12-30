@@ -74,3 +74,20 @@ describe("telra_bus results", () => {
     }
   });
 });
+
+describe("failed telra_bus calls", () => {
+  // Clients check any structuredContent against the schema, even on an error.
+  it("carry the error as text alone", async () => {
+    const manager = createManager();
+    try {
+      const caller = await spawn(manager, "ready", "idle");
+      const rpc = await runBusCall(manager, caller, CONVERSATION, "close_worker", {
+        worker_id: "missing",
+      });
+      assert.equal(rpc.result?.isError, true);
+      assert.equal(rpc.result?.structuredContent, undefined);
+    } finally {
+      await manager.shutdown();
+    }
+  });
+});

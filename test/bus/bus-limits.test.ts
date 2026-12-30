@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
 import type { WorkerManager } from "../../src/workers/worker-manager.ts";
-import { createManager, runBusCall, waitForStatus } from "../helpers/worker-test-utils.ts";
+import { createManager, runBusCall, waitForStatus, errorOf } from "../helpers/worker-test-utils.ts";
 
 const CONVERSATION = "conv-limits";
 
@@ -28,7 +28,7 @@ async function errorCode(
   args: Record<string, unknown>,
 ): Promise<string | undefined> {
   const rpc = await runBusCall(manager, callerId, CONVERSATION, tool, args);
-  return (rpc.result?.structuredContent?.error as { code?: string } | undefined)?.code;
+  return errorOf(rpc.result)?.code;
 }
 
 /** Peer messages `workerId` received, as their text. */

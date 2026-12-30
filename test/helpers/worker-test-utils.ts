@@ -81,10 +81,17 @@ export interface RpcResponse {
   };
 }
 
+/** A failed tool result's error, which travels as JSON text. */
+export function errorOf(
+  result: { content?: { text?: string }[] } | undefined,
+): { code?: string; message?: string; details?: Record<string, unknown> } | undefined {
+  return JSON.parse(result?.content?.[0]?.text ?? "{}").error;
+}
+
 export function getErrorInfo(res: RpcResponse | undefined): { code?: string; message: string } {
   assert.ok(res?.result, `expected tool result, got ${JSON.stringify(res)}`);
   assert.equal(res.result.isError, true, `expected isError: true, got ${JSON.stringify(res)}`);
-  const err = res.result.structuredContent?.error;
+  const err = errorOf(res.result);
   return { code: err?.code, message: err?.message ?? "" };
 }
 
