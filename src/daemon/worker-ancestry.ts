@@ -1,12 +1,14 @@
-import { execFileSync } from "node:child_process";
+import { execFile } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
+import { promisify } from "node:util";
 import { daemonHttpRequest } from "./daemon-client.ts";
 import { isProcessAlive } from "./file-lock.ts";
 import { readRuntimeInfo } from "./runtime.ts";
 
 const DAEMON_PROBE_TIMEOUT_MS = 5_000;
 const PROCESS_LIST_TIMEOUT_MS = 10_000;
+const execFileAsync = promisify(execFile);
 
 export interface WorkerCheckOptions {
   /** Where the daemon's runtime file is; the default location when absent. */
@@ -16,7 +18,7 @@ export interface WorkerCheckOptions {
 }
 
 /** Every process's parent, as `pid ppid` lines. */
-function listProcessParents(timeoutMs: number): string {
+async function readProcessTable(timeoutMs: number): Promise<string> {
   const options = {
     encoding: "utf8",
     timeout: timeoutMs,
@@ -30,18 +32,27 @@ function listProcessParents(timeoutMs: number): string {
     );
     const script =
       'Get-CimInstance Win32_Process | ForEach-Object { "$($_.ProcessId) $($_.ParentProcessId)" }';
-    return execFileSync(powershell, ["-NoProfile", "-Command", script], options);
+    return (await execFileAsync(powershell, ["-NoProfile", "-Command", script], options)).stdout;
   }
   const ps = fs.existsSync("/bin/ps") ? "/bin/ps" : "/usr/bin/ps";
-  return execFileSync(ps, ["-A", "-o", "pid=,ppid="], options);
+  return (await execFileAsync(ps, ["-A", "-o", "pid=,ppid="], options)).stdout;
 }
 
-function ancestorPids(listTimeoutMs: number): Set<number> {
+/**
+ * Every process's parent, by pid. Asynchronous, so that pooled daemon connections are
+ * seen to close while a slow listing runs.
+ */
+export async function listProcessParents(timeoutMs: number): Promise<Map<number, number>> {
   const parents = new Map<number, number>();
-  for (const line of listProcessParents(listTimeoutMs).split("\n")) {
+  for (const line of (await readProcessTable(timeoutMs)).split("\n")) {
     const [pid, parent] = line.trim().split(/\s+/).map(Number);
     if (pid && parent) parents.set(pid, parent);
   }
+  return parents;
+}
+
+async function ancestorPids(listTimeoutMs: number): Promise<Set<number>> {
+  const parents = await listProcessParents(listTimeoutMs);
   const ancestors = new Set<number>();
   // Stops on a cycle, which reused pids can produce on Windows.
   for (let pid = process.ppid; pid > 1 && !ancestors.has(pid); pid = parents.get(pid) ?? 0) {
@@ -86,7 +97,7 @@ export async function isStartedByWorker({
 }: WorkerCheckOptions = {}): Promise<boolean> {
   try {
     const rootPid = await findWorkerRootPid(runtimeDir, probeTimeoutMs);
-    return rootPid !== null && ancestorPids(listTimeoutMs).has(rootPid);
+    return rootPid !== null && (await ancestorPids(listTimeoutMs)).has(rootPid);
   } catch (err) {
     process.stderr.write(`Telra: cannot rule out a worker, assuming one: ${err}\n`);
     return true;
