@@ -3,6 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 
 const STALE_CORRUPT_LOCK_MS = 2_000;
+const IDENTITY_LENGTH = 16;
 /** Allows for the wall clock having been moved since the machine booted. */
 const BOOT_TIME_TOLERANCE_MS = 60_000;
 
@@ -52,26 +53,35 @@ function predatesBoot(info: FileLockInfo, now: number): boolean {
   return Date.parse(info.createdAt) < now - os.uptime() * 1000 - BOOT_TIME_TOLERANCE_MS;
 }
 
-export function inspectLockFile(lockPath: string, now = Date.now()): LockFileState {
+interface LockFileExamination {
+  state: LockFileState;
+  /** Tells this stale lock apart from any other that has been at the same path. */
+  identity?: string;
+}
+
+function examineLockFile(lockPath: string, now = Date.now()): LockFileExamination {
   let fd: number;
   try {
     fd = fs.openSync(lockPath, "r");
   } catch (err) {
     const code = (err as NodeJS.ErrnoException | undefined)?.code;
-    if (code === "ENOENT") return "missing";
-    return "live";
+    if (code === "ENOENT") return { state: "missing" };
+    return { state: "live" };
   }
   try {
     const stat = fs.fstatSync(fd);
     const raw = fs.readFileSync(fd, "utf8");
     const info = parseLockFileContents(raw);
-    if (info) {
-      return isProcessAlive(info.pid) && !predatesBoot(info, now) ? "live" : "stale";
-    }
     // Empty or unparseable lock file: give a fresh creator time to finish writing.
-    return now - stat.mtimeMs >= STALE_CORRUPT_LOCK_MS ? "stale" : "live";
+    const stale = info
+      ? !isProcessAlive(info.pid) || predatesBoot(info, now)
+      : now - stat.mtimeMs >= STALE_CORRUPT_LOCK_MS;
+    if (!stale) return { state: "live" };
+    // The time tells apart empty files, which have the same contents.
+    const identity = crypto.createHash("sha256").update(`${stat.mtimeMs}|${raw}`);
+    return { state: "stale", identity: identity.digest("hex").slice(0, IDENTITY_LENGTH) };
   } catch {
-    return "live";
+    return { state: "live" };
   } finally {
     try {
       fs.closeSync(fd);
@@ -79,6 +89,10 @@ export function inspectLockFile(lockPath: string, now = Date.now()): LockFileSta
       // Ignore close error.
     }
   }
+}
+
+export function inspectLockFile(lockPath: string, now = Date.now()): LockFileState {
+  return examineLockFile(lockPath, now).state;
 }
 
 export function isLockFileStale(lockPath: string, now = Date.now()): boolean {
@@ -147,48 +161,52 @@ function tryOpenLock(lockPath: string): FileLockHandle | null {
   };
 }
 
-function tryAcquireReclaimGuard(reclaimPath: string): FileLockHandle | null {
-  const direct = tryOpenLock(reclaimPath);
-  if (direct) return direct;
-  const state = inspectLockFile(reclaimPath);
-  if (state === "missing") {
-    return tryOpenLock(reclaimPath);
+interface ReclaimGuard {
+  handle: FileLockHandle;
+  /** Guards for the same stale lock whose holders died. */
+  abandoned: string[];
+}
+
+/**
+ * The right to remove one particular stale lock. A guard is named after that lock, so it
+ * cannot be used against a later one. A guard whose holder died is passed over, not
+ * removed: removing it could take away one that another starter had just made there.
+ */
+function tryAcquireReclaimGuard(lockPath: string, identity: string): ReclaimGuard | null {
+  const abandoned: string[] = [];
+  while (true) {
+    const guardPath = `${lockPath}.reclaim-${identity}-${abandoned.length}`;
+    const handle = tryOpenLock(guardPath);
+    if (handle) return { handle, abandoned };
+    if (inspectLockFile(guardPath) !== "stale") return null;
+    abandoned.push(guardPath);
   }
-  if (state === "stale") {
-    try {
-      fs.unlinkSync(reclaimPath);
-    } catch {
-      // Another reclaimer may have already removed it.
-    }
-    return tryOpenLock(reclaimPath);
-  }
-  return null;
 }
 
 export function tryAcquireFileLock(lockPath: string): FileLockHandle | null {
   const direct = tryOpenLock(lockPath);
   if (direct) return direct;
 
-  const state = inspectLockFile(lockPath);
-  if (state === "missing") {
+  const found = examineLockFile(lockPath);
+  if (found.state === "missing") {
     return tryOpenLock(lockPath);
   }
-  if (state === "live") {
+  if (!found.identity) {
     return null;
   }
 
-  const reclaimPath = `${lockPath}.reclaim`;
-  const reclaim = tryAcquireReclaimGuard(reclaimPath);
-  if (!reclaim) {
+  const guard = tryAcquireReclaimGuard(lockPath, found.identity);
+  if (!guard) {
     return null;
   }
 
   try {
-    const recheck = inspectLockFile(lockPath);
-    if (recheck === "missing") {
+    const recheck = examineLockFile(lockPath);
+    if (recheck.state === "missing") {
       return tryOpenLock(lockPath);
     }
-    if (recheck === "live") {
+    // Someone else reclaimed it first; what is there now needs a guard of its own.
+    if (recheck.identity !== found.identity) {
       return null;
     }
     try {
@@ -197,9 +215,14 @@ export function tryAcquireFileLock(lockPath: string): FileLockHandle | null {
       const code = (err as NodeJS.ErrnoException | undefined)?.code;
       if (code !== "ENOENT") throw err;
     }
-    return tryOpenLock(lockPath);
+    const lock = tryOpenLock(lockPath);
+    // Safe only now that the lock they guard is gone for good.
+    if (lock) {
+      for (const guardPath of guard.abandoned) fs.rmSync(guardPath, { force: true });
+    }
+    return lock;
   } finally {
-    reclaim.release();
+    guard.handle.release();
   }
 }
 

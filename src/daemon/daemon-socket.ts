@@ -20,13 +20,12 @@ function getOtherDaemonPid(runtimeDir: string): number | undefined {
 
 export async function acquireDaemonLock(runtimeDir: string): Promise<FileLockHandle> {
   const lockPath = getDaemonLockPath(runtimeDir);
-  const reclaimPath = `${lockPath}.reclaim`;
   const deadline = Date.now() + 1_000;
   while (true) {
     const lock = tryAcquireFileLock(lockPath);
     if (lock) return lock;
-    // Wait briefly when a lock is missing/stale or actively being reclaimed by another starter.
-    if (Date.now() < deadline && (!isLiveLockHeld(lockPath) || isLiveLockHeld(reclaimPath))) {
+    // Wait briefly while a lock is missing or stale: another starter may be reclaiming it.
+    if (Date.now() < deadline && !isLiveLockHeld(lockPath)) {
       await new Promise((r) => setTimeout(r, 20));
       continue;
     }

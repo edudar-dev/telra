@@ -283,9 +283,7 @@ describe("daemon startup concurrency and locking", () => {
         createdAt: new Date(Date.now() - 10_000).toISOString(),
       });
       fs.writeFileSync(getDaemonLockPath(runtimeDir), staleLock, { mode: 0o600 });
-      fs.writeFileSync(`${getDaemonLockPath(runtimeDir)}.reclaim`, staleLock, { mode: 0o600 });
       fs.writeFileSync(getDaemonStartLockPath(runtimeDir), staleLock, { mode: 0o600 });
-      fs.writeFileSync(`${getDaemonStartLockPath(runtimeDir)}.reclaim`, staleLock, { mode: 0o600 });
 
       if (process.platform !== "win32") {
         // Spawn a child that listens on d.sock, then SIGKILL it so the dead socket file remains.
@@ -353,15 +351,14 @@ describe("daemon startup concurrency and locking", () => {
         createdAt: new Date(Date.now() - 10_000).toISOString(),
       });
       fs.writeFileSync(getDaemonLockPath(runtimeDir), staleLock, { mode: 0o600 });
-      fs.writeFileSync(`${getDaemonLockPath(runtimeDir)}.reclaim`, staleLock, { mode: 0o600 });
       fs.writeFileSync(getDaemonStartLockPath(runtimeDir), staleLock, { mode: 0o600 });
-      fs.writeFileSync(`${getDaemonStartLockPath(runtimeDir)}.reclaim`, staleLock, { mode: 0o600 });
 
       const info = await ensureDaemonRunning({ runtimeDir, startupTimeoutMs: 10_000 });
       assert.equal((await probeDaemonHealth(info)).healthy, true);
       assert.equal(readLockFile(getDaemonLockPath(runtimeDir))?.pid, info.pid);
       assert.equal(fs.existsSync(getDaemonStartLockPath(runtimeDir)), false);
-      assert.equal(fs.existsSync(`${getDaemonStartLockPath(runtimeDir)}.reclaim`), false);
+      const guards = fs.readdirSync(runtimeDir).filter((name) => name.includes(".reclaim"));
+      assert.deepEqual(guards, []);
     } finally {
       await stopDaemonSafely(runtimeDir);
     }

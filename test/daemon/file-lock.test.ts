@@ -1,0 +1,102 @@
+import assert from "node:assert/strict";
+import { once } from "node:events";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { describe, it } from "node:test";
+import { Worker } from "node:worker_threads";
+import { tryAcquireFileLock } from "../../src/daemon/file-lock.ts";
+
+const STARTER = new URL("../helpers/paused-lock-starter.ts", import.meta.url);
+const DEAD_PID = 2 ** 30;
+
+type StarterReport = { removing: string } | { acquired: boolean };
+
+/** A starter in its own thread that runs only while this test lets it. */
+function pausedStarter(lockPath: string) {
+  const turn = new Int32Array(new SharedArrayBuffer(Int32Array.BYTES_PER_ELEMENT));
+  const worker = new Worker(STARTER, { workerData: { lockPath, turn } });
+  const nextReport = async (): Promise<StarterReport> => (await once(worker, "message"))[0];
+  let latest = nextReport();
+  const resume = () => {
+    latest = nextReport();
+    Atomics.add(turn, 0, 1);
+    Atomics.notify(turn, 0);
+  };
+  return {
+    /** Runs until it is about to remove `target`, or has finished. */
+    async runUntilRemoving(target: string): Promise<void> {
+      let report = await latest;
+      while ("removing" in report && report.removing !== target) {
+        resume();
+        report = await latest;
+      }
+    },
+    async finish(): Promise<boolean> {
+      let report = await latest;
+      while ("removing" in report) {
+        resume();
+        report = await latest;
+      }
+      return report.acquired;
+    },
+    stop: () => worker.terminate(),
+  };
+}
+
+function writeStaleLock(lockPath: string): void {
+  const createdAt = new Date().toISOString();
+  fs.writeFileSync(lockPath, JSON.stringify({ pid: DEAD_PID, token: "stale", createdAt }));
+}
+
+describe("file lock", () => {
+  // A starter that crashed while reclaiming leaves a stale guard beside the stale lock.
+  it("gives a stale lock to one of two starters that both find a stale reclaim guard", async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "telra-lock-"));
+    const lockPath = path.join(dir, "daemon.lock");
+    const guardPath = `${lockPath}.reclaim`;
+    writeStaleLock(lockPath);
+    writeStaleLock(guardPath);
+    const starters: ReturnType<typeof pausedStarter>[] = [];
+    try {
+      const late = pausedStarter(lockPath);
+      starters.push(late);
+      await late.runUntilRemoving(guardPath);
+
+      const early = pausedStarter(lockPath);
+      starters.push(early);
+      await early.runUntilRemoving(lockPath);
+
+      await late.runUntilRemoving(lockPath);
+      const winners = [await early.finish(), await late.finish()].filter(Boolean);
+      assert.equal(winners.length, 1);
+    } finally {
+      await Promise.all(starters.map((s) => s.stop()));
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("reclaims a stale lock although an earlier reclaimer died part way", async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "telra-lock-"));
+    const lockPath = path.join(dir, "daemon.lock");
+    writeStaleLock(lockPath);
+    const starter = pausedStarter(lockPath);
+    try {
+      await starter.runUntilRemoving(lockPath);
+      await starter.stop();
+      // Whatever it left beside the lock now belongs to a process that is gone.
+      for (const name of fs.readdirSync(dir)) {
+        const left = path.join(dir, name);
+        if (left !== lockPath) writeStaleLock(left);
+      }
+
+      const lock = tryAcquireFileLock(lockPath);
+      assert.ok(lock, "expected the abandoned reclaim not to block a new one");
+      assert.deepEqual(fs.readdirSync(dir), ["daemon.lock"]);
+      lock.release();
+    } finally {
+      await starter.stop();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
