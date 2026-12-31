@@ -368,6 +368,14 @@ details[open] > summary .chevron {
   overflow-wrap: anywhere;
 }
 
+/* A request answered by one of the worker's rules. */
+.auto-approval {
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--text-tertiary);
+  overflow-wrap: anywhere;
+}
+
 /* Tool Rows — quiet native step rows like Antigravity */
 details.tool {
   border: 1px solid transparent;

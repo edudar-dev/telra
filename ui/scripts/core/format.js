@@ -206,6 +206,25 @@ function ensurePermanentLabel(rawName, fallback) {
   return PERMANENT_LABEL_RE.test(rawName) ? rawName : `${rawName} (always)`;
 }
 
+// Telra's own trust, offered by the daemon. It ends with the worker, unlike agy's "always".
+function workerRuleChoice(rule) {
+  if (!rule) return null;
+  // Permanent, so that it is never the choice selected before the user picks one.
+  const choice = {
+    key: "worker-rule",
+    decision: "allow_worker",
+    kind: "allow_worker",
+    permanent: true,
+  };
+  if (rule.kind !== "tool") return { ...choice, label: "Yes, always allow for this worker" };
+  return {
+    ...choice,
+    label: "Yes, always allow ",
+    emphasis: `${rule.server}/${rule.tool}`,
+    suffix: " for this worker",
+  };
+}
+
 export function buildPermissionChoices(perm, display = parsePermissionDisplay(perm)) {
   const rawOpts = Array.isArray(perm && perm.options) ? perm.options : [];
   const seenIds = new Set();
@@ -243,6 +262,9 @@ export function buildPermissionChoices(perm, display = parsePermissionDisplay(pe
       label,
     });
   }
+
+  const workerChoice = workerRuleChoice(perm && perm.worker_rule);
+  if (workerChoice) choices.push(workerChoice);
 
   const singleAllowAlways = grouped.allow_always.length === 1;
   for (const opt of grouped.allow_always) {

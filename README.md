@@ -76,10 +76,12 @@ a sidebar UI similar to the swarm plugin, if that fits your workflow.
 ## Trusting a worker
 
 When `agy` offers only a one-time approval, `allow_worker` approves the request and
-repeats of it on that worker, without switching its mode:
+repeats of it on that worker, without switching its mode. The sidebar offers it as "Yes,
+always allow for this worker".
 
-- A shell command is trusted as the exact line, in the same directory. With its trailing
-  words removed (`rule_command`), every command starting with what is left is approved.
+- A shell command is trusted as the exact line, in the same directory. The card shows it
+  in an editable field: with its trailing words removed (`rule_command`), every command
+  starting with what is left is approved.
 - Compound or expanding commands (pipes, `&&`, `;`, redirects, subshells, `$`,
   backslashes, line breaks) and ones starting with `NAME=value` cannot be trusted.
 - An MCP tool is trusted by server and tool name, whatever its arguments.

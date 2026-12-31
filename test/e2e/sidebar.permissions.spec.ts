@@ -382,4 +382,128 @@ test.describe("Telra sidebar permissions", () => {
     await harness.assertNoHorizontalOverflow();
     harness.assertHealthy();
   });
+
+  const WORKER_RULE_OPTIONS = [
+    { optionId: "allow_once", kind: "allow_once", name: "Allow" },
+    { optionId: "reject_once", kind: "reject_once", name: "Deny" },
+  ];
+  const SHORT_PANE_HEIGHT = 520;
+  // Scrolling rounds to whole pixels, which can leave a fraction of one hidden.
+  const MOSTLY_VISIBLE = 0.95;
+  const TEST_COMMAND = "npm test -- --grep sidebar";
+
+  test("offers to trust the worker with a command that can be shortened", async ({ page }) => {
+    const poll = {
+      workers: [WORKER_DB],
+      active_worker_id: WORKER_DB.worker_id,
+      events: PERMISSION_EVENTS,
+      pending_permissions: [
+        {
+          request_id: "perm-rule-1",
+          tool_call_id: "tc-rule-1",
+          title: `Run shell command: ${TEST_COMMAND}`,
+          options: WORKER_RULE_OPTIONS,
+          worker_rule: { kind: "command" as const, command: TEST_COMMAND },
+        },
+      ],
+      next_seq: 7,
+    };
+    await page.setViewportSize({ width: 380, height: SHORT_PANE_HEIGHT });
+    const harness = await mountSidebar(page, { initialPoll: makePollPayload(poll) });
+
+    const card = harness.frame.locator(".perm-card");
+    const choices = card.locator(".perm-choice");
+    const rule = card.locator(".perm-rule-input");
+    const hint = card.locator(".perm-rule-hint");
+    await expect(choices).toHaveCount(3);
+    await expect(choices.nth(0)).toHaveAttribute("aria-checked", "true");
+    await expect(choices.nth(1)).toContainText("Yes, always allow for this worker");
+    await expect(rule).toBeHidden();
+
+    await choices.nth(1).click();
+    await expect(rule).toHaveValue(TEST_COMMAND);
+    // The field adds height to a card that was already at the bottom of the stream.
+    await expect(card.locator(".perm-submit-btn")).toBeInViewport({ ratio: MOSTLY_VISIBLE });
+    await expect(hint).toContainText("Only this exact command");
+    await rule.fill("npm lint");
+    await expect(hint).toContainText("Not the start of the command");
+    await rule.fill("npm test");
+    await expect(hint).toContainText("Any command starting with this");
+
+    // The edit outlives a re-render.
+    const late = { seq: 4, ts: "", type: "error" as const, text: "Late event" };
+    harness.setPollHandler(() =>
+      makePollPayload({ ...poll, events: [...PERMISSION_EVENTS, late] }),
+    );
+    await expect(harness.frame.locator(".msg-card.error")).toBeVisible();
+    await expect(rule).toHaveValue("npm test");
+    await expect(rule).toBeFocused();
+
+    await rule.press("Enter");
+    await expect(harness.frame.locator("#toast")).toContainText("Always allowed for this worker");
+    const calls = await harness.getToolCalls("resolve_permission");
+    expect(calls.map((c) => c.args)).toMatchObject([
+      { request_id: "perm-rule-1", decision: "allow_worker", rule_command: "npm test" },
+    ]);
+    harness.assertHealthy();
+  });
+
+  test("names the tool it would trust, with nothing to edit", async ({ page }) => {
+    const harness = await mountSidebar(page, {
+      initialPoll: makePollPayload({
+        workers: [WORKER_DB],
+        active_worker_id: WORKER_DB.worker_id,
+        events: PERMISSION_EVENTS,
+        pending_permissions: [
+          {
+            request_id: "perm-rule-2",
+            tool_call_id: "tc-rule-2",
+            title: "MCP Tool get_issue",
+            options: WORKER_RULE_OPTIONS,
+            worker_rule: { kind: "tool", server: "github", tool: "get_issue" },
+          },
+        ],
+        next_seq: 7,
+      }),
+    });
+
+    const card = harness.frame.locator(".perm-card");
+    const choice = card.locator(".perm-choice").nth(1);
+    await expect(choice).toContainText("Yes, always allow github/get_issue for this worker");
+    await choice.click();
+    await expect(card.locator(".perm-rule-input")).toHaveCount(0);
+    await card.locator(".perm-submit-btn").click();
+    await expect
+      .poll(async () => (await harness.getToolCalls("resolve_permission")).length)
+      .toBe(1);
+    const [call] = await harness.getToolCalls("resolve_permission");
+    expect(call?.args).toMatchObject({ decision: "allow_worker" });
+    expect(call?.args).not.toHaveProperty("rule_command");
+    harness.assertHealthy();
+  });
+
+  test("records what a rule approved in the stream", async ({ page }) => {
+    const harness = await mountSidebar(page, {
+      initialPoll: makePollPayload({
+        workers: [WORKER_DB],
+        active_worker_id: WORKER_DB.worker_id,
+        events: [
+          ...PERMISSION_EVENTS,
+          {
+            seq: 4,
+            ts: PERMISSION_EVENTS[2]?.ts ?? "",
+            type: "permission_resolved",
+            title: "npm test --watch",
+            status: "auto_approved_by_rule",
+          },
+        ],
+        next_seq: 5,
+      }),
+    });
+
+    await expect(harness.frame.locator(".auto-approval")).toHaveText(
+      "Auto-approved npm test --watch",
+    );
+    harness.assertHealthy();
+  });
 });

@@ -123,6 +123,32 @@
   color: var(--text-tertiary);
   font-weight: var(--fw-normal);
 }
+.perm-rule {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 0 2px;
+}
+.perm-rule[hidden] {
+  display: none;
+}
+.perm-rule-input {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 7px 9px;
+  border: 1px solid var(--border-primary);
+  border-radius: var(--radius-md);
+  background: var(--bg-primary);
+  color: var(--text-primary);
+  font-family: var(--mono);
+  font-size: 11.5px;
+}
+.perm-rule-hint {
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: var(--text-tertiary);
+}
 .perm-actions {
   display: flex;
   flex-wrap: wrap;
@@ -228,6 +254,7 @@
   .perm-card,
   .perm-notice,
   .perm-detail,
+  .perm-rule-input,
   .perm-choice-num {
     border: 1px solid CanvasText;
   }

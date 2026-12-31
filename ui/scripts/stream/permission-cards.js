@@ -12,6 +12,7 @@ function prunePermissionSelections(workerId, requests) {
     const ownerId = key.slice(0, key.indexOf(":"));
     if (!openWorkerIds.has(ownerId) || (ownerId === workerId && !liveKeys.has(key))) {
       state.permissionSelections.delete(key);
+      state.permissionRuleEdits.delete(key);
     }
   }
 }
@@ -119,9 +120,50 @@ function buildPermissionNotice(outcome) {
 const ANSWERED_TEXT_BY_KIND = {
   allow_once: "Allowed this time",
   allow_always: "Always allowed",
+  allow_worker: "Always allowed for this worker",
   reject_once: "Rejected",
   reject_always: "Always rejected",
 };
+
+// What the text in the field would trust. The daemon has the last word on it.
+function describeRule(edited, command) {
+  const kept = edited.trim();
+  if (kept === command.trim()) {
+    return "Only this exact command. Delete words from the end to allow more.";
+  }
+  if (kept && command.trim().startsWith(`${kept} `)) {
+    return "Any command starting with this, in the same directory.";
+  }
+  return "Not the start of the command asked for.";
+}
+
+// The command a worker would be trusted with, open to being cut short.
+function buildRuleEditor(reqKey, command, hintId, submit) {
+  const editor = document.createElement("div");
+  editor.className = "perm-rule";
+  const input = document.createElement("input");
+  input.type = "text";
+  input.className = "perm-rule-input";
+  input.spellcheck = false;
+  input.setAttribute("aria-label", "Command to always allow for this worker");
+  input.setAttribute("aria-describedby", hintId);
+  input.setAttribute("value", state.permissionRuleEdits.get(reqKey) ?? command);
+  const hint = document.createElement("p");
+  hint.className = "perm-rule-hint";
+  hint.id = hintId;
+  hint.textContent = describeRule(input.value, command);
+  input.addEventListener("input", () => {
+    state.permissionRuleEdits.set(reqKey, input.value);
+    hint.textContent = describeRule(input.value, command);
+  });
+  input.addEventListener("keydown", (ev) => {
+    if (ev.key !== "Enter" || ev.isComposing) return;
+    ev.preventDefault();
+    submit();
+  });
+  editor.append(input, hint);
+  return editor;
+}
 
 function appendPermissionCards(frag, worker) {
   // Render live interactive permission cards at bottom of stream
@@ -174,15 +216,26 @@ function appendPermissionCards(frag, worker) {
       optionsGroup.setAttribute("aria-describedby", detailId);
 
       const choiceBtns = [];
+      const rule = perm.worker_rule;
+      let ruleEditor = null;
       const submitSelected = () => {
         const active = choices[selectedIdx];
         if (!active) return;
         const answeredText = ANSWERED_TEXT_BY_KIND[active.kind] || active.label;
-        resolvePermission(worker.worker_id, perm.request_id, active.decision, answeredText);
+        const extra =
+          active.kind === "allow_worker" && rule.kind === "command"
+            ? { rule_command: state.permissionRuleEdits.get(reqKey) ?? rule.command }
+            : {};
+        resolvePermission(worker.worker_id, perm.request_id, active.decision, answeredText, extra);
       };
       const setSelected = (nextIdx, moveFocus = false) => {
         selectedIdx = (nextIdx + choices.length) % choices.length;
         state.permissionSelections.set(reqKey, choices[selectedIdx].key);
+        if (ruleEditor) {
+          ruleEditor.hidden = choices[selectedIdx].kind !== "allow_worker";
+          // The field makes the card taller, which would push Submit out of view.
+          if (!ruleEditor.hidden) card.scrollIntoView({ block: "nearest" });
+        }
         choiceBtns.forEach((btn, i) => {
           const isSelected = i === selectedIdx;
           btn.setAttribute("aria-checked", isSelected ? "true" : "false");
@@ -208,10 +261,11 @@ function appendPermissionCards(frag, worker) {
         const emphasisHtml = choice.emphasis
           ? `<strong>${escapeHtml(choice.emphasis)}</strong>`
           : "";
+        const suffixHtml = choice.suffix ? escapeHtml(choice.suffix) : "";
         const hintHtml = choice.hint
           ? ` <span class="perm-choice-hint">${escapeHtml(choice.hint)}</span>`
           : "";
-        btn.innerHTML = `<span class="perm-choice-num" aria-hidden="true">${idx + 1}</span><span class="perm-choice-text">${escapeHtml(choice.label)}${emphasisHtml}${hintHtml}</span>`;
+        btn.innerHTML = `<span class="perm-choice-num" aria-hidden="true">${idx + 1}</span><span class="perm-choice-text">${escapeHtml(choice.label)}${emphasisHtml}${suffixHtml}${hintHtml}</span>`;
         btn.onclick = () => setSelected(idx, false);
         btn.addEventListener("keydown", (ev) => {
           if (ev.metaKey || ev.ctrlKey || ev.altKey) return;
@@ -253,7 +307,14 @@ function appendPermissionCards(frag, worker) {
       submitBtn.onclick = () => submitSelected();
       actions.appendChild(submitBtn);
 
-      bodyEl = optionsGroup;
+      bodyEl = document.createDocumentFragment();
+      bodyEl.appendChild(optionsGroup);
+      if (rule && rule.kind === "command") {
+        const hintId = `perm-rule-hint-${permIdx}`;
+        ruleEditor = buildRuleEditor(reqKey, rule.command, hintId, submitSelected);
+        ruleEditor.hidden = choices[selectedIdx].kind !== "allow_worker";
+        bodyEl.appendChild(ruleEditor);
+      }
     } else {
       state.permissionSelections.delete(reqKey);
       const emptyMsg = document.createElement("p");
