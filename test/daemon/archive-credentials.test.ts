@@ -7,7 +7,13 @@ import { ConversationArchiveWatcher } from "../../src/daemon/archive-watcher.ts"
 import { daemonHttpRequest } from "../../src/daemon/daemon-client.ts";
 import { syncLsConnectionFromEnv } from "../../src/daemon/ls-connection.ts";
 import { startDaemon } from "../../src/daemon.ts";
-import { delay, runCtl, runHook, waitForStatus } from "../helpers/worker-test-utils.ts";
+import {
+  delay,
+  runCtl,
+  runHook,
+  UNHURRIED_HOOK,
+  waitForStatus,
+} from "../helpers/worker-test-utils.ts";
 
 const LIST_WORKERS_CALL = {
   conversationId: "conv-active",
@@ -210,10 +216,11 @@ describe("archive watcher credential updates", () => {
 
       // PreToolUse hook refreshes credentials for telra_workers calls without failing or leaking tokens.
       const secret3 = "tok-hook-secret-3";
-      const hookProc = await runHook(runtimeDir, LIST_WORKERS_CALL, {
+      const hookEnv = {
         ANTIGRAVITY_LS_ADDRESS: "127.0.0.1:5333",
         ANTIGRAVITY_CSRF_TOKEN: secret3,
-      });
+      };
+      const hookProc = await runHook(runtimeDir, LIST_WORKERS_CALL, hookEnv, UNHURRIED_HOOK);
       assert.deepEqual(JSON.parse(hookProc.stdout), {});
       assert.ok(!hookProc.stdout.includes(secret3));
       assert.ok(!hookProc.stderr.includes(secret3));

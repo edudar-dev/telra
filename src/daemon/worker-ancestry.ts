@@ -1,6 +1,7 @@
 import { execFile } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { daemonHttpRequest } from "./daemon-client.ts";
 import { isProcessAlive } from "./file-lock.ts";
@@ -17,25 +18,46 @@ export interface WorkerCheckOptions {
   listTimeoutMs?: number;
 }
 
-/** Every process's parent, as `pid ppid` lines. */
-async function readProcessTable(timeoutMs: number): Promise<string> {
-  const options = {
+/** A program that prints every process as a `pid ppid` line. */
+type ProcessLister = [file: string, args: string[]];
+
+// Absolute paths, so that PATH cannot substitute another program.
+function processListers(): ProcessLister[] {
+  if (process.platform !== "win32") {
+    const ps = fs.existsSync("/bin/ps") ? "/bin/ps" : "/usr/bin/ps";
+    return [[ps, ["-A", "-o", "pid=,ppid="]]];
+  }
+  const system32 = path.join(process.env.SystemRoot ?? "C:\\Windows", "System32");
+  const script = fileURLToPath(new URL("./list-process-parents.js", import.meta.url));
+  const query =
+    'Get-CimInstance Win32_Process | ForEach-Object { "$($_.ProcessId) $($_.ParentProcessId)" }';
+  return [
+    // Several times faster to start than PowerShell, but policy can disable it.
+    [path.join(system32, "cscript.exe"), ["//nologo", "//E:JScript", script]],
+    [
+      path.join(system32, "WindowsPowerShell/v1.0/powershell.exe"),
+      ["-NoProfile", "-Command", query],
+    ],
+  ];
+}
+
+async function runProcessLister(
+  [file, args]: ProcessLister,
+  timeoutMs: number,
+): Promise<Map<number, number>> {
+  const { stdout } = await execFileAsync(file, args, {
     encoding: "utf8",
     timeout: timeoutMs,
     windowsHide: true,
-  } as const;
-  // Absolute paths, so that PATH cannot substitute another program.
-  if (process.platform === "win32") {
-    const powershell = path.join(
-      process.env.SystemRoot ?? "C:\\Windows",
-      "System32/WindowsPowerShell/v1.0/powershell.exe",
-    );
-    const script =
-      'Get-CimInstance Win32_Process | ForEach-Object { "$($_.ProcessId) $($_.ParentProcessId)" }';
-    return (await execFileAsync(powershell, ["-NoProfile", "-Command", script], options)).stdout;
+  });
+  const parents = new Map<number, number>();
+  for (const line of stdout.split("\n")) {
+    const [pid, parent] = line.trim().split(/\s+/).map(Number);
+    if (pid && parent) parents.set(pid, parent);
   }
-  const ps = fs.existsSync("/bin/ps") ? "/bin/ps" : "/usr/bin/ps";
-  return (await execFileAsync(ps, ["-A", "-o", "pid=,ppid="], options)).stdout;
+  // cscript can exit successfully after a script error, and a partial table hides a worker.
+  if (!parents.has(process.pid)) throw new Error(`${file} did not list this process`);
+  return parents;
 }
 
 /**
@@ -43,12 +65,18 @@ async function readProcessTable(timeoutMs: number): Promise<string> {
  * seen to close while a slow listing runs.
  */
 export async function listProcessParents(timeoutMs: number): Promise<Map<number, number>> {
-  const parents = new Map<number, number>();
-  for (const line of (await readProcessTable(timeoutMs)).split("\n")) {
-    const [pid, parent] = line.trim().split(/\s+/).map(Number);
-    if (pid && parent) parents.set(pid, parent);
+  const deadline = Date.now() + timeoutMs;
+  let failure: unknown = new Error("no time left to list processes");
+  for (const lister of processListers()) {
+    const remainingMs = deadline - Date.now();
+    if (remainingMs <= 0) break;
+    try {
+      return await runProcessLister(lister, remainingMs);
+    } catch (err) {
+      failure = err;
+    }
   }
-  return parents;
+  throw failure;
 }
 
 async function ancestorPids(listTimeoutMs: number): Promise<Set<number>> {
