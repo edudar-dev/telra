@@ -1,10 +1,16 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import childProcess, { execFileSync } from "node:child_process";
 import fs from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, it, mock } from "node:test";
-import { ensurePrivateDir, readRuntimeInfo, writeRuntimeInfo } from "../../src/daemon/runtime.ts";
+import {
+  ensurePrivateDir,
+  readRuntimeInfo,
+  removeRuntimeInfo,
+  writeRuntimeInfo,
+} from "../../src/daemon/runtime.ts";
 import { makeWindowsDirsPrivate } from "../../src/daemon/windows-private-dir.ts";
 import type { RuntimeInfo } from "../../src/types.ts";
 
@@ -93,6 +99,32 @@ describe("runtime directory ownership", { skip }, () => {
     assert.equal(fs.lstatSync(path.join(dir, "runtime.json")).isSymbolicLink(), false);
   });
 
+  // The directory stays ours, as one does that others could write to until Telra secured it.
+  it("refuses a runtime.json another user owns", () => {
+    const uid = process.getuid?.() ?? 0;
+    const realFstatSync = fs.fstatSync;
+    mock.method(fs, "fstatSync", ((fd: number, opts?: fs.StatSyncOptions) => {
+      const stat = realFstatSync(fd, opts);
+      return Object.assign(stat, { uid: uid + 1 });
+    }) as typeof fs.fstatSync);
+    assert.throws(() => readRuntimeInfo(dir), /runtime\.json: it is owned by another user/);
+  });
+
+  it("refuses a runtime.json that is a link, even to a file the current user owns", () => {
+    const file = path.join(dir, "runtime.json");
+    const elsewhere = path.join(root, "elsewhere.json");
+    fs.renameSync(file, elsewhere);
+    fs.symlinkSync(elsewhere, file);
+    assert.throws(() => readRuntimeInfo(dir), /runtime\.json: it is not a regular file/);
+  });
+
+  it("refuses a runtime.json that is a pipe without waiting for a writer", () => {
+    const file = path.join(dir, "runtime.json");
+    fs.rmSync(file);
+    execFileSync("mkfifo", [file]);
+    assert.throws(() => readRuntimeInfo(dir), /runtime\.json: it is not a regular file/);
+  });
+
   it("treats a directory that does not exist as having no daemon", () => {
     becomeAnotherUser();
     assert.equal(readRuntimeInfo(path.join(root, "absent")), null);
@@ -122,6 +154,118 @@ describe("a Windows access check that cannot run", () => {
 
   it("refuses the directory", () => {
     assert.throws(() => makeWindowsDirsPrivate([root]), /cannot verify who has access/);
+  });
+});
+
+// Poses as Windows with the runtime directory outside the user profile, where owners are
+// checked by PowerShell.
+describe("Windows runtime.json owner check", () => {
+  const getuid = Object.getOwnPropertyDescriptor(process, "getuid");
+  let root: string;
+  let dir: string;
+  let file: string;
+  let powershell: () => string;
+  let checked: string[];
+
+  beforeEach(() => {
+    root = fs.mkdtempSync(path.join(os.tmpdir(), "telra-shared-"));
+    dir = path.join(root, "run");
+    file = path.join(dir, "runtime.json");
+    checked = [];
+    powershell = () => "trusted";
+    Object.defineProperty(process, "getuid", { value: undefined, configurable: true });
+    mock.method(os, "homedir", () => fs.mkdtempSync(path.join(root, "home-")));
+    mock.method(childProcess, "execFileSync", ((
+      _command: string,
+      _args: string[],
+      options: { env: NodeJS.ProcessEnv },
+    ) => {
+      checked.push(options.env.TELRA_CHECKED_PATHS ?? "");
+      return powershell();
+    }) as unknown as typeof childProcess.execFileSync);
+    syncBuiltinESMExports();
+    writeRuntimeInfo(info, dir);
+    checked = [];
+  });
+
+  afterEach(() => {
+    mock.restoreAll();
+    syncBuiltinESMExports();
+    if (getuid) Object.defineProperty(process, "getuid", getuid);
+    else delete (process as { getuid?: unknown }).getuid;
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+
+  it("removes the daemon's own runtime.json without starting PowerShell", () => {
+    removeRuntimeInfo(dir, info.token);
+    assert.equal(fs.existsSync(file), false);
+    assert.deepEqual(checked, []);
+  });
+
+  const failingAfter = (change: () => void) => () => {
+    change();
+    throw new Error("no such file");
+  };
+
+  it("finds no daemon when runtime.json is removed while its owner is checked", () => {
+    powershell = failingAfter(() => fs.rmSync(file, { force: true }));
+    assert.equal(readRuntimeInfo(dir), null);
+  });
+
+  it("checks the new runtime.json when it is replaced during the check", () => {
+    powershell = () => {
+      powershell = () => "trusted";
+      writeRuntimeInfo({ ...info, token: "next" }, dir);
+      throw new Error("no such file");
+    };
+    assert.equal(readRuntimeInfo(dir)?.token, "next");
+  });
+
+  it("refuses a runtime.json whose owner cannot be checked", () => {
+    powershell = failingAfter(() => {});
+    assert.throws(() => readRuntimeInfo(dir), /cannot verify who has access/);
+  });
+
+  // A directory Telra has not written in, so that reading it starts a check.
+  const makeUncheckedDir = () => fs.mkdtempSync(path.join(root, "unchecked-"));
+
+  it("checks a runtime.json planted while the directory is checked", () => {
+    const unchecked = makeUncheckedDir();
+    const planted = path.join(unchecked, "runtime.json");
+    powershell = () => {
+      fs.writeFileSync(planted, JSON.stringify(info));
+      powershell = () => `foreign-owner${planted}`;
+      return "trusted";
+    };
+    assert.throws(() => readRuntimeInfo(unchecked), /owned by another user/);
+  });
+
+  const replaceFile = () => {
+    fs.writeFileSync(`${file}.next`, JSON.stringify(info));
+    fs.renameSync(`${file}.next`, file);
+  };
+
+  it("gives up on a runtime.json that keeps being replaced", () => {
+    replaceFile();
+    powershell = () => {
+      replaceFile();
+      return "trusted";
+    };
+    assert.throws(() => readRuntimeInfo(dir), /kept changing/);
+  });
+
+  it("does not start another check once the time allowed has passed", () => {
+    const timeoutMs = 700;
+    let now = 0;
+    mock.method(Date, "now", () => now);
+    replaceFile();
+    powershell = () => {
+      now += timeoutMs;
+      replaceFile();
+      return "trusted";
+    };
+    assert.throws(() => readRuntimeInfo(dir, timeoutMs), /cannot verify who has access/);
+    assert.equal(checked.length, 1);
   });
 });
 
@@ -178,6 +322,20 @@ describe("Windows runtime directory privacy", { skip: process.platform !== "win3
     }
     assert.throws(() => readRuntimeInfo(dir), /owned by another user/);
     assert.throws(() => writeRuntimeInfo(info, dir), /owned by another user/);
+  });
+
+  it("refuses a runtime.json another user owns in a directory the current user owns", (t) => {
+    const dir = path.join(makeSharedRoot(), "run");
+    fs.mkdirSync(dir);
+    const file = path.join(dir, "runtime.json");
+    fs.writeFileSync(file, JSON.stringify(info));
+    try {
+      icacls(file, "/setowner", LOCAL_SERVICE);
+    } catch {
+      t.skip("changing a file's owner needs an elevated process");
+      return;
+    }
+    assert.throws(() => readRuntimeInfo(dir), /runtime\.json: it is owned by another user/);
   });
 
   it("refuses a link outside the user profile", () => {
