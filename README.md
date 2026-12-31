@@ -51,6 +51,9 @@ a sidebar UI similar to the swarm plugin, if that fits your workflow.
 - **About dialog:** The info button shows the version and build, connection and daemon
   health, and version mismatches. **Copy diagnostics** puts a redacted summary on the
   clipboard for bug reports.
+- **Permission notifications:** When a worker starts waiting for approval, the daemon
+  posts an OS notification with the worker's name and the request's title, whether or not
+  the sidebar is open. See [Permission notifications](#permission-notifications).
 - **Conversation-scoped isolation:** Workers and `main` inbox messages are strictly
   scoped to the spawning `conversation_id`, automatically injected by the `PreToolUse`
   hook (`hooks.json` -> `src/hook.ts`) and documented in `rules/AGENTS.md`.
@@ -69,6 +72,25 @@ a sidebar UI similar to the swarm plugin, if that fits your workflow.
   again by later waits. With `--all-idle --ids`, the open descendants of those workers
   (their children, their children and so on) are watched too: they must also be idle,
   and an error in one of them ends the wait. Their messages to `"main"` do not.
+
+## Permission notifications
+
+The daemon notifies you once when a worker enters `needs_permission`; further requests
+queued behind the first are not announced. The title, which can include a shell command,
+may therefore show on a lock screen. Focus and Do Not Disturb are the system's to apply.
+Clicking the notification does not open Antigravity; answer the request in the sidebar.
+
+| System | Sent with | If nothing appears |
+|---|---|---|
+| macOS | `osascript` | Allow notifications from **Script Editor** in System Settings |
+| Linux | `notify-send` | Install it (often the `libnotify-bin` or `libnotify` package) |
+| Windows | a toast from Windows PowerShell | Allow notifications from Windows PowerShell |
+
+Set `TELRA_NOTIFICATIONS=0` in the daemon's environment to turn them off; it takes effect
+with the next daemon. A notifier that fails is logged to the daemon's log.
+
+Antigravity's chat list shows no Telra indicator. Telra knows of no documented way for a
+plugin to mark a conversation, so watch for the notification or the sidebar.
 
 ## Screenshots
 

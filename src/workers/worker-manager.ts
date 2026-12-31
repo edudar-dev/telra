@@ -125,13 +125,15 @@ export class WorkerManager extends EventEmitter {
         this.persistence?.workerChanged(workerId);
         this.emit("worker_event", workerId, event);
       },
-      statusChanged: (worker, status) =>
+      statusChanged: (worker, status) => {
         this.emit(
           "worker_status",
           worker.workerId,
           status,
           toWorkerSummary(worker, this.inbox.messages),
-        ),
+        );
+        if (status === "needs_permission") this.emitPermissionNeeded(worker);
+      },
     });
     if (options.store) {
       this.persistence = new WorkerPersistence({
@@ -234,6 +236,16 @@ export class WorkerManager extends EventEmitter {
 
   get loopbackMcpUrl(): string | null {
     return this.loopbackMcp?.url ?? null;
+  }
+
+  /** Announces the request a worker began waiting on, not those that queue behind it. */
+  private emitPermissionNeeded(worker: WorkerRecord): void {
+    const [first] = worker.pendingPermissions.values();
+    if (!first) return;
+    this.emit("permission_needed", {
+      workerName: worker.name,
+      requestTitle: first.title ?? "",
+    });
   }
 
   private handleSessionUpdate(params: Record<string, unknown>): void {
