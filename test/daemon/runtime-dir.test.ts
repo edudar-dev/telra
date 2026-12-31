@@ -96,17 +96,65 @@ describe("runtime directory ownership", { skip }, () => {
 });
 
 describe("Windows runtime directory privacy", { skip: process.platform !== "win32" }, () => {
+  const EVERYONE = "*S-1-1-0";
+  const LOCAL_SERVICE = "*S-1-5-19";
+  const roots: string[] = [];
+
+  const makeRoot = (parent: string) => {
+    const root = fs.mkdtempSync(path.join(parent, "telra-acl-"));
+    roots.push(root);
+    return root;
+  };
+  // Outside the user profile, where other users can create directories too.
+  const makeSharedRoot = () => makeRoot(process.env.ProgramData ?? "C:\\ProgramData");
+  const icacls = (...args: string[]) => execFileSync("icacls", args, { encoding: "utf8" });
+
+  afterEach(() => {
+    for (const root of roots.splice(0)) fs.rmSync(root, { recursive: true, force: true });
+  });
+
+  const assertPrivate = (dir: string) => {
+    const acl = icacls(dir);
+    assert.doesNotMatch(acl, /\(I\)/);
+    assert.doesNotMatch(acl, /Everyone:/i);
+    assert.doesNotMatch(acl, /BUILTIN\\Users:/i);
+  };
+
   it("restricts runtime directory ACLs to the current user, SYSTEM, and Administrators", () => {
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), "telra-acl-"));
-    const dir = path.join(root, "run");
+    const dir = path.join(makeRoot(os.tmpdir()), "run");
+    writeRuntimeInfo(info, dir);
+    assertPrivate(dir);
+  });
+
+  it("removes explicit access someone granted on an existing directory", () => {
+    const dir = path.join(makeSharedRoot(), "run");
+    fs.mkdirSync(dir);
+    icacls(dir, "/grant", `${EVERYONE}:(OI)(CI)F`);
+    writeRuntimeInfo(info, dir);
+    assertPrivate(dir);
+    assert.equal(readRuntimeInfo(dir)?.token, info.token);
+  });
+
+  it("refuses to read or write a directory another user owns", (t) => {
+    const dir = path.join(makeSharedRoot(), "run");
+    writeRuntimeInfo(info, dir);
     try {
-      writeRuntimeInfo(info, dir);
-      const acl = execFileSync("icacls", [dir], { encoding: "utf8" });
-      assert.doesNotMatch(acl, /\(I\)/);
-      assert.doesNotMatch(acl, /Everyone:/i);
-      assert.doesNotMatch(acl, /BUILTIN\\Users:/i);
-    } finally {
-      fs.rmSync(root, { recursive: true, force: true });
+      icacls(dir, "/setowner", LOCAL_SERVICE);
+    } catch {
+      t.skip("changing a directory's owner needs an elevated process");
+      return;
     }
+    assert.throws(() => readRuntimeInfo(dir), /owned by another user/);
+    assert.throws(() => writeRuntimeInfo(info, dir), /owned by another user/);
+  });
+
+  it("refuses a link outside the user profile", () => {
+    const root = makeSharedRoot();
+    const dir = path.join(root, "run");
+    const link = path.join(root, "link");
+    writeRuntimeInfo(info, dir);
+    fs.symlinkSync(dir, link, "junction");
+    assert.throws(() => readRuntimeInfo(link), /link outside your user profile/);
+    assert.throws(() => writeRuntimeInfo(info, link), /link outside your user profile/);
   });
 });

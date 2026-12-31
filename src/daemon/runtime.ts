@@ -1,8 +1,8 @@
-import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import type { RuntimeInfo } from "../types.ts";
+import { assertWindowsDirOwner, makeWindowsDirPrivate } from "./windows-private-dir.ts";
 
 export class DaemonAlreadyRunningError extends Error {
   readonly code = "DAEMON_ALREADY_RUNNING";
@@ -59,72 +59,27 @@ export function getDaemonStartLockPath(runtimeDir = getRuntimeDir()): string {
  * Checks both the entry and what it links to; a missing directory passes.
  */
 function assertOwnedByCurrentUser(dir: string): void {
-  const uid = process.getuid?.();
-  if (uid === undefined) return;
   const targetPath = dir.replace(/[\\/]+$/, "") || dir;
   const entry = fs.lstatSync(targetPath, { throwIfNoEntry: false });
   if (!entry) return;
+  const uid = process.getuid?.();
+  if (uid === undefined) {
+    assertWindowsDirOwner(targetPath);
+    return;
+  }
   const target = fs.statSync(targetPath, { throwIfNoEntry: false });
   if (entry.uid !== uid || (target && target.uid !== uid)) {
     throw new Error(`Refusing to use ${dir}: it is owned by another user`);
   }
 }
 
-function windowsSystemBinary(name: string): string {
-  return path.join(process.env.SystemRoot ?? "C:\\Windows", "System32", name);
-}
-
-function restrictWindowsDirAcl(dir: string): void {
-  let principal = "";
-  try {
-    const out = execFileSync(windowsSystemBinary("whoami.exe"), ["/user", "/fo", "csv", "/nh"], {
-      encoding: "utf8",
-      stdio: ["ignore", "pipe", "ignore"],
-      windowsHide: true,
-      timeout: 3_000,
-    }).trim();
-    const match = out.match(/"(S-\d-[\d-]+)"/);
-    if (match?.[1]) principal = `*${match[1]}`;
-  } catch {
-    // Fall back to username below.
-  }
-  if (!principal) {
-    try {
-      principal = os.userInfo().username;
-    } catch {
-      return;
-    }
-  }
-  if (!principal) return;
-  try {
-    execFileSync(
-      windowsSystemBinary("icacls.exe"),
-      [
-        dir,
-        "/inheritance:r",
-        "/grant:r",
-        `${principal}:(OI)(CI)F`,
-        "*S-1-5-18:(OI)(CI)F",
-        "*S-1-5-32-544:(OI)(CI)F",
-      ],
-      {
-        stdio: "ignore",
-        windowsHide: true,
-        timeout: 3_000,
-      },
-    );
-  } catch {
-    // Best-effort on filesystems or environments without icacls support.
-  }
-}
-
 export function ensurePrivateDir(dir: string): void {
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
-  assertOwnedByCurrentUser(dir);
   if (process.platform === "win32") {
-    restrictWindowsDirAcl(dir);
+    makeWindowsDirPrivate(dir);
     return;
   }
+  assertOwnedByCurrentUser(dir);
   try {
     fs.chmodSync(dir, 0o700);
   } catch {
