@@ -132,6 +132,11 @@ function describeRule(edited, command) {
     return "Only this exact command. Delete words from the end to allow more.";
   }
   if (kept && command.trim().startsWith(`${kept} `)) {
+    // The daemon refuses both: an open quote, and what another shell could read as chaining.
+    const unquoted = kept.replace(/'[^']*'|"[^"]*"/g, "");
+    if (/['"]/.test(unquoted) || /[|&;<>()`$\\]/.test(kept)) {
+      return "Cannot be cut here. Stop before any open quote or special character.";
+    }
     return "Any command starting with this, in the same directory.";
   }
   return "Not the start of the command asked for.";

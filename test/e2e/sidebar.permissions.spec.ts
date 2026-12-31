@@ -390,7 +390,7 @@ test.describe("Telra sidebar permissions", () => {
   const SHORT_PANE_HEIGHT = 520;
   // Scrolling rounds to whole pixels, which can leave a fraction of one hidden.
   const MOSTLY_VISIBLE = 0.95;
-  const TEST_COMMAND = "npm test -- --grep sidebar";
+  const TEST_COMMAND = "npm test -- --grep 'fix (part 1)' --bail";
 
   test("offers to trust the worker with a command that can be shortened", async ({ page }) => {
     const poll = {
@@ -427,6 +427,10 @@ test.describe("Telra sidebar permissions", () => {
     await expect(hint).toContainText("Only this exact command");
     await rule.fill("npm lint");
     await expect(hint).toContainText("Not the start of the command");
+    for (const cut of ["npm test -- --grep 'fix", "npm test -- --grep 'fix (part 1)'"]) {
+      await rule.fill(cut);
+      await expect(hint).toContainText("Cannot be cut here");
+    }
     await rule.fill("npm test");
     await expect(hint).toContainText("Any command starting with this");
 
