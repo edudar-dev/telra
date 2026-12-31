@@ -152,6 +152,7 @@ async function startDaemonWithLock(
     enableAutoMentionHandoff: options.enableAutoMentionHandoff,
     maxAutoMentionHops,
     maxSpawnDepth,
+    maxClosedWorkers: options.maxClosedWorkers,
     agentsDir: options.agentsDir,
     cancelSettleTimeoutMs: options.cancelSettleTimeoutMs,
     acpRequestTimeoutMs: options.acpRequestTimeoutMs,
