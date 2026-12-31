@@ -73,6 +73,24 @@ a sidebar UI similar to the swarm plugin, if that fits your workflow.
   (their children, their children and so on) are watched too: they must also be idle,
   and an error in one of them ends the wait. Their messages to `"main"` do not.
 
+## Trusting a worker
+
+When `agy` offers only a one-time approval, `allow_worker` approves the request and
+repeats of it on that worker, without switching its mode:
+
+- A shell command is trusted as the exact line, in the same directory. With its trailing
+  words removed (`rule_command`), every command starting with what is left is approved.
+  A command approved that way must be free of the characters below even inside quotes,
+  since shells disagree on where quotes end.
+- Compound or expanding commands (pipes, `&&`, `;`, redirects, subshells, `$`,
+  backslashes, line breaks), ones starting with `NAME=value` and ones that ask to leave
+  the sandbox cannot be trusted.
+- An MCP tool is trusted by server and tool name, whatever its arguments.
+
+The daemon keeps these rules in memory only. Child workers do not inherit them, and they
+are forgotten when the worker closes, when it switches to a stricter mode and when the
+daemon restarts. Each automatic approval is recorded in the worker's stream.
+
 ## Permission notifications
 
 The daemon notifies you once when a worker enters `needs_permission`; further requests
@@ -209,7 +227,9 @@ are not offered them.
   permission requests first.
 - **`interrupt_worker`**: cancels the current turn and optionally sends a replacement
   prompt.
-- **`resolve_permission`**: allows, denies or cancels a pending permission request.
+- **`resolve_permission`**: allows, denies or cancels a pending permission request. With
+  `allow_worker` it also trusts the worker with that shell command or MCP tool until the
+  worker closes. See [Trusting a worker](#trusting-a-worker).
 - **`set_worker_config`**: changes a worker's model, effort and mode.
 - **`ack_main_messages`**: removes messages to `main` once the sidebar has delivered them.
 

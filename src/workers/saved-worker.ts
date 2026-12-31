@@ -22,7 +22,7 @@ export function savedWorkerOf(worker: WorkerRecord): SavedWorker {
     nextSeq: worker.nextSeq,
     pendingPermissions: Array.from(
       worker.pendingPermissions.values(),
-      ({ resolve: _, ...permission }) => permission,
+      ({ resolve: _, workerRule: __, ...permission }) => permission,
     ),
     toolStates: Array.from(worker.toolStates),
     modifiedFiles: Array.from(worker.modifiedFiles),

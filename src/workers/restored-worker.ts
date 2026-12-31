@@ -37,6 +37,7 @@ export function workerFromSaved(saved: SavedWorker, events: WorkerEvent[]): Work
     pendingPermissions: new Map(
       pendingPermissions.map((p) => [String(p.requestId), { ...p, resolve: () => {} }]),
     ),
+    permissionRules: [],
     toolStates: new Map(toolStates),
     modifiedFiles: new Set(modifiedFiles),
     messagedRecipientsThisTurn: new Set(),

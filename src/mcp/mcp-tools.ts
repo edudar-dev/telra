@@ -283,7 +283,12 @@ export const TOOLS: ToolDefinition[] = [
         decision: {
           type: "string",
           minLength: 1,
-          description: "allow, allow_always, deny, cancel, or optionId",
+          description: "allow, allow_always, allow_worker, deny, cancel, or optionId",
+        },
+        rule_command: {
+          type: "string",
+          description:
+            "With allow_worker on a shell command: its leading words, to also approve commands starting with them.",
         },
       },
       required: ["worker_id", "request_id", "decision"],

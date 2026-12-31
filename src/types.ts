@@ -107,11 +107,18 @@ export interface PermissionOption {
   kind?: string;
 }
 
+/** A shell command or MCP tool that one worker can be trusted with. */
+export type PermissionTarget =
+  | { kind: "command"; command: string; cwd?: string }
+  | { kind: "tool"; server: string; tool: string };
+
 export interface PendingPermissionSummary {
   request_id: string | number;
   tool_call_id?: string;
   title?: string;
   options: PermissionOption[];
+  /** Present when the request can be answered with `allow_worker`. */
+  worker_rule?: PermissionTarget;
   ts: string;
 }
 

@@ -3,6 +3,7 @@
 import { pickPermissionOption } from "../acp/permission-options.ts";
 import { truncateUtf8String } from "./event-limits.ts";
 import { MAX_PERMISSION_TITLE_BYTES, WorkerError, type PermissionOption } from "../types.ts";
+import { offersWorkerRule, permissionTarget, ruleCovers, ruleFor } from "./permission-rules.ts";
 import type { WorkerActivity } from "./worker-activity.ts";
 import type { PendingPermissionInternal, WorkerRecord } from "./worker-record.ts";
 
@@ -32,6 +33,7 @@ export class PendingPermissions {
       ? (params.options as PermissionOption[])
       : [];
 
+    const target = offersWorkerRule(options) ? permissionTarget(params) : undefined;
     const key = String(requestId);
     const ts = new Date().toISOString();
 
@@ -41,6 +43,7 @@ export class PendingPermissions {
         toolCallId,
         title,
         options,
+        ...(target ? { workerRule: target } : {}),
         ts,
         resolve,
       });
@@ -65,6 +68,7 @@ export class PendingPermissions {
     requestId: string | number,
     params: Record<string, unknown>,
     title: string,
+    status: "auto_approved" | "auto_approved_by_rule" = "auto_approved",
   ): PermissionOutcome | undefined {
     const options = Array.isArray(params.options) ? (params.options as PermissionOption[]) : [];
     const answer = pickPermissionOption(options, "allow");
@@ -76,13 +80,60 @@ export class PendingPermissions {
       ...(typeof toolCallId === "string" ? { tool_call_id: toolCallId } : {}),
       title,
       decision: "allow",
-      status: "auto_approved",
+      status,
     });
     return answer;
   }
 
+  /** Allows a request that one of the worker's rules covers. */
+  approveByRule(
+    worker: WorkerRecord,
+    requestId: string | number,
+    params: Record<string, unknown>,
+  ): PermissionOutcome | undefined {
+    const target = permissionTarget(params);
+    if (!target || !worker.permissionRules.some((rule) => ruleCovers(rule, target))) {
+      return undefined;
+    }
+    const title = truncateUtf8String(
+      target.kind === "command" ? target.command : `${target.server}/${target.tool}`,
+      MAX_PERMISSION_TITLE_BYTES,
+      { jsonEncoded: true },
+    );
+    return this.approve(worker, requestId, params, title, "auto_approved_by_rule");
+  }
+
+  /**
+   * Allows one request and trusts the worker with what it asked for, or with every command
+   * starting with `editedCommand`. A refusal leaves the request open.
+   */
+  allowForWorker(
+    worker: WorkerRecord,
+    requestId: string | number,
+    editedCommand?: string,
+  ): string | number {
+    const perm = this.open(worker, requestId);
+    const rule = perm.workerRule ? ruleFor(perm.workerRule, editedCommand) : undefined;
+    if (!rule) {
+      throw new WorkerError(
+        "INVALID_INPUT",
+        perm.workerRule
+          ? "The command to trust must be the leading words of the one asked for"
+          : "This request cannot be trusted for the worker",
+        undefined,
+        400,
+      );
+    }
+    worker.permissionRules.push(rule);
+    return this.answer(worker, perm, "allow", "allow_worker");
+  }
+
   /** Answers one request and returns its id as the agent sent it. */
   resolve(worker: WorkerRecord, requestId: string | number, decision: string): string | number {
+    return this.answer(worker, this.open(worker, requestId), decision, decision);
+  }
+
+  private open(worker: WorkerRecord, requestId: string | number): PendingPermissionInternal {
     const key = String(requestId);
     const perm = worker.pendingPermissions.get(key);
     if (!perm) {
@@ -93,14 +144,24 @@ export class PendingPermissions {
         404,
       );
     }
-    worker.pendingPermissions.delete(key);
+    return perm;
+  }
+
+  /** Sends agy the option for `decision`, and records the answer as `recorded`. */
+  private answer(
+    worker: WorkerRecord,
+    perm: PendingPermissionInternal,
+    decision: string,
+    recorded: string,
+  ): string | number {
+    worker.pendingPermissions.delete(String(perm.requestId));
     const outcome = pickPermissionOption(perm.options, decision);
     perm.resolve(outcome);
     this.activity.appendEvent(worker, {
       type: "permission_resolved",
       request_id: perm.requestId,
-      decision,
-      status: outcome.outcome.outcome === "cancelled" ? "cancelled" : decision,
+      decision: recorded,
+      status: outcome.outcome.outcome === "cancelled" ? "cancelled" : recorded,
     });
     return perm.requestId;
   }

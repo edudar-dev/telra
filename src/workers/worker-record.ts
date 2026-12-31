@@ -1,10 +1,18 @@
-import type { ContextUsage, PermissionOption, WorkerEvent, WorkerStatus } from "../types.ts";
+import type {
+  ContextUsage,
+  PermissionOption,
+  PermissionTarget,
+  WorkerEvent,
+  WorkerStatus,
+} from "../types.ts";
+import type { PermissionRule } from "./permission-rules.ts";
 
 export interface PendingPermissionInternal {
   requestId: string | number;
   toolCallId?: string;
   title?: string;
   options: PermissionOption[];
+  workerRule?: PermissionTarget;
   ts: string;
   resolve: (result: {
     outcome: { outcome: "selected"; optionId: string } | { outcome: "cancelled" };
@@ -56,6 +64,8 @@ export interface WorkerRecord {
   events: WorkerEvent[];
   pendingSteerSeqs: number[];
   pendingPermissions: Map<string, PendingPermissionInternal>;
+  /** What the user trusted this worker with. Never saved or passed to another worker. */
+  permissionRules: PermissionRule[];
   toolStates: Map<string, { title: string; status: string }>;
   modifiedFiles: Set<string>;
   assistantChunks: string[];
