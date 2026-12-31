@@ -58,6 +58,22 @@ function waitForExit(
   });
 }
 
+/** A busy Windows runner can take seconds to get one of these processes started. */
+const LOSER_EXIT_TIMEOUT_MS = 20_000;
+
+async function waitForLosers(losers: ChildProcess[], runtimeDir: string) {
+  try {
+    return await Promise.all(losers.map((c) => waitForExit(c, LOSER_EXIT_TIMEOUT_MS)));
+  } catch (cause) {
+    // A loser named here took the lock too; otherwise it was only slow.
+    const holder = readLockFile(getDaemonLockPath(runtimeDir))?.pid;
+    const published = readRuntimeInfo(runtimeDir)?.pid;
+    throw new Error(`${cause}; daemon.lock pid=${holder}, runtime.json pid=${published}`, {
+      cause,
+    });
+  }
+}
+
 async function stopDaemonSafely(runtimeDir: string, children: ChildProcess[] = []): Promise<void> {
   const info = readRuntimeInfo(runtimeDir);
   if (info) {
@@ -177,7 +193,7 @@ describe("daemon startup concurrency and locking", () => {
       assert.ok(winnerChild, "healthy daemon PID should match one of the spawned children");
 
       const losers = children.filter((c) => c.pid !== healthyInfo.pid);
-      const loserExits = await Promise.all(losers.map((c) => waitForExit(c, 5_000)));
+      const loserExits = await waitForLosers(losers, runtimeDir);
       for (const exit of loserExits) {
         assert.equal(
           exit.code,
@@ -327,7 +343,7 @@ describe("daemon startup concurrency and locking", () => {
       assert.ok(healthyInfo, "expected daemon to recover from stale locks and dead socket");
 
       const losers = children.filter((c) => c.pid !== healthyInfo.pid);
-      const loserExits = await Promise.all(losers.map((c) => waitForExit(c, 5_000)));
+      const loserExits = await waitForLosers(losers, runtimeDir);
       for (const exit of loserExits) {
         assert.equal(exit.code, 0);
       }
