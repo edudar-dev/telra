@@ -165,19 +165,30 @@ export class PeerMessages {
     if (!next) return;
     // The recipient's mode may have been raised while the message waited.
     if (next.senderMode !== undefined && isMorePermissive(worker.mode, next.senderMode)) {
-      const warning = `Dropped a queued message from ${next.sender}: this worker is now more permissive than its sender.`;
-      worker.warnings.push(warning);
-      this.deps.activity.appendEvent(worker, { type: "warning", text: warning });
-      this.updatePeerMessageStatus(worker, next.recipientEventSeq, "blocked");
-      this.updatePeerMessageStatus(
-        this.deps.registry.workers.get(next.sender),
-        next.senderEventSeq,
-        "blocked",
-      );
+      this.block(worker, next, "this worker is now more permissive than its sender");
       this.drainQueueIfIdle(worker);
       return;
     }
     this.start(worker, next, `peer-${crypto.randomUUID().slice(0, 8)}`);
+  }
+
+  /** Discards the worker's queued messages, telling both ends that `reason` stopped them. */
+  blockQueued(worker: WorkerRecord, reason: string): void {
+    for (const message of worker.peerQueue.splice(0)) {
+      this.block(worker, message, reason);
+    }
+  }
+
+  private block(worker: WorkerRecord, message: QueuedPeerMessage, reason: string): void {
+    const warning = `Dropped a queued message from ${message.sender}: ${reason}.`;
+    worker.warnings.push(warning);
+    this.deps.activity.appendEvent(worker, { type: "warning", text: warning });
+    this.updatePeerMessageStatus(worker, message.recipientEventSeq, "blocked");
+    this.updatePeerMessageStatus(
+      this.deps.registry.workers.get(message.sender),
+      message.senderEventSeq,
+      "blocked",
+    );
   }
 
   /** A child that may not message its parent still has to be able to say it is done. */

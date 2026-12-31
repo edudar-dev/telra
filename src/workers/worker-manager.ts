@@ -166,12 +166,21 @@ export class WorkerManager extends EventEmitter {
   start(): Promise<void> {
     if (!this.startup) {
       this.shuttingDown = false;
-      this.startup = this.startLoopbackMcp().catch((error: unknown) => {
+      this.startup = this.restoreAndListen().catch((error: unknown) => {
         this.startup = null;
         throw error;
       });
     }
     return this.startup;
+  }
+
+  private async restoreAndListen(): Promise<void> {
+    this.persistence?.restore({
+      activity: this.activity,
+      permissions: this.permissions,
+      peers: this.peers,
+    });
+    await this.startLoopbackMcp();
   }
 
   private async startLoopbackMcp(): Promise<void> {
