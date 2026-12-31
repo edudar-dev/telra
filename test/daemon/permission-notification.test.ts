@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
+import { promisify } from "node:util";
 import { startDaemon } from "../../src/daemon.ts";
 import {
   notificationCommand,
@@ -98,6 +100,16 @@ describe("the notification command", () => {
     assert.deepEqual(built?.env, {
       TELRA_NOTIFICATION_TITLE: hostile.title,
       TELRA_NOTIFICATION_BODY: hostile.body,
+    });
+  });
+
+  // Only on a CI runner, so that running the tests never notifies a developer.
+  const onWindowsRunner = process.platform === "win32" && Boolean(process.env.CI);
+  it("runs its Windows script without an error", { skip: !onWindowsRunner }, async () => {
+    const built = notificationCommand("win32", hostile);
+    assert.ok(built);
+    await promisify(execFile)(built.command, built.args, {
+      env: { ...process.env, ...built.env },
     });
   });
 

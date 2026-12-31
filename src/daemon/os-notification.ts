@@ -24,8 +24,7 @@ const APPLESCRIPT = [
 // A toast has to name a registered application, and Windows PowerShell is always one.
 const WINDOWS_TOAST_SCRIPT = `
 $ErrorActionPreference = 'Stop'
-$types = 'Windows.UI.Notifications'
-$null = [Windows.UI.Notifications.ToastNotificationManager, $types, ContentType = WindowsRuntime]
+$null = [Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime]
 $template = [Windows.UI.Notifications.ToastTemplateType]::ToastText02
 $xml = [Windows.UI.Notifications.ToastNotificationManager]::GetTemplateContent($template)
 $text = $xml.GetElementsByTagName('text')
