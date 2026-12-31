@@ -23,7 +23,10 @@ export function toCompactList(workers: WorkerSummary[]) {
 
 export function extractConversationIdFromMeta(meta?: Record<string, unknown>): string {
   if (!meta || typeof meta !== "object") return "";
+  // Antigravity also sends `root_conversation_id`, which is deliberately not read: the
+  // PreToolUse hook scopes to the calling conversation, and both must agree.
   const direct =
+    meta["antigravity.google/conversation_id"] ??
     meta.conversationId ??
     meta.conversation_id ??
     meta["com.google.antigravity/conversationId"] ??

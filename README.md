@@ -138,7 +138,9 @@ A failed call to one of them reports its error as JSON text only, since clients 
 ### Model-visible (`telra_workers`)
 
 The main agent's tools. Each is scoped to a `conversation_id`, which the `PreToolUse`
-hook injects.
+hook injects. When the host names the calling conversation in a call's `_meta`
+(`antigravity.google/conversation_id`), that wins over the argument;
+`antigravity.google/root_conversation_id` is not used.
 
 - **`spawn_worker`** (`prompt`, `agent?`, `name?`, `cwd?`, `model?`, `thought_level?`,
   `mode?`): starts a worker and returns its `worker_id`, `name`, `session_id`, `status`
