@@ -86,27 +86,3 @@ export async function probeDaemonHealth(info: RuntimeInfo): Promise<DaemonHealth
 export async function isDaemonHealthy(info: RuntimeInfo): Promise<boolean> {
   return (await probeDaemonHealth(info)).healthy;
 }
-
-export async function syncLsConnectionFromEnv(
-  info: RuntimeInfo,
-  options?: { env?: NodeJS.ProcessEnv; timeoutMs?: number },
-): Promise<boolean> {
-  const env = options?.env ?? process.env;
-  const lsAddress = env.ANTIGRAVITY_LS_ADDRESS?.trim() ?? "";
-  const csrfToken = env.ANTIGRAVITY_CSRF_TOKEN?.trim() ?? "";
-  if (!lsAddress || !csrfToken) {
-    return false;
-  }
-  try {
-    const res = await daemonHttpRequest<{ ok?: boolean }>(
-      info,
-      "POST",
-      "/archive-watcher/config",
-      { ls_address: lsAddress, csrf_token: csrfToken },
-      options?.timeoutMs ?? 1_000,
-    );
-    return res.status === 200 && res.data?.ok === true;
-  } catch {
-    return false;
-  }
-}

@@ -1,13 +1,25 @@
 import assert from "node:assert/strict";
-import { execFile } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { ConversationArchiveWatcher } from "../../src/daemon/archive-watcher.ts";
-import { daemonHttpRequest, syncLsConnectionFromEnv } from "../../src/daemon/daemon-client.ts";
+import { daemonHttpRequest } from "../../src/daemon/daemon-client.ts";
+import { syncLsConnectionFromEnv } from "../../src/daemon/ls-connection.ts";
 import { startDaemon } from "../../src/daemon.ts";
-import { delay, runCtl, waitForStatus } from "../helpers/worker-test-utils.ts";
+import { delay, runCtl, runHook, waitForStatus } from "../helpers/worker-test-utils.ts";
+
+const LIST_WORKERS_CALL = {
+  conversationId: "conv-active",
+  toolCall: {
+    name: "call_mcp_tool",
+    args: {
+      ServerName: "telra_workers",
+      ToolName: "list_workers",
+      Arguments: { conversation_id: "conv-active" },
+    },
+  },
+};
 
 describe("archive watcher credential updates", () => {
   it("emits one-time diagnostics, ignores per-conversation 404s, and recovers on updateConnection", async () => {
@@ -159,6 +171,7 @@ describe("archive watcher credential updates", () => {
       const secret1 = "tok-sync-secret-1";
       const syncOk = await syncLsConnectionFromEnv(daemon.info, {
         env: { ANTIGRAVITY_LS_ADDRESS: "127.0.0.1:5111", ANTIGRAVITY_CSRF_TOKEN: secret1 },
+        workerCheck: { runtimeDir },
       });
       assert.equal(syncOk, true);
 
@@ -197,35 +210,9 @@ describe("archive watcher credential updates", () => {
 
       // PreToolUse hook refreshes credentials for telra_workers calls without failing or leaking tokens.
       const secret3 = "tok-hook-secret-3";
-      const hookPayload = JSON.stringify({
-        conversationId: "conv-active",
-        toolCall: {
-          name: "call_mcp_tool",
-          args: {
-            ServerName: "telra_workers",
-            ToolName: "list_workers",
-            Arguments: { conversation_id: "conv-active" },
-          },
-        },
-      });
-      const hookProc = await new Promise<{ stdout: string; stderr: string }>((resolve, reject) => {
-        const child = execFile(
-          process.execPath,
-          [path.resolve("src/hook.ts")],
-          {
-            env: {
-              ...process.env,
-              TELRA_RUNTIME_DIR: runtimeDir,
-              ANTIGRAVITY_LS_ADDRESS: "127.0.0.1:5333",
-              ANTIGRAVITY_CSRF_TOKEN: secret3,
-            },
-          },
-          (err, stdout, stderr) => {
-            if (err) reject(err);
-            else resolve({ stdout, stderr });
-          },
-        );
-        child.stdin?.end(hookPayload);
+      const hookProc = await runHook(runtimeDir, LIST_WORKERS_CALL, {
+        ANTIGRAVITY_LS_ADDRESS: "127.0.0.1:5333",
+        ANTIGRAVITY_CSRF_TOKEN: secret3,
       });
       assert.deepEqual(JSON.parse(hookProc.stdout), {});
       assert.ok(!hookProc.stdout.includes(secret3));
@@ -237,40 +224,58 @@ describe("archive watcher credential updates", () => {
       assert.equal(afterHookHealth.data.archive_watcher.ls_address, "http://127.0.0.1:5333");
 
       // Unrelated MCP tool calls do not push credentials via hook.
-      const unrelatedPayload = JSON.stringify({
+      const unrelatedCall = {
         conversationId: "conv-active",
         toolCall: {
           name: "call_mcp_tool",
-          args: {
-            ServerName: "other_server",
-            ToolName: "list_workers",
-            Arguments: {},
-          },
+          args: { ServerName: "other_server", ToolName: "list_workers", Arguments: {} },
         },
-      });
-      await new Promise<{ stdout: string }>((resolve, reject) => {
-        const child = execFile(
-          process.execPath,
-          [path.resolve("src/hook.ts")],
-          {
-            env: {
-              ...process.env,
-              TELRA_RUNTIME_DIR: runtimeDir,
-              ANTIGRAVITY_LS_ADDRESS: "127.0.0.1:5444",
-              ANTIGRAVITY_CSRF_TOKEN: "tok-ignored",
-            },
-          },
-          (err, stdout) => {
-            if (err) reject(err);
-            else resolve({ stdout });
-          },
-        );
-        child.stdin?.end(unrelatedPayload);
+      };
+      await runHook(runtimeDir, unrelatedCall, {
+        ANTIGRAVITY_LS_ADDRESS: "127.0.0.1:5444",
+        ANTIGRAVITY_CSRF_TOKEN: "tok-ignored",
       });
       const afterUnrelatedHealth = await daemonHttpRequest<{
         archive_watcher: { ls_address: string | null };
       }>(daemon.info, "GET", "/health");
       assert.equal(afterUnrelatedHealth.data.archive_watcher.ls_address, "http://127.0.0.1:5333");
+    } finally {
+      await daemon.close();
+      fs.rmSync(runtimeDir, { recursive: true, force: true });
+    }
+  });
+
+  it("keeps the app's connection when a worker runs telra-ctl or the hook", async () => {
+    const runtimeDir = fs.mkdtempSync(path.join(os.tmpdir(), "telra-archive-worker-"));
+    const daemon = await startDaemon({
+      runtimeDir,
+      acpCommand: process.execPath,
+      acpArgs: [path.resolve("test/helpers/mock-acp-server.ts")],
+      acpEnv: { ...process.env, TELRA_RUNTIME_DIR: runtimeDir },
+      sandbox: false,
+      archivePollIntervalMs: 0,
+      lsAddress: "127.0.0.1:5111",
+      csrfToken: "tok-app",
+    });
+    try {
+      const request = {
+        env: {
+          ANTIGRAVITY_LS_ADDRESS: "127.0.0.1:5999",
+          ANTIGRAVITY_CSRF_TOKEN: "tok-worker",
+        },
+        hookPayload: LIST_WORKERS_CALL,
+      };
+      const worker = await daemon.manager.spawnWorker({
+        conversation_id: "conv-probe",
+        prompt: `[HOST_SYNC:${JSON.stringify(request)}]`,
+      });
+      await waitForStatus(daemon.manager, worker.worker_id, "idle", 30_000);
+      const ran = JSON.parse(
+        daemon.manager.getWorkerResult(worker.worker_id).final_message ?? "",
+      ) as { ctlCode: number; hookOutput: string };
+      assert.equal(ran.ctlCode, 0);
+      assert.deepEqual(JSON.parse(ran.hookOutput), {});
+      assert.equal(daemon.archiveWatcher.getStatus().ls_address, "http://127.0.0.1:5111");
     } finally {
       await daemon.close();
       fs.rmSync(runtimeDir, { recursive: true, force: true });

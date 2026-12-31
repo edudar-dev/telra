@@ -1,5 +1,5 @@
 import readline from "node:readline";
-import { runMcpSession } from "./worker-test-utils.ts";
+import { runCtl, runHook, runMcpSession } from "./worker-test-utils.ts";
 
 interface ActivePrompt {
   id: string | number;
@@ -247,6 +247,19 @@ rl.on("line", async (line) => {
         TELRA_RUNTIME_DIR: process.env.TELRA_RUNTIME_DIR ?? "",
       });
       emitChunk(sessionId, JSON.stringify(replies));
+      send({ jsonrpc: "2.0", id, result: { stopReason: "end_turn" } });
+      return;
+    }
+
+    // Run telra-ctl and the hook below this process, as a worker's shell command would,
+    // with the service variables agy gives it: [HOST_SYNC:{"env":{...},"hookPayload":{...}}]
+    const hostSyncMatch = text.match(/^\[HOST_SYNC:([\s\S]*)\]$/);
+    if (hostSyncMatch) {
+      const { env, hookPayload } = JSON.parse(hostSyncMatch[1] ?? "{}");
+      const runtimeDir = process.env.TELRA_RUNTIME_DIR ?? "";
+      const ctl = await runCtl(runtimeDir, ["status"], env);
+      const hook = await runHook(runtimeDir, hookPayload, env);
+      emitChunk(sessionId, JSON.stringify({ ctlCode: ctl.code, hookOutput: hook.stdout }));
       send({ jsonrpc: "2.0", id, result: { stopReason: "end_turn" } });
       return;
     }

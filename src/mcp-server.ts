@@ -14,7 +14,7 @@ import { SIDEBAR_RESOURCE_META, toolsFor } from "./mcp/mcp-tools.ts";
 import { readSidebarHtml } from "./sidebar-html.ts";
 import { UI_MIME_TYPE, UI_RESOURCE_URI } from "./types.ts";
 import { VERSION } from "./version.ts";
-import { isServedToWorker } from "./daemon/worker-ancestry.ts";
+import { isStartedByWorker } from "./daemon/worker-ancestry.ts";
 
 const PARSE_ERROR = -32700;
 const INVALID_REQUEST = -32600;
@@ -48,7 +48,7 @@ const sidebarSnapshot: { html: string } | { error: unknown } = (() => {
 })();
 
 // Checked once, at startup, while whoever started this server is still running.
-const servedToWorker = isServedToWorker();
+const servedToWorker = isStartedByWorker();
 // What `initialize` declared. Stateless requests declare it each time instead.
 let handshakeUiSupported = false;
 
