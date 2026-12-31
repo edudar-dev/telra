@@ -99,6 +99,34 @@ describe("wait --all-idle --ids with descendant workers", () => {
       assert.equal((await settling).reason, "all_idle");
     }));
 
+  it("resolves when a child's spawn is rolled back during the wait", () =>
+    withManager(async (manager) => {
+      const parent = await spawnIdle(manager, "parent");
+      const { acp } = manager as unknown as {
+        acp: { setConfigOption: (params: { configId: string }) => Promise<unknown> };
+      };
+      let rejectConfig: (reason: Error) => void = () => {};
+      const configuring = new Promise<void>((started) => {
+        acp.setConfigOption = () =>
+          new Promise((_, reject) => {
+            rejectConfig = reject;
+            started();
+          });
+      });
+
+      const spawning = manager.spawnWorker({
+        conversation_id: CONVERSATION,
+        name: "child",
+        prompt: "ready",
+        parent_worker_id: parent,
+      });
+      await configuring;
+      const settling = waitAllIdle(manager, parent, SETTLING_WAIT_SEC);
+      rejectConfig(new Error("mode rejected"));
+      await assert.rejects(spawning, /mode rejected/);
+      assert.equal((await settling).reason, "all_idle");
+    }));
+
   it("reports a descendant's error instead of waiting for it to go idle", () =>
     withManager(async (manager) => {
       const parent = await spawnIdle(manager, "parent");
