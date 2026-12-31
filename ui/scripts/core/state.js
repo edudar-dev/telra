@@ -8,6 +8,10 @@ export const state = {
   lastFocusSeq: null,
   workers: [],
   activeWorkerId: null,
+  // Close requests awaiting a reply, so their tabs show it and repeat clicks are ignored.
+  closingWorkerIds: new Set(),
+  // A poll sent before a close can still list the worker as open when its reply arrives.
+  closedWorkerIds: new Set(),
   eventsByWorker: new Map(),
   cursorByWorker: new Map(),
   pendingPermissions: [],
@@ -114,6 +118,8 @@ export function clearConversationCache() {
   state.autoAttachNoticeDismissed = false;
   state.workers = [];
   state.activeWorkerId = null;
+  state.closingWorkerIds.clear();
+  state.closedWorkerIds.clear();
   state.eventsByWorker.clear();
   state.cursorByWorker.clear();
   state.pendingPermissions = [];
