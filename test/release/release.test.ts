@@ -43,6 +43,7 @@ describe("release build", () => {
       "package.json",
       "plugin.json",
       "rules",
+      "skills",
       "src",
       "ui",
     ]);
