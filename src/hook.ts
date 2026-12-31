@@ -3,12 +3,15 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { syncLsConnectionFromEnv } from "./daemon/ls-connection.ts";
 import { readRuntimeInfo } from "./daemon/runtime.ts";
+import type { WorkerCheckOptions } from "./daemon/worker-ancestry.ts";
 
 const TELRA_SERVER_NAME = "telra_workers";
 // Together these stay inside the hook's own limit in hooks.json, after which its output
 // is lost. Listing processes is the slow step on Windows.
-const SYNC_TIMEOUT_MS = 500;
-const WORKER_CHECK = { probeTimeoutMs: 500, listTimeoutMs: 3_000 };
+const HOOK_SYNC_LIMITS: HookSyncLimits = {
+  timeoutMs: 500,
+  workerCheck: { probeTimeoutMs: 500, listTimeoutMs: 3_000 },
+};
 const TELRA_TOOLS = new Set([
   "spawn_worker",
   "follow_up_worker",
@@ -17,6 +20,11 @@ const TELRA_TOOLS = new Set([
   "close_worker",
   "open_workers_pane",
 ]);
+
+export interface HookSyncLimits {
+  timeoutMs: number;
+  workerCheck: WorkerCheckOptions;
+}
 
 export interface HookPayload {
   conversationId?: unknown;
@@ -98,7 +106,8 @@ export function buildHookOutput(payload: HookPayload): Record<string, unknown> {
   return {};
 }
 
-export function runHookCli(): void {
+/** `limits` can be raised where the hook's own deadline does not apply, as in tests. */
+export function runHookCli(limits: HookSyncLimits = HOOK_SYNC_LIMITS): void {
   const chunks: Buffer[] = [];
   process.stdin.on("data", (chunk: Buffer) => chunks.push(chunk));
   process.stdin.on("end", () => {
@@ -109,10 +118,7 @@ export function runHookCli(): void {
         if (isTelraToolCall(payload)) {
           const info = readRuntimeInfo();
           if (info) {
-            await syncLsConnectionFromEnv(info, {
-              timeoutMs: SYNC_TIMEOUT_MS,
-              workerCheck: WORKER_CHECK,
-            });
+            await syncLsConnectionFromEnv(info, limits);
           }
         }
         process.stdout.write(`${JSON.stringify(buildHookOutput(payload))}\n`);

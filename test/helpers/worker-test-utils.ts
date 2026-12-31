@@ -11,6 +11,7 @@ export const MOCK_ACP = path.resolve(__dirname, "mock-acp-server.ts");
 export const WORKER_CTL = path.resolve(__dirname, "..", "..", "bin", "telra-ctl");
 export const MCP_BIN = path.resolve(__dirname, "..", "..", "bin", "telra-mcp");
 const HOOK = path.resolve(__dirname, "..", "..", "src", "hook.ts");
+export const UNHURRIED_HOOK = path.resolve(__dirname, "unhurried-hook.ts");
 
 /** `initialize` capabilities of a host that renders MCP Apps, like the Desktop App. */
 export const UI_CAPABILITIES = {
@@ -156,10 +157,11 @@ export function runHook(
   runtimeDir: string,
   payload: unknown,
   extraEnv?: Record<string, string>,
+  script = HOOK,
 ): Promise<{ stdout: string; stderr: string }> {
   return new Promise((resolve, reject) => {
     const env = childEnv({ TELRA_RUNTIME_DIR: runtimeDir, ...extraEnv });
-    const child = execFile(process.execPath, [HOOK], { env }, (err, stdout, stderr) => {
+    const child = execFile(process.execPath, [script], { env }, (err, stdout, stderr) => {
       if (err) reject(err);
       else resolve({ stdout, stderr });
     });
