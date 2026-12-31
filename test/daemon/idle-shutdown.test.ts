@@ -217,6 +217,30 @@ ${linger ? "setInterval(() => {}, 1_000);" : ""}`,
     await until(() => !isProcessAlive(acp.acpPid()), "the ACP process exits");
   });
 
+  it("waits a whole period after a turn ends", async () => {
+    const onIdleExit = mock.fn();
+    daemon = await startDaemon({
+      runtimeDir,
+      ...acpOptions(),
+      idleTimeoutMs: IDLE_PERIOD_MS,
+      onIdleExit,
+    });
+    const workerId = await spawnFinishedWorker(daemon);
+    await daemon.manager.followUpWorker(workerId, "[SLOW_TASK]");
+    mock.timers.enable({ apis: ["setTimeout"] });
+    await daemonHttpRequest(daemon.info, "GET", "/health");
+
+    mock.timers.tick(IDLE_PERIOD_MS / 2);
+    // Straight to the manager: a turn that ends by itself makes no request.
+    await daemon.manager.interruptWorker(workerId);
+    mock.timers.tick(IDLE_PERIOD_MS - 1);
+    assert.equal(fs.existsSync(getRuntimeFilePath(runtimeDir)), true);
+
+    mock.timers.tick(1);
+    mock.timers.reset();
+    await until(() => onIdleExit.mock.callCount() === 1, "the idle exit completes");
+  });
+
   it("exits with an idle worker open, which the next daemon restores", async () => {
     const onIdleExit = mock.fn();
     daemon = await startDaemon({
