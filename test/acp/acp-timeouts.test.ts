@@ -2,9 +2,51 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { describe, it } from "node:test";
+import { describe, it, type TestContext } from "node:test";
 import { AcpClient } from "../../src/acp/acp-client.ts";
 import { AcpTimeoutError } from "../../src/acp/acp-messages.ts";
+
+const INITIALIZE_TIMEOUT_MS = 500;
+// Printed to stderr by a fake agent that received initialize and will not answer it.
+const HUNG_MARKER = "hung-on-initialize";
+// Only bounds a hang, since the mocked initialize timeout cannot fire by itself.
+const HANG_GUARD_MS = 30_000;
+
+/** `hung` resolves once `onStderr` sees the fake agent's HUNG_MARKER. */
+function watchForHang(): { hung: Promise<void>; onStderr: (line: string) => void } {
+  let resolve: () => void = () => {};
+  const hung = new Promise<void>((done) => {
+    resolve = done;
+  });
+  return {
+    hung,
+    onStderr: (line) => {
+      if (line === HUNG_MARKER) resolve();
+    },
+  };
+}
+
+/**
+ * Starts `client` against an agent that hangs and expires its initialize timeout once the
+ * agent has the request. A real timer would also race the agent's startup, and the restart's.
+ * Timers stay mocked, so a following restart cannot time out.
+ */
+async function failInitializeByTimeout(
+  t: TestContext,
+  client: AcpClient,
+  hung: Promise<void>,
+): Promise<void> {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const rejected = assert.rejects(
+    () => client.ensureStarted(),
+    (err: unknown) =>
+      err instanceof AcpTimeoutError &&
+      err.message === `ACP request timed out after ${INITIALIZE_TIMEOUT_MS}ms: initialize`,
+  );
+  await hung;
+  t.mock.timers.tick(INITIALIZE_TIMEOUT_MS);
+  await rejected;
+}
 
 describe("AcpClient request timeouts and cancellation", () => {
   it("times out session/new with AcpTimeoutError and drops late responses", async () => {
@@ -83,7 +125,9 @@ rl.on("line", (line) => {
     }
   });
 
-  it("terminates a hung process when initialize times out so a restart succeeds", async () => {
+  it("terminates a hung process when initialize times out so a restart succeeds", {
+    timeout: HANG_GUARD_MS,
+  }, async (t) => {
     const script = `
 const fs = require("node:fs");
 const readline = require("node:readline");
@@ -93,32 +137,32 @@ fs.writeFileSync(countFile, String(count));
 const rl = readline.createInterface({ input: process.stdin });
 rl.on("line", (line) => {
   const msg = JSON.parse(line);
-  if (msg.method === "initialize" && count >= 2) {
+  if (msg.method !== "initialize") return;
+  if (count >= 2) {
     process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { protocolVersion: 1 } }) + "\\n");
+  } else {
+    process.stderr.write("${HUNG_MARKER}\\n");
   }
 });
 `;
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "telra-init-timeout-"));
     const countFile = path.join(tmpDir, "count");
+    const { hung, onStderr } = watchForHang();
     const client = new AcpClient({
       command: process.execPath,
       args: ["-e", script, countFile],
-      requestTimeoutMs: 500,
+      requestTimeoutMs: INITIALIZE_TIMEOUT_MS,
+      onStderr,
     });
-    try {
-      await assert.rejects(
-        () => client.ensureStarted(),
-        (err: unknown) =>
-          err instanceof AcpTimeoutError &&
-          err.message === "ACP request timed out after 500ms: initialize",
-      );
-      assert.equal(client.isAlive, false);
-      await client.ensureStarted();
-      assert.equal(client.isAlive, true);
-    } finally {
+    // Not try/finally: a timed-out test never resumes, and a live agent would keep the run open.
+    t.after(async () => {
       await client.close();
       fs.rmSync(tmpDir, { recursive: true, force: true });
-    }
+    });
+    await failInitializeByTimeout(t, client, hung);
+    assert.equal(client.isAlive, false);
+    await client.ensureStarted();
+    assert.equal(client.isAlive, true);
   });
 
   it("does not apply requestTimeoutMs to session/prompt", async () => {
@@ -153,7 +197,9 @@ rl.on("line", (line) => {
     }
   });
 
-  it("does not invoke onExit for a stale process exiting after initialize timeout and restart", async () => {
+  it("does not invoke onExit for a stale process exiting after initialize timeout and restart", {
+    timeout: HANG_GUARD_MS,
+  }, async (t) => {
     const script = `
 const fs = require("node:fs");
 const readline = require("node:readline");
@@ -174,46 +220,53 @@ if (isFirst) {
 const rl = readline.createInterface({ input: process.stdin });
 rl.on("line", (line) => {
   const msg = JSON.parse(line);
-  if (msg.method === "initialize" && !isFirst) {
+  if (msg.method !== "initialize") return;
+  if (!isFirst) {
     process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { protocolVersion: 1 } }) + "\\n");
+  } else {
+    process.stderr.write("${HUNG_MARKER}\\n");
   }
 });
 `;
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "telra-stale-exit-"));
     const markerFile = path.join(tmpDir, "first-started");
     const pidFile = path.join(tmpDir, "first-pid");
+    const { hung, onStderr } = watchForHang();
     const exitCalls: Array<{ code: number | null; signal: NodeJS.Signals | null }> = [];
     const client = new AcpClient({
       command: process.execPath,
       args: ["-e", script, markerFile, pidFile],
-      requestTimeoutMs: 1_500,
+      requestTimeoutMs: INITIALIZE_TIMEOUT_MS,
+      onStderr,
       onExit: (code, signal) => {
         exitCalls.push({ code, signal });
       },
     });
-    try {
-      await assert.rejects(() => client.ensureStarted(), AcpTimeoutError);
-      const stalePid = Number(fs.readFileSync(pidFile, "utf8"));
-      assert.ok(stalePid > 0, "expected stale process to record its pid before timing out");
-      // Restart immediately while proc1 is still delaying its SIGTERM exit.
-      await client.ensureStarted();
-      const deadline = Date.now() + 5_000;
-      while (Date.now() < deadline) {
-        try {
-          process.kill(stalePid, 0);
-        } catch {
-          break;
-        }
-        await new Promise((resolve) => setTimeout(resolve, 20));
-      }
-      assert.throws(() => process.kill(stalePid, 0));
-      await new Promise((resolve) => setTimeout(resolve, 50));
-      assert.deepEqual(exitCalls, []);
-      assert.equal(client.isAlive, true);
-    } finally {
+    // Not try/finally: a timed-out test never resumes, and a live agent would keep the run open.
+    t.after(async () => {
       await client.close();
       fs.rmSync(tmpDir, { recursive: true, force: true });
+    });
+    await failInitializeByTimeout(t, client, hung);
+    const stalePid = Number(fs.readFileSync(pidFile, "utf8"));
+    assert.ok(stalePid > 0, "expected stale process to record its pid before timing out");
+    // Restart immediately while proc1 is still delaying its SIGTERM exit.
+    await client.ensureStarted();
+    // The polling below needs real timers.
+    t.mock.timers.reset();
+    const deadline = Date.now() + 5_000;
+    while (Date.now() < deadline) {
+      try {
+        process.kill(stalePid, 0);
+      } catch {
+        break;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 20));
     }
+    assert.throws(() => process.kill(stalePid, 0));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    assert.deepEqual(exitCalls, []);
+    assert.equal(client.isAlive, true);
   });
 
   it("coalesces concurrent ensureStarted() calls into a single initialize request", async () => {
