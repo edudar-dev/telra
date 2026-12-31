@@ -125,9 +125,25 @@ describe("replacing a daemon from another build", () => {
     await assertKept(await startBuild(runningBuild()), OLD_BUILD);
   });
 
-  it("keeps a daemon that holds an open worker", async () => {
+  it("replaces a daemon whose workers are idle, keeping them", async () => {
     const old = await startBuild(OLD_BUILD);
-    await spawnFinishedWorker(old);
+    const workerId = await spawnFinishedWorker(old);
+
+    const info = await ensureCurrentDaemonRunning({ runtimeDir });
+
+    assert.notEqual(info.token, old.info.token);
+    const res = await daemonHttpRequest<{ final_message: string }>(
+      info,
+      "GET",
+      `/result?worker_id=${workerId}`,
+    );
+    assert.equal(res.data.final_message, "echo:hello");
+  });
+
+  it("keeps a daemon that holds a running turn", async () => {
+    const old = await startBuild(OLD_BUILD);
+    const workerId = await spawnFinishedWorker(old);
+    await old.manager.followUpWorker(workerId, "[SLOW_TASK]");
 
     await assertKept(old);
   });

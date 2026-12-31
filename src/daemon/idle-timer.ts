@@ -57,17 +57,18 @@ export class IdleTimer {
     };
   }
 
-  private cancelPeriod(): void {
-    if (this.timer) clearTimeout(this.timer);
-    this.timer = null;
-  }
-
-  private restartPeriod(): void {
+  /** Starts the period over, for activity that made no request. */
+  restartPeriod(): void {
     this.cancelPeriod();
     const { timeoutMs } = this.options;
     if (this.stopped || timeoutMs === 0 || this.requestsInProgress > 0) return;
     this.timer = setTimeout(() => this.expire(), timeoutMs);
     this.timer.unref();
+  }
+
+  private cancelPeriod(): void {
+    if (this.timer) clearTimeout(this.timer);
+    this.timer = null;
   }
 
   private expire(): void {

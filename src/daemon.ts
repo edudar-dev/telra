@@ -215,6 +215,8 @@ async function startDaemonWithLock(
         .finally(() => options.onIdleExit?.());
     },
   });
+  // A turn can end with no request, and the idle period counts from its end.
+  manager.on("worker_status", () => idleTimer.restartPeriod());
   const server = http.createServer(
     createRequestHandler({
       token,
