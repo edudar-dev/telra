@@ -83,7 +83,9 @@ export function showOsNotification(
     { env: { ...process.env, ...command.env }, timeout: NOTIFIER_TIMEOUT_MS, windowsHide: true },
     (error) => {
       // Only the code: the message repeats the arguments, and so the request.
-      if (error) report(`Could not show a notification: ${command.command} (${error.code})`);
+      if (!error) return;
+      // A timeout leaves no exit code, only the signal that ended the notifier.
+      report(`Could not show a notification: ${command.command} (${error.code ?? error.signal})`);
     },
   );
 }

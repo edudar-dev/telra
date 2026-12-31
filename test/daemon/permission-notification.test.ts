@@ -117,6 +117,16 @@ describe("the notification command", () => {
     assert.equal(notificationCommand("aix", hostile), undefined);
   });
 
+  it("says which signal ended a notifier", { skip: process.platform === "win32" }, async () => {
+    const message = await new Promise<string>((resolve) =>
+      showOsNotification(hostile, resolve, {
+        command: process.execPath,
+        args: ["-e", "process.kill(process.pid, 'SIGTERM')"],
+      }),
+    );
+    assert.match(message, /SIGTERM/);
+  });
+
   it("reports a notifier that cannot run or fails", async () => {
     const report = (command: string, args: string[]) =>
       new Promise<string>((resolve) => showOsNotification(hostile, resolve, { command, args }));
