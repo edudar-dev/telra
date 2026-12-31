@@ -176,6 +176,8 @@ rl.on("line", async (line) => {
       send({ jsonrpc: "2.0", id, error: { code: -32602, message: "Unknown session" } });
       return;
     }
+    // Stands for an agent process that dies while a session is being configured.
+    if (configId === "thought_level" && value === "exit-agent") process.exit(1);
     if (configId === "thought_level" && value === "unsupported-effort") {
       send({
         jsonrpc: "2.0",

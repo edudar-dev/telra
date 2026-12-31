@@ -445,7 +445,9 @@ requests are not scanned. Dependabot proposes Actions and npm updates weekly.
   come back with the next daemon. A turn that was running is not resumed: the worker comes
   back idle and marked interrupted, and an open permission request is cancelled. The
   agent session is resumed on the worker's next follow-up. Closing a worker, or archiving
-  or deleting its conversation, removes what was saved.
+  or deleting its conversation, removes what was saved. If `agy acp` exits while the
+  daemon keeps running, a turn in flight ends in error, and each open worker's session is
+  resumed the same way.
 
 ## Environment Variables
 

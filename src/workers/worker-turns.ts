@@ -38,7 +38,7 @@ export interface WorkerTurnsDeps {
   permissions: PendingPermissions;
   report: TurnReporter;
   cancelSettleTimeoutMs?: number;
-  /** Attaches a restored worker to its session before it is prompted. */
+  /** Attaches a detached worker to its session before it is prompted. */
   resume: (worker: WorkerRecord) => Promise<void>;
 }
 
