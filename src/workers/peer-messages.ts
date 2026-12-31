@@ -199,9 +199,13 @@ export class PeerMessages {
       return;
     }
     // Only the latest notice about a child is worth a turn.
-    parent.peerQueue = parent.peerQueue.filter(
-      (queued) => !(queued.isNotice && queued.sender === child.workerId),
+    const superseded = parent.peerQueue.filter(
+      (queued) => queued.isNotice && queued.sender === child.workerId,
     );
+    parent.peerQueue = parent.peerQueue.filter((queued) => !superseded.includes(queued));
+    for (const notice of superseded) {
+      this.updatePeerMessageStatus(parent, notice.recipientEventSeq, "dropped");
+    }
     this.deliver(
       parent,
       {
@@ -244,7 +248,7 @@ export class PeerMessages {
   private updatePeerMessageStatus(
     worker: WorkerRecord | undefined,
     targetSeq: number | undefined,
-    status: "delivered" | "received" | "blocked",
+    status: "delivered" | "received" | "blocked" | "dropped",
   ): void {
     if (!worker || worker.status === "closed" || targetSeq === undefined) {
       return;
