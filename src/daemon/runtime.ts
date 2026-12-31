@@ -105,7 +105,10 @@ export function writeRuntimeInfo(info: RuntimeInfo, runtimeDir = getRuntimeDir()
   ensurePrivateDir(runtimeDir);
   const filePath = getRuntimeFilePath(runtimeDir);
   const tmpPath = `${filePath}.${process.pid}.tmp`;
-  fs.writeFileSync(tmpPath, JSON.stringify(info, null, 2), { mode: 0o600 });
+  // Someone who could once write here may have left a file or link at this predictable
+  // name, which would keep their access to the token.
+  fs.rmSync(tmpPath, { force: true });
+  fs.writeFileSync(tmpPath, JSON.stringify(info, null, 2), { mode: 0o600, flag: "wx" });
   fs.renameSync(tmpPath, filePath);
   try {
     fs.chmodSync(filePath, 0o600);

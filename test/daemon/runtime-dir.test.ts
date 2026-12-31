@@ -83,6 +83,15 @@ describe("runtime directory ownership", { skip }, () => {
     }
   });
 
+  it("never writes the token into a file left at its temporary path", () => {
+    const planted = path.join(root, "planted");
+    fs.writeFileSync(planted, "");
+    fs.symlinkSync(planted, path.join(dir, `runtime.json.${process.pid}.tmp`));
+    writeRuntimeInfo(info, dir);
+    assert.equal(fs.readFileSync(planted, "utf8"), "");
+    assert.equal(fs.lstatSync(path.join(dir, "runtime.json")).isSymbolicLink(), false);
+  });
+
   it("treats a directory that does not exist as having no daemon", () => {
     becomeAnotherUser();
     assert.equal(readRuntimeInfo(path.join(root, "absent")), null);
