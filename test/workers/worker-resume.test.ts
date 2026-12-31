@@ -181,6 +181,21 @@ describe("resuming workers after the agent process exits", () => {
     }
   });
 
+  it("runs a follow-up whose interrupt was cut short by the exit", async () => {
+    const manager = createManager();
+    try {
+      const id = await spawnIdle(manager);
+      await manager.followUpWorker(id, "[SLOW_TASK] [IGNORE_CANCEL]");
+      const followUp = manager.followUpWorker(id, "carry on", true);
+      await killAgent(manager);
+      await followUp;
+      await waitForStatus(manager, id, "idle");
+      assert.equal(manager.getWorkerResult(id).final_message.split("\n\n").at(-1), "echo:carry on");
+    } finally {
+      await manager.shutdown();
+    }
+  });
+
   it("stays detached when the agent exits during a resume", {
     timeout: EXIT_TIMEOUT_MS * 3,
   }, async () => {

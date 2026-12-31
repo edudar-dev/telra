@@ -115,8 +115,6 @@ export class WorkerManager extends EventEmitter {
           this.permissions.cancelAll(worker);
           if (worker.status !== "idle") {
             worker.error = `ACP process exited (code=${code}, signal=${signal})`;
-            worker.inFlightPrompts = 0;
-            resolveAllWaiters(worker);
             this.activity.setStatus(worker, "error");
           }
         }
