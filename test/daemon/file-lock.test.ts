@@ -24,6 +24,9 @@ function pausedStarter(lockPath: string) {
     Atomics.notify(turn, 0);
   };
   return {
+    async runUntilFirstRemoval(): Promise<void> {
+      await latest;
+    },
     /** Runs until it is about to remove `target`, or has finished. */
     async runUntilRemoving(target: string): Promise<void> {
       let report = await latest;
@@ -49,19 +52,34 @@ function writeStaleLock(lockPath: string): void {
   fs.writeFileSync(lockPath, JSON.stringify({ pid: DEAD_PID, token: "stale", createdAt }));
 }
 
+/** Leaves beside a stale lock whatever a starter that crashed while reclaiming it would. */
+async function abandonReclaim(lockPath: string): Promise<string[]> {
+  writeStaleLock(lockPath);
+  const starter = pausedStarter(lockPath);
+  try {
+    await starter.runUntilRemoving(lockPath);
+  } finally {
+    await starter.stop();
+  }
+  // What it left now belongs to a process that is gone.
+  const dir = path.dirname(lockPath);
+  const left = fs.readdirSync(dir).map((name) => path.join(dir, name));
+  const guards = left.filter((file) => file !== lockPath);
+  for (const guard of guards) writeStaleLock(guard);
+  return guards;
+}
+
 describe("file lock", () => {
   // A starter that crashed while reclaiming leaves a stale guard beside the stale lock.
   it("gives a stale lock to one of two starters that both find a stale reclaim guard", async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "telra-lock-"));
     const lockPath = path.join(dir, "daemon.lock");
-    const guardPath = `${lockPath}.reclaim`;
-    writeStaleLock(lockPath);
-    writeStaleLock(guardPath);
+    await abandonReclaim(lockPath);
     const starters: ReturnType<typeof pausedStarter>[] = [];
     try {
       const late = pausedStarter(lockPath);
       starters.push(late);
-      await late.runUntilRemoving(guardPath);
+      await late.runUntilFirstRemoval();
 
       const early = pausedStarter(lockPath);
       starters.push(early);
@@ -79,23 +97,14 @@ describe("file lock", () => {
   it("reclaims a stale lock although an earlier reclaimer died part way", async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "telra-lock-"));
     const lockPath = path.join(dir, "daemon.lock");
-    writeStaleLock(lockPath);
-    const starter = pausedStarter(lockPath);
     try {
-      await starter.runUntilRemoving(lockPath);
-      await starter.stop();
-      // Whatever it left beside the lock now belongs to a process that is gone.
-      for (const name of fs.readdirSync(dir)) {
-        const left = path.join(dir, name);
-        if (left !== lockPath) writeStaleLock(left);
-      }
+      await abandonReclaim(lockPath);
 
       const lock = tryAcquireFileLock(lockPath);
       assert.ok(lock, "expected the abandoned reclaim not to block a new one");
       assert.deepEqual(fs.readdirSync(dir), ["daemon.lock"]);
       lock.release();
     } finally {
-      await starter.stop();
       fs.rmSync(dir, { recursive: true, force: true });
     }
   });
