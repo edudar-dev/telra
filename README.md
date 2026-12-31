@@ -81,9 +81,11 @@ always allow for this worker".
 
 - A shell command is trusted as the exact line, in the same directory. The card shows it
   in an editable field: with its trailing words removed (`rule_command`), every command
-  starting with what is left is approved.
+  starting with what is left is approved. A command approved that way must be free of the
+  characters below even inside quotes, since shells disagree on where quotes end.
 - Compound or expanding commands (pipes, `&&`, `;`, redirects, subshells, `$`,
-  backslashes, line breaks) and ones starting with `NAME=value` cannot be trusted.
+  backslashes, line breaks), ones starting with `NAME=value` and ones that ask to leave
+  the sandbox cannot be trusted.
 - An MCP tool is trusted by server and tool name, whatever its arguments.
 
 The daemon keeps these rules in memory only. Child workers do not inherit them, and they

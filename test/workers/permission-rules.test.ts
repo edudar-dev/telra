@@ -67,6 +67,12 @@ describe("what a permission request can be trusted by", () => {
     });
   }
 
+  it("offers nothing for a command that leaves the sandbox", () => {
+    const rawInput = { CommandLine: "npm test", Cwd: CWD, BypassSandbox: true };
+    const params = { toolCall: { name: "run_command", rawInput } };
+    assert.equal(permissionTarget(params), undefined);
+  });
+
   it("reads an MCP tool from the fields it is routed by", () => {
     const rawInput = { ServerName: "github", ToolName: "get_issue", Arguments: { id: 1 } };
     const params = { toolCall: { name: "call_mcp_tool", title: "Other", rawInput } };
@@ -109,6 +115,24 @@ describe("what a rule approves", () => {
     assert.equal(covers(approved, "npm test -- --watch", "npm test"), true);
     assert.equal(covers(approved, "npm testing", "npm test"), false);
     assert.equal(covers(approved, "npm run build", "npm test"), false);
+  });
+
+  // Shells disagree on where quotes end: cmd.exe, PowerShell and fish respectively.
+  const chainedElsewhere = [
+    "npm test 'a & del x'",
+    "npm test 'x\u2019; Remove-Item y; \u2018z'",
+    "npm test 'a\\''; rm x #'",
+  ];
+  for (const line of chainedElsewhere) {
+    it(`does not let a shortened command approve ${line}`, () => {
+      const rule = ruleFor(command("npm test --verbose"), "npm test");
+      assert.ok(rule);
+      assert.equal(ruleCovers(rule, command(line)), false);
+    });
+  }
+
+  it("refuses to shorten a command to words holding such characters", () => {
+    assert.equal(ruleFor(command("npm test 'a & b' --verbose"), "npm test 'a & b'"), undefined);
   });
 
   it("refuses an edit that is not the leading words of the command", () => {
