@@ -186,6 +186,47 @@ describe("daemon conversation scoping", () => {
     }
   });
 
+  it("MCP server scopes a call by Antigravity's conversation_id, not its root", async () => {
+    const { daemon, runtimeDir, close } = await startTestDaemon();
+    try {
+      const { wConvA, wConvB } = await spawnScopedPair(daemon.manager);
+      const listWorkers = (id: number, meta: Record<string, string>) => ({
+        jsonrpc: "2.0",
+        id,
+        method: "tools/call",
+        params: { name: "list_workers", arguments: { conversation_id: "conv-ctl-b" }, _meta: meta },
+      });
+
+      const responses = await runMcpSession(
+        [
+          {
+            jsonrpc: "2.0",
+            id: 1,
+            method: "initialize",
+            params: { protocolVersion: "2024-11-05" },
+          },
+          listWorkers(2, {
+            "antigravity.google/conversation_id": "conv-ctl-a",
+            "antigravity.google/root_conversation_id": "conv-ctl-b",
+          }),
+          listWorkers(3, { "antigravity.google/root_conversation_id": "conv-ctl-a" }),
+        ],
+        { TELRA_RUNTIME_DIR: runtimeDir },
+      );
+
+      const listedIds = (id: number) => {
+        const result = responses.find((r) => r.id === id)?.result as
+          | { structuredContent?: { workers: Array<{ worker_id: string }> } }
+          | undefined;
+        return result?.structuredContent?.workers.map((w) => w.worker_id);
+      };
+      assert.deepEqual(listedIds(2), [wConvA.worker_id]);
+      assert.deepEqual(listedIds(3), [wConvB.worker_id]);
+    } finally {
+      await close();
+    }
+  });
+
   it("daemon and MCP ack_main_messages validate input and scope by conversation", async () => {
     const { daemon, runtimeDir, close } = await startTestDaemon();
     try {
