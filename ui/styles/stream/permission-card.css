@@ -165,14 +165,21 @@
   max-width: 220px;
   height: var(--perm-notice-height);
   margin: 2px 0 0;
-  padding: 0 11px;
   overflow: hidden;
-  white-space: nowrap;
   border-radius: var(--radius-sm);
   background: var(--bg-inverse);
   color: var(--text-inverse);
   font-size: 11.5px;
   font-weight: 500;
+}
+/* A fixed width keeps the line breaks, and so the height, steady while the notice widens. */
+.perm-notice-text {
+  box-sizing: border-box;
+  flex-shrink: 0;
+  width: min(220px, 100%);
+  padding: 5px 11px;
+  text-align: center;
+  overflow-wrap: anywhere;
 }
 
 @media (prefers-reduced-motion: no-preference) {

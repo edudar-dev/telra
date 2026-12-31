@@ -33,12 +33,17 @@ function announcePermissions(worker) {
 // Call before answering: a poll can drop a card before the server's reply arrives.
 function captureAnsweredPermissions(workerId, requests) {
   const cards = Array.from(els.stream.querySelectorAll(".perm-card"));
-  return requests.map((perm) => {
-    const key = permissionKey(workerId, perm);
-    const card = cards.find((c) => c.getAttribute("data-key")?.startsWith(`${key}|`));
-    const index = state.pendingPermissions.indexOf(perm);
-    return { key, workerId, index, cardHeight: card?.offsetHeight || 0 };
-  });
+  const shownKeys = permissionSlots(workerId).map((s) => s.key);
+  return requests
+    .map((perm) => ({ key: permissionKey(workerId, perm) }))
+    // One still showing the notice of an earlier answer has no card to turn.
+    .filter(({ key }) => !state.permissionOutcomes.has(key))
+    .map(({ key }) => {
+      const card = cards.find((c) => c.getAttribute("data-key")?.startsWith(`${key}|`));
+      // Anchored to every entry above it, so that it keeps its place as any of them leave.
+      const precedingKeys = shownKeys.slice(0, shownKeys.indexOf(key));
+      return { key, workerId, precedingKeys, cardHeight: card?.offsetHeight || 0 };
+    });
 }
 
 // Turns the answered cards into notices where they stand. Without a card to turn, because there
@@ -60,22 +65,39 @@ function reportPermissionOutcome(answered, text) {
   }
   announceStatus(text);
   renderStream(getActiveWorker());
+  fitPermissionNotices();
+}
+
+// The decision's wording comes from the agent and can wrap, so the animation is given the
+// height it actually needs.
+function fitPermissionNotices() {
+  for (const notice of els.stream.querySelectorAll(".perm-notice")) {
+    const height = notice.firstElementChild?.offsetHeight;
+    if (height) notice.style.setProperty("--perm-notice-height", `${height}px`);
+  }
+}
+
+function discardHiddenPermissionOutcomes(workerId) {
+  for (const [key, outcome] of state.permissionOutcomes) {
+    if (outcome.workerId !== workerId) state.permissionOutcomes.delete(key);
+  }
 }
 
 // The pending requests, with each answered one replaced by its outcome at the same position.
 function permissionSlots(workerId) {
-  for (const [key, outcome] of state.permissionOutcomes) {
-    if (outcome.workerId !== workerId) state.permissionOutcomes.delete(key);
-  }
   const slots = state.pendingPermissions.map((perm) => ({
     key: permissionKey(workerId, perm),
     perm,
   }));
-  const outcomes = Array.from(state.permissionOutcomes.values()).sort((a, b) => a.index - b.index);
-  for (const outcome of outcomes) {
+  for (const outcome of state.permissionOutcomes.values()) {
+    if (outcome.workerId !== workerId) continue;
     const at = slots.findIndex((s) => s.key === outcome.key);
-    if (at >= 0) slots[at] = { key: outcome.key, outcome };
-    else slots.splice(outcome.index, 0, { key: outcome.key, outcome });
+    if (at >= 0) {
+      slots[at] = { key: outcome.key, outcome };
+      continue;
+    }
+    const after = slots.findLastIndex((s) => outcome.precedingKeys.includes(s.key));
+    slots.splice(after + 1, 0, { key: outcome.key, outcome });
   }
   return slots;
 }
@@ -86,7 +108,10 @@ function buildPermissionNotice(outcome) {
   notice.setAttribute("data-key", `${outcome.key}|outcome`);
   const from = outcome.cardHeight ? `--perm-card-height: ${outcome.cardHeight}px; ` : "";
   notice.setAttribute("style", `${from}--perm-notice-duration: ${TOAST_MS}ms`);
-  notice.textContent = outcome.text;
+  const label = document.createElement("span");
+  label.className = "perm-notice-text";
+  label.textContent = outcome.text;
+  notice.appendChild(label);
   return notice;
 }
 
