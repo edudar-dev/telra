@@ -334,18 +334,19 @@ async function main(): Promise<void> {
       seeded,
     );
 
+    // Installed before the output, which tells the user or a script that Ctrl+C works.
+    const onSignal = () => {
+      void cleanup().then(() => process.exit(0));
+    };
+    process.on("SIGINT", onSignal);
+    process.on("SIGTERM", onSignal);
+
     if (options.json) {
       process.stdout.write(`${JSON.stringify(summary, null, 2)}\n`);
     } else {
       process.stdout.write(`${formatSummary(summary)}\n`);
       process.stdout.write("\nDemo daemon is running. Press Ctrl+C to stop.\n");
     }
-
-    const onSignal = () => {
-      void cleanup().then(() => process.exit(0));
-    };
-    process.on("SIGINT", onSignal);
-    process.on("SIGTERM", onSignal);
   } catch (err) {
     await cleanup();
     throw err;
