@@ -7,6 +7,7 @@ import { startDaemon } from "../../src/daemon.ts";
 import { isProcessAlive } from "../../src/daemon/file-lock.ts";
 import { getRuntimeDir, readRuntimeInfo } from "../../src/daemon/runtime.ts";
 import type { WorkerMode, WorkerStatus } from "../../src/types.ts";
+import { isMorePermissive } from "../../src/workers/worker-limits.ts";
 import type { WorkerManager } from "../../src/workers/worker-manager.ts";
 import type { DemoScenario } from "./demo-acp-server.ts";
 import { parseArgs, type SeedCliOptions } from "./demo-args.ts";
@@ -134,29 +135,36 @@ async function seedWorkers(
   return seeded;
 }
 
-/** Messages between the first two workers of each conversation (non-blocking if busy). */
-async function postSiblingMessages(
-  manager: WorkerManager,
-  seeded: readonly SeededWorkerInfo[],
-): Promise<void> {
-  const workersByConv = new Map<string, string[]>();
-  for (const w of seeded) {
-    const list = workersByConv.get(w.conversation_id) ?? [];
-    list.push(w.worker_id);
-    workersByConv.set(w.conversation_id, list);
-  }
+type Sibling = Pick<SeededWorkerInfo, "worker_id" | "conversation_id" | "mode">;
 
-  for (const [convId, ids] of workersByConv.entries()) {
-    const firstId = ids[0];
-    const secondId = ids[1];
-    if (firstId && secondId) {
-      await manager.handlePostMessage(
-        firstId,
-        secondId,
-        `Heads up from ${firstId}: shared findings are ready for ${convId}.`,
+/** Posts one message between the first two workers of each conversation; returns the refusals. */
+export async function postSiblingMessages(
+  manager: WorkerManager,
+  seeded: readonly Sibling[],
+): Promise<string[]> {
+  const refusals: string[] = [];
+  const byConversation = new Map<string, Sibling[]>();
+  for (const w of seeded) {
+    byConversation.set(w.conversation_id, [...(byConversation.get(w.conversation_id) ?? []), w]);
+  }
+  for (const [convId, [first, second]] of byConversation) {
+    if (!first || !second) continue;
+    // A worker may not message a more permissive one, so the more permissive sibling sends.
+    const [sender, recipient] = isMorePermissive(second.mode, first.mode)
+      ? [second, first]
+      : [first, second];
+    const result = await manager.handlePostMessage(
+      sender.worker_id,
+      recipient.worker_id,
+      `Heads up from ${sender.worker_id}: shared findings are ready for ${convId}.`,
+    );
+    if (!result.ok) {
+      refusals.push(
+        `No peer message in ${convId}: ${sender.worker_id} to ${recipient.worker_id} was refused (${result.delivered}).`,
       );
     }
   }
+  return refusals;
 }
 
 async function seedDirectly(
@@ -164,7 +172,9 @@ async function seedDirectly(
   plan: ReturnType<typeof buildDemoPlan>,
 ): Promise<SeededWorkerInfo[]> {
   const seeded = await seedWorkers(directTarget(manager), plan);
-  await postSiblingMessages(manager, seeded);
+  for (const refusal of await postSiblingMessages(manager, seeded)) {
+    process.stderr.write(`Warning: ${refusal}\n`);
+  }
   return seeded;
 }
 
