@@ -91,6 +91,27 @@ function assertNotForeignLink(dir: string): void {
   }
 }
 
+function fileIdentityOf(file: string): string | undefined {
+  try {
+    return fs.lstatSync(file).isFile() ? identityOf(file) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function checkOwners(targets: string[], timeoutMs: number): void {
+  const unchecked = targets
+    .map((target) => ({ target, identity: identityOf(target) }))
+    .filter(({ identity }) => !securedDirs.has(identity) && !ownedPaths.has(identity));
+  if (unchecked.length === 0) return;
+  runOnPaths(
+    unchecked.map(({ target }) => target),
+    CHECK_OWNER,
+    timeoutMs,
+  );
+  for (const { identity } of unchecked) ownedPaths.add(identity);
+}
+
 /**
  * Throws if another user could have made the existing directory `dir`, or `file` inside
  * it. A directory inside the user profile is accepted without starting PowerShell.
@@ -99,15 +120,19 @@ export function assertWindowsOwner(dir: string, timeoutMs = ACL_TIMEOUT_MS, file
   assertNotForeignLink(dir);
   if (!fs.existsSync(dir)) return;
   if (isInUserProfile(fs.realpathSync.native(dir))) return;
-  const present = file && fs.lstatSync(file, { throwIfNoEntry: false })?.isFile();
-  const unchecked = (present ? [dir, file] : [dir]).filter((target) => {
-    const identity = identityOf(target);
-    return !securedDirs.has(identity) && !ownedPaths.has(identity);
-  });
-  if (unchecked.length === 0) return;
-  const identities = unchecked.map(identityOf);
-  runOnPaths(unchecked, CHECK_OWNER, timeoutMs);
-  for (const identity of identities) ownedPaths.add(identity);
+  const before = file === undefined ? undefined : fileIdentityOf(file);
+  if (file === undefined || before === undefined) {
+    checkOwners([dir], timeoutMs);
+    return;
+  }
+  try {
+    checkOwners([dir, file], timeoutMs);
+  } catch (err) {
+    const after = fileIdentityOf(file);
+    if (after === before) throw err;
+    // A daemon removed or replaced the file during the check, so check what is there now.
+    checkOwners(after === undefined ? [dir] : [dir, file], timeoutMs);
+  }
 }
 
 /**

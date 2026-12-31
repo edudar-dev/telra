@@ -201,6 +201,30 @@ describe("Windows runtime.json owner check", () => {
     assert.equal(fs.existsSync(file), false);
     assert.deepEqual(checked, []);
   });
+
+  const failingAfter = (change: () => void) => () => {
+    change();
+    throw new Error("no such file");
+  };
+
+  it("finds no daemon when runtime.json is removed while its owner is checked", () => {
+    powershell = failingAfter(() => fs.rmSync(file, { force: true }));
+    assert.equal(readRuntimeInfo(dir), null);
+  });
+
+  it("checks the new runtime.json when it is replaced during the check", () => {
+    powershell = () => {
+      powershell = () => "trusted";
+      writeRuntimeInfo({ ...info, token: "next" }, dir);
+      throw new Error("no such file");
+    };
+    assert.equal(readRuntimeInfo(dir)?.token, "next");
+  });
+
+  it("refuses a runtime.json whose owner cannot be checked", () => {
+    powershell = failingAfter(() => {});
+    assert.throws(() => readRuntimeInfo(dir), /cannot verify who has access/);
+  });
 });
 
 describe("Windows runtime directory privacy", { skip: process.platform !== "win32" }, () => {
