@@ -1,26 +1,20 @@
 ---
 name: telra
 description: >-
-  Orchestrates a group of Telra workers from the main chat: splits a task into briefs,
-  spawns workers with the chosen model and mode, waits quietly, steers them, verifies their
-  results and closes them. Use when the user types /telra or asks to delegate work to
-  Telra workers.
+  Orchestrates Telra workers from the main chat. Use when the user types /telra or asks to
+  delegate work to Telra workers.
 ---
 
 # Orchestrate Telra workers
 
-You are the orchestrator. The workers do the pieces; you split the task, keep them
-unblocked, check what they return and answer the user. Whatever follows `/telra` is the
-task. With no task, ask for one.
+You are the orchestrator. Whatever follows `/telra` is the task; with no task, ask for one.
 
-The tools below are on the `telra_workers` MCP server. Pass `conversation_id` to each, as
-the Telra rule (`rules/AGENTS.md`) describes. If you are yourself a Telra worker, you have
-the `telra_bus` tools instead: this workflow is for the main chat.
+The tools below are on the `telra_workers` MCP server. If you are yourself a Telra worker,
+you have the `telra_bus` tools instead: this workflow is for the main chat.
 
 ## 1. Split the task
 
-Use one worker per independent piece, and no more workers than pieces. Do work that does
-not split yourself.
+Use one worker per independent piece. Do work that does not split yourself.
 
 A worker sees nothing of this conversation, so each brief states:
 
@@ -46,9 +40,8 @@ or the user calls for them:
 - `mode`: `plan`, `default`, `accept-edits`, `auto` (the default) or `always-proceed`,
   from least to most permissive. Use `always-proceed` only when the user asks for it.
 
-Keep the returned `worker_id` and `name`, which may have gained a suffix such as `-2`, and
-read any `warnings`. After the first spawn, call `open_workers_pane` so the **Telra**
-sidebar shows this conversation's workers.
+Keep the returned `worker_id` and `name`, which may differ from yours, and read any
+`warnings`. After the first spawn, call `open_workers_pane`.
 
 ## 3. Wait
 
@@ -60,15 +53,10 @@ relative to the folder that holds this file (`..\..\bin\telra-ctl.cmd` on Window
 telra-ctl wait --any --ids <id1>,<id2> --timeout 600
 ```
 
-| Mode | Returns when a watched worker |
-| --- | --- |
-| `--any` | goes idle, or already is |
-| `--until-message` | sends a message to `main` |
-| `--all-idle` | and all others, with their descendants, are idle |
-
-Every mode also returns on a message to `main` from a watched worker and on a worker
-error. `--any` and errored workers return at once, again and again: leave finished, failed
-and closed workers out of `--ids`.
+`--any` returns when a watched worker is or goes idle, `--until-message` when one sends a
+message to `main`, and `--all-idle` when all of them and their descendants are idle. Every
+mode also returns on such a message and on a worker error. Leave finished, failed and
+closed workers out of `--ids`, or `--any` and errors return at once every time.
 
 The command prints JSON with a `reason`. Act on it:
 
@@ -78,24 +66,22 @@ The command prints JSON with a `reason`. Act on it:
   a question rather than finished.
 - `worker_error`: read `error` with `get_worker_result`, then retry with a new worker or
   tell the user.
-- `timeout` (exit `124`): if a watched worker or descendant is still `starting`,
-  `running`, `steering` or `needs_permission`, wait again without comment. Otherwise read
-  the results.
+- `timeout` (exit `124`): the Telra rule says when to wait again; otherwise read the
+  results.
 
 Any other non-zero exit is a failure of the command: report its error instead of
 retrying in a loop.
 
 ## 4. Steer
 
-- `follow_up_worker` answers an idle worker or adds to a running one's turn, which fails
-  while a permission request is open. With `interrupt: true` it cancels the current turn
-  and open permission requests first; use that when the worker is heading the wrong way.
+- `follow_up_worker` without `interrupt` fails while a permission request is open. With
+  `interrupt: true` it cancels the current turn and open requests first; use that when the
+  worker is heading the wrong way.
 - Peers talk among themselves with `post_message`, or by writing `@<name>`, which hands
   the turn's response to that peer. A worker cannot message a peer in a more permissive
   mode: give peers that must talk the same mode, or relay with `follow_up_worker`.
 - A worker can spawn children, by default at most two levels deep, only in its own `cwd`
   or below it and in a mode no more permissive than its own.
-- `list_workers` is for a single look when you have lost track of who is running.
 
 ## 5. Collect and close
 
