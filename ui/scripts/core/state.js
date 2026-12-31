@@ -16,6 +16,8 @@ export const state = {
   cursorByWorker: new Map(),
   pendingPermissions: [],
   permissionSelections: new Map(),
+  // Answered requests whose card is still on screen as a notice.
+  permissionOutcomes: new Map(),
   announcedPermissions: new Set(),
   pollInFlight: false,
   pendingRepoll: false,
@@ -124,6 +126,7 @@ export function clearConversationCache() {
   state.cursorByWorker.clear();
   state.pendingPermissions = [];
   state.permissionSelections.clear();
+  state.permissionOutcomes.clear();
   state.announcedPermissions.clear();
   if (typeof dismissError === "function" && typeof els !== "undefined") dismissError();
   state.lastConfigWorkerId = null;

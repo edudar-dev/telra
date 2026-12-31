@@ -30,9 +30,73 @@ function announcePermissions(worker) {
   if (messages.length > 0) els.announcer.textContent = messages.join(" ");
 }
 
+// Call before answering: a poll can drop a card before the server's reply arrives.
+function captureAnsweredPermissions(workerId, requests) {
+  const cards = Array.from(els.stream.querySelectorAll(".perm-card"));
+  return requests.map((perm) => {
+    const key = permissionKey(workerId, perm);
+    const card = cards.find((c) => c.getAttribute("data-key")?.startsWith(`${key}|`));
+    const index = state.pendingPermissions.indexOf(perm);
+    return { key, workerId, index, cardHeight: card?.offsetHeight || 0 };
+  });
+}
+
+// Turns the answered cards into notices where they stand. Without a card to turn, because there
+// was none or another worker is now shown, the message is an ordinary toast.
+function reportPermissionOutcome(answered, text) {
+  const onScreen = answered.filter((a) => a.workerId === state.activeWorkerId);
+  if (onScreen.length === 0) {
+    showToast(text);
+    return;
+  }
+  for (const answer of onScreen) {
+    const outcome = { ...answer, text };
+    state.permissionOutcomes.set(answer.key, outcome);
+    setTimeout(() => {
+      if (state.permissionOutcomes.get(answer.key) !== outcome) return;
+      state.permissionOutcomes.delete(answer.key);
+      renderStream(getActiveWorker());
+    }, TOAST_MS);
+  }
+  announceStatus(text);
+  renderStream(getActiveWorker());
+}
+
+// The pending requests, with each answered one replaced by its outcome at the same position.
+function permissionSlots(workerId) {
+  for (const [key, outcome] of state.permissionOutcomes) {
+    if (outcome.workerId !== workerId) state.permissionOutcomes.delete(key);
+  }
+  const slots = state.pendingPermissions.map((perm) => ({
+    key: permissionKey(workerId, perm),
+    perm,
+  }));
+  const outcomes = Array.from(state.permissionOutcomes.values()).sort((a, b) => a.index - b.index);
+  for (const outcome of outcomes) {
+    const at = slots.findIndex((s) => s.key === outcome.key);
+    if (at >= 0) slots[at] = { key: outcome.key, outcome };
+    else slots.splice(outcome.index, 0, { key: outcome.key, outcome });
+  }
+  return slots;
+}
+
+function buildPermissionNotice(outcome) {
+  const notice = document.createElement("p");
+  notice.className = "perm-notice";
+  notice.setAttribute("data-key", `${outcome.key}|outcome`);
+  const from = outcome.cardHeight ? `--perm-card-height: ${outcome.cardHeight}px; ` : "";
+  notice.setAttribute("style", `${from}--perm-notice-duration: ${TOAST_MS}ms`);
+  notice.textContent = outcome.text;
+  return notice;
+}
+
 function appendPermissionCards(frag, worker) {
   // Render live interactive permission cards at bottom of stream
-  state.pendingPermissions.forEach((perm, permIdx) => {
+  permissionSlots(worker.worker_id).forEach(({ perm, outcome }, permIdx) => {
+    if (outcome) {
+      frag.appendChild(buildPermissionNotice(outcome));
+      return;
+    }
     const display = parsePermissionDisplay(perm);
     const choices = buildPermissionChoices(perm, display);
     const reqKey = permissionKey(worker.worker_id, perm);
