@@ -23,7 +23,7 @@ export const TELRA_BUS_TOOLS: ToolDefinition[] = [
   {
     name: "post_message",
     description:
-      'Send a message to another worker in the current conversation (recipient=worker_id or worker name, with or without leading @) or to the main orchestrator inbox (recipient="main"). Refused for a worker in a more permissive mode than yours.',
+      'Send a message to another worker in the current conversation (recipient=worker_id or worker name, with or without leading @) or to the main orchestrator inbox (recipient="main"). Use "main" for a final handoff or a blocker: it wakes a running telra-ctl wait, or else an open Telra sidebar forwards it to the main chat. Prefer this to writing @main in your response, which is ignored inside code blocks and backticks. Refused for a worker in a more permissive mode than yours.',
     annotations: DRIVES_AGENT,
     outputSchema: POST_MESSAGE_OUTPUT,
     inputSchema: {
