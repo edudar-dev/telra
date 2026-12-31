@@ -451,6 +451,8 @@ requests are not scanned. Dependabot proposes Actions and npm updates weekly.
 
 - `TELRA_IDLE_TIMEOUT_MS`: How long the daemon must be idle before it exits (defaults to
   `1800000`, 30 minutes; set `0` to disable). It takes effect when a daemon starts.
+- `TELRA_NOTIFICATIONS=0`: Turn off [permission notifications](#permission-notifications).
+  It takes effect when a daemon starts.
 - `TELRA_PROCESS_PER_SESSION=1`: Run a separate `agy acp` process per worker session for
   crash isolation.
 - `TELRA_TRANSPORT=tcp`: Force `127.0.0.1` loopback HTTP instead of a Unix domain
