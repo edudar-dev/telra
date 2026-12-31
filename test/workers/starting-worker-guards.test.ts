@@ -148,7 +148,7 @@ rl.on("line", (line) => {
       .map((l) => JSON.parse(l) as LogEntry);
   }
 
-  it("queues peer messages and rejects follow-up/steer while applyOrderedConfig is in flight", async () => {
+  it("queues peer messages and rejects follow-up/steer/config while applyOrderedConfig is in flight", async () => {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "telra-start-queue-"));
     const logPath = path.join(tmpDir, "acp.log");
     const gatePath = path.join(tmpDir, "gate");
@@ -190,7 +190,7 @@ rl.on("line", (line) => {
       assert.equal(peerRes.resolved_worker_id, starting.worker_id);
       assert.equal(peerRes.resolved_name, "target");
 
-      // Follow-up (non-interrupt and interrupt), steer, and interrupt must reject while starting.
+      // Follow-up (non-interrupt and interrupt), steer, interrupt and config must reject.
       for (const action of [
         () => manager.followUpWorker(starting.worker_id, "fu-false", false, "conv-start-queue"),
         () => manager.followUpWorker(starting.worker_id, "fu-true", true, "conv-start-queue"),
@@ -200,6 +200,12 @@ rl.on("line", (line) => {
           }),
         () => manager.interruptWorker(starting.worker_id, "int-prompt", "conv-start-queue"),
         () => manager.interruptWorker(starting.worker_id, undefined, "conv-start-queue"),
+        () =>
+          manager.setWorkerConfig(
+            starting.worker_id,
+            { mode: "always-proceed" },
+            "conv-start-queue",
+          ),
       ]) {
         await assert.rejects(
           action,
@@ -208,7 +214,7 @@ rl.on("line", (line) => {
         );
       }
 
-      // Status must remain "starting" after rejected interrupt/follow-up/steer calls.
+      // Status must remain "starting" after the rejected calls.
       assert.equal(
         manager.listWorkers("conv-start-queue", { strict: true }).find((w) => w.name === "target")
           ?.status,
