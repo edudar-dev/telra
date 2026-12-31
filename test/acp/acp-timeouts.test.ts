@@ -154,15 +154,15 @@ rl.on("line", (line) => {
       requestTimeoutMs: INITIALIZE_TIMEOUT_MS,
       onStderr,
     });
-    try {
-      await failInitializeByTimeout(t, client, hung);
-      assert.equal(client.isAlive, false);
-      await client.ensureStarted();
-      assert.equal(client.isAlive, true);
-    } finally {
+    // Not try/finally: a timed-out test never resumes, and a live agent would keep the run open.
+    t.after(async () => {
       await client.close();
       fs.rmSync(tmpDir, { recursive: true, force: true });
-    }
+    });
+    await failInitializeByTimeout(t, client, hung);
+    assert.equal(client.isAlive, false);
+    await client.ensureStarted();
+    assert.equal(client.isAlive, true);
   });
 
   it("does not apply requestTimeoutMs to session/prompt", async () => {
@@ -242,31 +242,31 @@ rl.on("line", (line) => {
         exitCalls.push({ code, signal });
       },
     });
-    try {
-      await failInitializeByTimeout(t, client, hung);
-      const stalePid = Number(fs.readFileSync(pidFile, "utf8"));
-      assert.ok(stalePid > 0, "expected stale process to record its pid before timing out");
-      // Restart immediately while proc1 is still delaying its SIGTERM exit.
-      await client.ensureStarted();
-      // The polling below needs real timers.
-      t.mock.timers.reset();
-      const deadline = Date.now() + 5_000;
-      while (Date.now() < deadline) {
-        try {
-          process.kill(stalePid, 0);
-        } catch {
-          break;
-        }
-        await new Promise((resolve) => setTimeout(resolve, 20));
-      }
-      assert.throws(() => process.kill(stalePid, 0));
-      await new Promise((resolve) => setTimeout(resolve, 50));
-      assert.deepEqual(exitCalls, []);
-      assert.equal(client.isAlive, true);
-    } finally {
+    // Not try/finally: a timed-out test never resumes, and a live agent would keep the run open.
+    t.after(async () => {
       await client.close();
       fs.rmSync(tmpDir, { recursive: true, force: true });
+    });
+    await failInitializeByTimeout(t, client, hung);
+    const stalePid = Number(fs.readFileSync(pidFile, "utf8"));
+    assert.ok(stalePid > 0, "expected stale process to record its pid before timing out");
+    // Restart immediately while proc1 is still delaying its SIGTERM exit.
+    await client.ensureStarted();
+    // The polling below needs real timers.
+    t.mock.timers.reset();
+    const deadline = Date.now() + 5_000;
+    while (Date.now() < deadline) {
+      try {
+        process.kill(stalePid, 0);
+      } catch {
+        break;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 20));
     }
+    assert.throws(() => process.kill(stalePid, 0));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    assert.deepEqual(exitCalls, []);
+    assert.equal(client.isAlive, true);
   });
 
   it("coalesces concurrent ensureStarted() calls into a single initialize request", async () => {
