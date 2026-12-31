@@ -1,0 +1,69 @@
+// Reattaching a restored worker to its agent session, which no process holds yet.
+
+import type { AcpClient } from "../acp/acp-client.ts";
+import type { AcpMcpServerHttp } from "../acp/acp-messages.ts";
+import type { LoopbackMcpServer } from "../bus/loopback-mcp.ts";
+import type { WorkerActivity } from "./worker-activity.ts";
+import { applyOrderedConfig } from "./worker-config.ts";
+import type { WorkerRecord } from "./worker-record.ts";
+import { assertWorkerOpen, type WorkerRegistry } from "./worker-registry.ts";
+
+export interface SessionResumeDeps {
+  acp: AcpClient;
+  registry: WorkerRegistry;
+  activity: WorkerActivity;
+  loopbackMcp: () => LoopbackMcpServer | null;
+}
+
+export class SessionResume {
+  private deps: SessionResumeDeps;
+  private inProgress = new Map<string, Promise<void>>();
+
+  constructor(deps: SessionResumeDeps) {
+    this.deps = deps;
+  }
+
+  /** Callers that arrive while the session is being resumed share that attempt. */
+  resume(worker: WorkerRecord): Promise<void> {
+    let attempt = this.inProgress.get(worker.workerId);
+    if (!attempt) {
+      attempt = this.attach(worker).finally(() => this.inProgress.delete(worker.workerId));
+      this.inProgress.set(worker.workerId, attempt);
+    }
+    return attempt;
+  }
+
+  private async attach(worker: WorkerRecord): Promise<void> {
+    const { acp, registry, activity, loopbackMcp } = this.deps;
+    await acp.ensureStarted();
+
+    const mcpServers: AcpMcpServerHttp[] = [];
+    const bus = loopbackMcp();
+    // The session's history calls the tools by this name, so it must not change.
+    if (bus && worker.busServerName) {
+      const token = bus.registerWorker(worker.workerId);
+      mcpServers.push({
+        type: "http",
+        name: worker.busServerName,
+        url: bus.url,
+        headers: [{ name: "Authorization", value: `Bearer ${token}` }],
+      });
+    }
+
+    try {
+      await acp.resumeSession({ sessionId: worker.sessionId, cwd: worker.cwd, mcpServers });
+      assertWorkerOpen(worker);
+      // A mode that cannot be set again fails the resume: the default may allow more.
+      await applyOrderedConfig({ acp, registry, activity }, worker, {
+        model: worker.model,
+        thought_level: worker.thoughtLevel,
+        mode: worker.mode,
+      });
+      assertWorkerOpen(worker);
+    } catch (err) {
+      bus?.unregisterWorker(worker.workerId);
+      throw err;
+    }
+    worker.detached = false;
+  }
+}

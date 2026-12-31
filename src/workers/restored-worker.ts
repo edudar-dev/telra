@@ -42,6 +42,7 @@ export function workerFromSaved(saved: SavedWorker, events: WorkerEvent[]): Work
     messagedRecipientsThisTurn: new Set(),
     autoMentionHopCount: 0,
     promptSettleWaiters: [],
+    detached: true,
   };
 }
 
