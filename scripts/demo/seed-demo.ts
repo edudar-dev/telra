@@ -276,12 +276,9 @@ async function main(): Promise<void> {
 
   const scenariosFile = getDemoScenariosPath(options.runtimeDir);
   let daemon: Awaited<ReturnType<typeof startDaemon>> | null = null;
-  let cleanedUp = false;
   // Demo workers must not mix with the developer's saved ones, which cleanup would close.
   const stateDir = fs.mkdtempSync(path.join(os.tmpdir(), "telra-demo-state-"));
-  const cleanup = async () => {
-    if (cleanedUp) return;
-    cleanedUp = true;
+  const releaseDemo = async () => {
     if (daemon) {
       for (const w of daemon.manager.listWorkers()) {
         if (w.status !== "closed") {
@@ -297,6 +294,12 @@ async function main(): Promise<void> {
     } catch {
       // Ignore missing temp file.
     }
+  };
+  // Every caller awaits the one run, so a repeated signal cannot exit ahead of it.
+  let released: Promise<void> | undefined;
+  const cleanup = () => {
+    released ??= releaseDemo();
+    return released;
   };
 
   try {
