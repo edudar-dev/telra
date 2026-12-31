@@ -2,12 +2,13 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { readHeadCommit } from "./git-head.ts";
+import { readHeadCommit, readTagAtHead } from "./git-head.ts";
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const STARTUP_ISO = new Date().toISOString();
 const SHORT_SHA_LENGTH = 7;
 const UNRELEASED_SUFFIX = "-dev";
+const GIT_DEADLINE_MS = 2_000;
 
 export interface BuildInfo {
   /** The `package.json` version, suffixed `-dev` unless the commit is tagged `v<version>`. */
@@ -24,13 +25,13 @@ function readPackageVersion(manifest: URL): string {
   return version;
 }
 
-function runGit(args: string[], cwd: string): string {
+function runGit(args: string[], cwd: string, timeout?: number): string {
   try {
     return execFileSync("git", args, {
       cwd,
       encoding: "utf8",
       stdio: ["ignore", "pipe", "ignore"],
-      timeout: 2_000,
+      timeout,
     }).trim();
   } catch {
     return "";
@@ -44,8 +45,15 @@ function canonicalPath(p: string): string {
 }
 
 function isRepositoryRoot(dir: string): boolean {
-  const top = runGit(["rev-parse", "--show-toplevel"], dir);
+  const top = runGit(["rev-parse", "--show-toplevel"], dir, GIT_DEADLINE_MS);
   return top !== "" && canonicalPath(top) === canonicalPath(dir);
+}
+
+// Waits for git however long it takes: a late answer must not turn a release into `-dev`.
+// `--git-dir` keeps git from answering for a repository that only contains `dir`.
+function askGitForTag(dir: string, tag: string): boolean {
+  const gitDir = path.join(dir, ".git");
+  return runGit(["--git-dir", gitDir, "tag", "--points-at", "HEAD"], dir).split("\n").includes(tag);
 }
 
 // `git archive` fills this file in (see .gitattributes); a checkout keeps the placeholders.
@@ -73,13 +81,15 @@ export function resolveBuildInfo(
   const fallbackDate = options.fallbackDate ?? STARTUP_ISO;
 
   const stamp = readBuildStamp(cwd);
-  const git = isRepositoryRoot(cwd) ? (args: string[]) => runGit(args, cwd) : () => "";
+  const git = isRepositoryRoot(cwd)
+    ? (args: string[]) => runGit(args, cwd, GIT_DEADLINE_MS)
+    : () => "";
 
   const tag = `v${packageVersion}`;
   // A tag that cannot be seen (not fetched, no git, no stamp) counts as not released.
   const released = stamp
     ? stamp.describe === tag
-    : git(["tag", "--points-at", "HEAD"]).split("\n").includes(tag);
+    : (readTagAtHead(cwd, tag) ?? askGitForTag(cwd, tag));
   const version = released ? packageVersion : `${packageVersion}${UNRELEASED_SUFFIX}`;
 
   const envBuildId = env.TELRA_BUILD_ID?.trim();

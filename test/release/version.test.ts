@@ -167,6 +167,45 @@ describe("build info", () => {
     }
   });
 
+  it("needs no git process to see a release tag", () => {
+    const repo = fs.mkdtempSync(path.join(os.tmpdir(), "telra-notagbin-"));
+    const searchPath = process.env.PATH;
+    try {
+      const git = (...args: string[]) =>
+        execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", ...args], {
+          cwd: repo,
+        });
+      git("-c", "init.defaultRefFormat=files", "init", "-q");
+      git("commit", "-q", "--no-gpg-sign", "--allow-empty", "-m", "x");
+      git("tag", "--no-sign", "v1.2.3");
+
+      process.env.PATH = "";
+      const { version } = resolveBuildInfo({ version: "1.2.3", cwd: repo, env: {} });
+      assert.equal(version, "1.2.3");
+    } finally {
+      process.env.PATH = searchPath;
+      fs.rmSync(repo, { recursive: true, force: true });
+    }
+  });
+
+  it("asks git about a release tag whose object is packed", () => {
+    const repo = fs.mkdtempSync(path.join(os.tmpdir(), "telra-packedtag-"));
+    try {
+      const git = (...args: string[]) =>
+        execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", ...args], {
+          cwd: repo,
+        });
+      git("init", "-q");
+      git("commit", "-q", "--no-gpg-sign", "--allow-empty", "-m", "x");
+      git("tag", "--no-sign", "-a", "-m", "release", "v1.2.3");
+      git("repack", "-adq");
+      git("prune-packed");
+      assert.equal(resolveBuildInfo({ version: "1.2.3", cwd: repo, env: {} }).version, "1.2.3");
+    } finally {
+      fs.rmSync(repo, { recursive: true, force: true });
+    }
+  });
+
   it("ignores a repository that only contains the install directory", () => {
     const outer = fs.mkdtempSync(path.join(os.tmpdir(), "telra-outer-"));
     try {
