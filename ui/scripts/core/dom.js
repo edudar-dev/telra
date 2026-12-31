@@ -47,19 +47,26 @@ const els = {
   aboutCopyStatus: document.getElementById("aboutCopyStatus"),
 };
 
+// How long a status message stays on screen.
+const TOAST_MS = 2200;
 let toastTimer = null;
 function showToast(text) {
   els.toast.textContent = text;
   els.toast.classList.add("show");
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => els.toast.classList.remove("show"), 2200);
+  toastTimer = setTimeout(() => els.toast.classList.remove("show"), TOAST_MS);
+}
+
+// Speaks through the toast's status region without showing it, for messages displayed elsewhere.
+function announceStatus(text) {
+  clearTimeout(toastTimer);
+  els.toast.classList.remove("show");
+  els.toast.textContent = text;
 }
 
 // A failure stays on screen after being announced, so the toast itself is not shown for it.
 function showError(text) {
-  clearTimeout(toastTimer);
-  els.toast.classList.remove("show");
-  els.toast.textContent = text;
+  announceStatus(text);
   els.errorNoticeText.textContent = text;
   els.errorNotice.hidden = false;
 }

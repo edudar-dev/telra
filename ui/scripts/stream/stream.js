@@ -57,8 +57,10 @@ function renderStream(worker) {
   const appliedCount = events.reduce((acc, e) => acc + (e.status === "applied" ? 1 : 0), 0);
   const permKey = state.pendingPermissions.map((p) => p.request_id).join(",");
   const isStale = Boolean(state.pollStale);
+  discardHiddenPermissionOutcomes(worker.worker_id);
+  const outcomeKey = Array.from(state.permissionOutcomes.keys()).join(",");
   const workersKey = state.workers.map((w) => `${w.worker_id}:${w.name || ""}`).join(",");
-  const streamKey = `${worker.worker_id}|${worker.status}|${isStale ? "stale" : "live"}|${events.length}|${lastEv ? lastEv.seq : 0}|${appliedCount}|${permKey}|${workersKey}`;
+  const streamKey = `${worker.worker_id}|${worker.status}|${isStale ? "stale" : "live"}|${events.length}|${lastEv ? lastEv.seq : 0}|${appliedCount}|${permKey}|${outcomeKey}|${workersKey}`;
   if (streamKey === state.lastStreamKey) {
     return;
   }

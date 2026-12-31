@@ -30,9 +30,106 @@ function announcePermissions(worker) {
   if (messages.length > 0) els.announcer.textContent = messages.join(" ");
 }
 
+// Call before answering: a poll can drop a card before the server's reply arrives.
+function captureAnsweredPermissions(workerId, requests) {
+  const cards = Array.from(els.stream.querySelectorAll(".perm-card"));
+  const shownKeys = permissionSlots(workerId).map((s) => s.key);
+  return requests
+    .map((perm) => ({ key: permissionKey(workerId, perm) }))
+    // One still showing the notice of an earlier answer has no card to turn.
+    .filter(({ key }) => !state.permissionOutcomes.has(key))
+    .map(({ key }) => {
+      const card = cards.find((c) => c.getAttribute("data-key")?.startsWith(`${key}|`));
+      // Anchored to every entry above it, so that it keeps its place as any of them leave.
+      const precedingKeys = shownKeys.slice(0, shownKeys.indexOf(key));
+      return { key, workerId, precedingKeys, cardHeight: card?.offsetHeight || 0 };
+    });
+}
+
+// Turns the answered cards into notices where they stand. Without a card to turn, because there
+// was none or another worker is now shown, the message is an ordinary toast.
+function reportPermissionOutcome(answered, text) {
+  const onScreen = answered.filter((a) => a.workerId === state.activeWorkerId);
+  if (onScreen.length === 0) {
+    showToast(text);
+    return;
+  }
+  for (const answer of onScreen) {
+    const outcome = { ...answer, text };
+    state.permissionOutcomes.set(answer.key, outcome);
+    setTimeout(() => {
+      if (state.permissionOutcomes.get(answer.key) !== outcome) return;
+      state.permissionOutcomes.delete(answer.key);
+      renderStream(getActiveWorker());
+    }, TOAST_MS);
+  }
+  announceStatus(text);
+  renderStream(getActiveWorker());
+  fitPermissionNotices();
+}
+
+// The decision's wording comes from the agent and can wrap, so the animation is given the
+// height it actually needs.
+function fitPermissionNotices() {
+  for (const notice of els.stream.querySelectorAll(".perm-notice")) {
+    const height = notice.firstElementChild?.offsetHeight;
+    if (height) notice.style.setProperty("--perm-notice-height", `${height}px`);
+  }
+}
+
+function discardHiddenPermissionOutcomes(workerId) {
+  for (const [key, outcome] of state.permissionOutcomes) {
+    if (outcome.workerId !== workerId) state.permissionOutcomes.delete(key);
+  }
+}
+
+// The pending requests, with each answered one replaced by its outcome at the same position.
+function permissionSlots(workerId) {
+  const slots = state.pendingPermissions.map((perm) => ({
+    key: permissionKey(workerId, perm),
+    perm,
+  }));
+  for (const outcome of state.permissionOutcomes.values()) {
+    if (outcome.workerId !== workerId) continue;
+    const at = slots.findIndex((s) => s.key === outcome.key);
+    if (at >= 0) {
+      slots[at] = { key: outcome.key, outcome };
+      continue;
+    }
+    const after = slots.findLastIndex((s) => outcome.precedingKeys.includes(s.key));
+    slots.splice(after + 1, 0, { key: outcome.key, outcome });
+  }
+  return slots;
+}
+
+function buildPermissionNotice(outcome) {
+  const notice = document.createElement("p");
+  notice.className = "perm-notice";
+  notice.setAttribute("data-key", `${outcome.key}|outcome`);
+  const from = outcome.cardHeight ? `--perm-card-height: ${outcome.cardHeight}px; ` : "";
+  notice.setAttribute("style", `${from}--perm-notice-duration: ${TOAST_MS}ms`);
+  const label = document.createElement("span");
+  label.className = "perm-notice-text";
+  label.textContent = outcome.text;
+  notice.appendChild(label);
+  return notice;
+}
+
+// Past tense of each kind of answer. An option of another kind keeps the agent's own wording.
+const ANSWERED_TEXT_BY_KIND = {
+  allow_once: "Allowed this time",
+  allow_always: "Always allowed",
+  reject_once: "Rejected",
+  reject_always: "Always rejected",
+};
+
 function appendPermissionCards(frag, worker) {
   // Render live interactive permission cards at bottom of stream
-  state.pendingPermissions.forEach((perm, permIdx) => {
+  permissionSlots(worker.worker_id).forEach(({ perm, outcome }, permIdx) => {
+    if (outcome) {
+      frag.appendChild(buildPermissionNotice(outcome));
+      return;
+    }
     const display = parsePermissionDisplay(perm);
     const choices = buildPermissionChoices(perm, display);
     const reqKey = permissionKey(worker.worker_id, perm);
@@ -52,7 +149,8 @@ function appendPermissionCards(frag, worker) {
     skipBtn.className = "btn btn-ghost perm-skip-btn";
     skipBtn.textContent = "Skip";
     skipBtn.setAttribute("aria-describedby", detailId);
-    skipBtn.onclick = () => resolvePermission(worker.worker_id, perm.request_id, "cancel");
+    skipBtn.onclick = () =>
+      resolvePermission(worker.worker_id, perm.request_id, "cancel", "Skipped");
     actions.appendChild(skipBtn);
 
     let bodyEl;
@@ -79,7 +177,8 @@ function appendPermissionCards(frag, worker) {
       const submitSelected = () => {
         const active = choices[selectedIdx];
         if (!active) return;
-        resolvePermission(worker.worker_id, perm.request_id, active.decision);
+        const answeredText = ANSWERED_TEXT_BY_KIND[active.kind] || active.label;
+        resolvePermission(worker.worker_id, perm.request_id, active.decision, answeredText);
       };
       const setSelected = (nextIdx, moveFocus = false) => {
         selectedIdx = (nextIdx + choices.length) % choices.length;

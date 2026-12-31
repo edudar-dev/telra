@@ -89,7 +89,11 @@ function renderContextUsage(worker) {
   els.contextUsageFill.style.strokeOpacity = "0";
 }
 
-async function resolvePermission(workerId, requestId, decision) {
+async function resolvePermission(workerId, requestId, decision, answeredText) {
+  const answered = captureAnsweredPermissions(
+    workerId,
+    state.pendingPermissions.filter((p) => p.request_id === requestId),
+  );
   try {
     const res = await callServerTool("resolve_permission", {
       worker_id: workerId,
@@ -97,9 +101,9 @@ async function resolvePermission(workerId, requestId, decision) {
       decision,
     });
     if (res && res.isError) {
-      showError(res.content?.[0]?.text || `Permission ${decision} failed`);
+      showError(res.content?.[0]?.text || "Could not send your decision");
     } else {
-      showToast(`Permission ${decision}`);
+      reportPermissionOutcome(answered, answeredText);
     }
     void pollOnce(true);
   } catch (err) {
@@ -193,6 +197,7 @@ async function doSteer() {
   }
 
   const denyPending = state.pendingPermissions.length > 0;
+  const denied = captureAnsweredPermissions(worker.worker_id, state.pendingPermissions);
   els.promptInput.value = "";
   renderComposer(worker);
   try {
@@ -206,7 +211,7 @@ async function doSteer() {
       renderComposer(getActiveWorker());
       showError(res.content?.[0]?.text || "Steer rejected");
     } else {
-      showToast(denyPending ? "Denied & steered" : "Steer queued");
+      reportPermissionOutcome(denied, denyPending ? "Denied & steered" : "Steer queued");
     }
     void pollOnce(true);
   } catch (err) {

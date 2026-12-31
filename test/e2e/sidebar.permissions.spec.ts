@@ -54,7 +54,7 @@ test.describe("Telra sidebar permissions", () => {
 
     // Default choice (1: Yes, allow this time) -> Submit sends allow_once
     await harness.frame.locator(".perm-card .perm-submit-btn").click();
-    await expect(harness.frame.locator("#toast")).toContainText("Permission allow_once");
+    await expect(harness.frame.locator("#toast")).toContainText("Allowed this time");
     await expect
       .poll(async () => (await harness.getToolCalls("resolve_permission")).length)
       .toBe(1);
@@ -63,14 +63,14 @@ test.describe("Telra sidebar permissions", () => {
     await choices.nth(1).click();
     await expect(choices.nth(1)).toHaveAttribute("aria-checked", "true");
     await harness.frame.locator(".perm-card .perm-submit-btn").click();
-    await expect(harness.frame.locator("#toast")).toContainText("Permission reject_once");
+    await expect(harness.frame.locator("#toast")).toContainText("Rejected");
     await expect
       .poll(async () => (await harness.getToolCalls("resolve_permission")).length)
       .toBe(2);
 
     // Skip sends cancel
     await harness.frame.locator(".perm-card .perm-skip-btn").click();
-    await expect(harness.frame.locator("#toast")).toContainText("Permission cancel");
+    await expect(harness.frame.locator("#toast")).toContainText("Skipped");
     await expect
       .poll(async () => (await harness.getToolCalls("resolve_permission")).length)
       .toBe(3);

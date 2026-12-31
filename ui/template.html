@@ -25,6 +25,11 @@
     </div>
   </header>
 
+  <!-- Zero-height, so the toast floats over the top of the stream whatever is above or below it. -->
+  <div class="toast-anchor">
+    <div id="toast" class="toast" role="status"></div>
+  </div>
+
   <main id="stream" class="stream">
     <div class="empty">Connecting…</div>
   </main>
@@ -62,7 +67,6 @@
     </section>
   </div>
 </div>
-<div id="toast" class="toast" role="status"></div>
 <div id="announcer" class="sr-only" role="alert"></div>
 <dialog id="aboutDialog" class="about-dialog" closedby="any" aria-labelledby="aboutDialogTitle">
   <div class="about-header">

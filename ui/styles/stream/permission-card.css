@@ -153,6 +153,71 @@
   flex-shrink: 0;
 }
 
+/* An answered card, standing where the card was until it leaves the stream. */
+.perm-notice {
+  --perm-notice-height: 28px;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  align-self: center;
+  width: 100%;
+  max-width: 220px;
+  height: var(--perm-notice-height);
+  margin: 2px 0 0;
+  overflow: hidden;
+  border-radius: var(--radius-sm);
+  background: var(--bg-inverse);
+  color: var(--text-inverse);
+  font-size: 11.5px;
+  font-weight: 500;
+}
+/* A fixed width keeps the line breaks, and so the height, steady while the notice widens. */
+.perm-notice-text {
+  box-sizing: border-box;
+  flex-shrink: 0;
+  width: min(220px, 100%);
+  padding: 5px 11px;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .perm-notice {
+    animation: perm-notice var(--perm-notice-duration) ease both;
+  }
+}
+
+/* Collapse from the card, hold, fade, then close the gap the notice occupied. */
+@keyframes perm-notice {
+  0% {
+    height: var(--perm-card-height, var(--perm-notice-height));
+    max-width: 100%;
+    border-radius: var(--radius-lg);
+    background: var(--bg-secondary);
+    color: transparent;
+  }
+  14%,
+  86% {
+    height: var(--perm-notice-height);
+    max-width: 220px;
+    margin-top: 2px;
+    opacity: 1;
+  }
+  /* Fade fully before shrinking, so the text is never seen squashed. */
+  93% {
+    height: var(--perm-notice-height);
+    margin-top: 2px;
+    opacity: 0;
+  }
+  100% {
+    height: 0;
+    /* Cancels the stream's gap between entries. */
+    margin-top: -6px;
+    opacity: 0;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .perm-choice {
     transition: none;
@@ -161,6 +226,7 @@
 
 @media (forced-colors: active) {
   .perm-card,
+  .perm-notice,
   .perm-detail,
   .perm-choice-num {
     border: 1px solid CanvasText;
