@@ -63,7 +63,9 @@ a sidebar UI similar to the swarm plugin, if that fits your workflow.
   `--until-message`, or `--all-idle`) until the target condition is met, a watched
   worker errors, or a worker sends a message to `"main"`, returning compact JSON
   (exit `124` on timeout). A queued message that one wait has returned is not returned
-  again by later waits.
+  again by later waits. With `--all-idle --ids`, the open descendants of those workers
+  (their children, their children and so on) are watched too: they must also be idle,
+  and an error in one of them ends the wait. Their messages to `"main"` do not.
 
 ## Screenshots
 

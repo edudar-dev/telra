@@ -26,11 +26,12 @@ export interface SpawnDeps {
 
 function rollbackSpawnedWorker(deps: SpawnDeps, worker: WorkerRecord): void {
   deps.loopbackMcp()?.unregisterWorker(worker.workerId);
-  deps.registry.remove(worker);
   worker.peerQueue.length = 0;
   worker.inFlightPrompts = 0;
   resolveAllWaiters(worker);
-  worker.status = "closed";
+  // Announced while still registered, so that a wait on an ancestor sees whose child it was.
+  deps.activity.setStatus(worker, "closed");
+  deps.registry.remove(worker);
 }
 
 export async function runSpawn(

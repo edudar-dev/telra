@@ -59,24 +59,25 @@ export function waitForWorkerEvent(
     worker.peerQueue.length === 0 &&
     worker.pendingPermissions.size === 0;
 
+  // `all_idle` also covers what the watched workers spawned, which they may be waiting on.
+  const isWatched = (workerId: string): boolean => {
+    if (!watchIds || watchIds.has(workerId)) return true;
+    if (mode !== "all_idle") return false;
+    const ancestorIds = registry.workers.get(workerId)?.ancestorIds ?? [];
+    return ancestorIds.some((ancestorId) => watchIds.has(ancestorId));
+  };
+
   const areAllWatchedIdle = (): boolean => {
-    if (watchIds) {
-      let watchedActiveCount = 0;
-      for (const id of watchIds) {
-        const worker = registry.workers.get(id);
-        if (!worker) return false;
-        if (hasConvFilter && worker.conversationId !== scope) return false;
-        if (worker.status === "closed") continue;
-        watchedActiveCount += 1;
-        if (!isWorkerQuiescent(worker)) return false;
-      }
-      return watchedActiveCount > 0;
+    for (const id of watchIds ?? []) {
+      const worker = registry.workers.get(id);
+      if (!worker) return false;
+      if (hasConvFilter && worker.conversationId !== scope) return false;
     }
 
     let watchedActiveCount = 0;
     for (const worker of registry.workers.values()) {
       if (hasConvFilter && worker.conversationId !== scope) continue;
-      if (worker.status === "closed") continue;
+      if (!isWatched(worker.workerId) || worker.status === "closed") continue;
       watchedActiveCount += 1;
       if (!isWorkerQuiescent(worker)) return false;
     }
@@ -85,7 +86,7 @@ export function waitForWorkerEvent(
 
   for (const worker of registry.workers.values()) {
     if (hasConvFilter && worker.conversationId !== scope) continue;
-    if (watchIds && !watchIds.has(worker.workerId)) continue;
+    if (!isWatched(worker.workerId)) continue;
     if (worker.status === "error") {
       return Promise.resolve({
         reason: "worker_error",
@@ -149,7 +150,7 @@ export function waitForWorkerEvent(
 
     const onStatus = (workerId: string, status: WorkerStatus, summary: WorkerSummary) => {
       if (hasConvFilter && summary.conversation_id !== scope) return;
-      if (watchIds && !watchIds.has(workerId)) return;
+      if (!isWatched(workerId)) return;
       if (status === "error") {
         cleanup();
         resolve({ reason: "worker_error", worker: summary, workers: listScoped() });
