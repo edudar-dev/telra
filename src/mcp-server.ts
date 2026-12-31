@@ -49,7 +49,7 @@ const sidebarSnapshot: { html: string } | { error: unknown } = (() => {
 
 // Running out of time leaves the server without tools for as long as it runs, and a loaded
 // Windows machine can need more than 10 s to list its processes.
-const WORKER_CHECK_LIST_TIMEOUT_MS = 30_000;
+const WORKER_CHECK_LIST_TIMEOUT_MS = 20_000;
 // Checked once, at startup, while whoever started this server is still running.
 const servedToWorker = isStartedByWorker({ listTimeoutMs: WORKER_CHECK_LIST_TIMEOUT_MS });
 // What `initialize` declared. Stateless requests declare it each time instead.

@@ -25,8 +25,8 @@ const APP_ONLY = [
 ];
 const UNKNOWN_TOOL_CODE = -32602;
 // The turn lasts as long as the worker's server takes to list processes, which it may
-// spend up to 30 s on.
-const HOST_MCP_TURN_TIMEOUT_MS = 45_000;
+// spend up to 20 s on.
+const HOST_MCP_TURN_TIMEOUT_MS = 30_000;
 const SLOW_LISTING = new URL("../helpers/slow-process-listing.ts", import.meta.url).href;
 
 interface Reply {

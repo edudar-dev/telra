@@ -5,7 +5,7 @@ import childProcess from "node:child_process";
 import { syncBuiltinESMExports } from "node:module";
 import { promisify } from "node:util";
 
-const SIMULATED_LISTING_MS = 20_000;
+const SIMULATED_LISTING_MS = 15_000;
 
 const realExecFile = childProcess.execFile;
 const realListing = promisify(realExecFile);
