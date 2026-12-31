@@ -158,6 +158,7 @@ export class WorkerManager extends EventEmitter {
       report: {
         turnCompleted: (worker, turn) => this.peers.turnCompleted(worker, turn),
         turnFailed: (worker) => this.peers.notifyParentOfFinishedTurn(worker),
+        turnCancelled: (worker) => this.emit("worker_cancelled", worker.workerId),
         promptSettled: (...args) => this.emit("prompt_settled", ...args),
       },
     });
@@ -522,11 +523,8 @@ export class WorkerManager extends EventEmitter {
   }
 
   waitForEvent(options?: WaitOptions): Promise<WaitResult> {
-    if (this.shuttingDown) {
-      const scope = normalizeConversationId(options?.conversationId);
-      const workers = scope ? this.listWorkers(scope, { strict: true }) : this.listWorkers();
-      return Promise.resolve({ reason: "timeout", workers });
-    }
+    // A wait begun during shutdown would outlive the event that ends the others.
+    const waitOptions = this.shuttingDown ? { ...options, signal: AbortSignal.abort() } : options;
     return waitForWorkerEvent(
       {
         registry: this.registry,
@@ -534,7 +532,7 @@ export class WorkerManager extends EventEmitter {
         events: this,
         listWorkers: (conversationId, listOptions) => this.listWorkers(conversationId, listOptions),
       },
-      options,
+      waitOptions,
     );
   }
 }

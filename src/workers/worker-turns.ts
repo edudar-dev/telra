@@ -19,6 +19,8 @@ export interface CompletedTurn {
 export interface TurnReporter {
   /** The last prompt in flight returned; the waiters for it have already settled. */
   turnCompleted: (worker: WorkerRecord, turn: CompletedTurn) => void;
+  /** The turn in flight was asked to stop; it may take a while to return. */
+  turnCancelled: (worker: WorkerRecord) => void;
   /** The last prompt in flight failed while the ACP process was still running. */
   turnFailed: (worker: WorkerRecord) => void;
   promptSettled: (
@@ -227,6 +229,7 @@ export class WorkerTurns {
       });
       worker.cancellations = (worker.cancellations ?? 0) + 1;
       acp.cancel(worker.sessionId);
+      this.deps.report.turnCancelled(worker);
       await settled;
     }
 
