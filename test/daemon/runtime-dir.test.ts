@@ -1,10 +1,16 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import childProcess, { execFileSync } from "node:child_process";
 import fs from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, it, mock } from "node:test";
-import { ensurePrivateDir, readRuntimeInfo, writeRuntimeInfo } from "../../src/daemon/runtime.ts";
+import {
+  ensurePrivateDir,
+  readRuntimeInfo,
+  removeRuntimeInfo,
+  writeRuntimeInfo,
+} from "../../src/daemon/runtime.ts";
 import { makeWindowsDirsPrivate } from "../../src/daemon/windows-private-dir.ts";
 import type { RuntimeInfo } from "../../src/types.ts";
 
@@ -148,6 +154,52 @@ describe("a Windows access check that cannot run", () => {
 
   it("refuses the directory", () => {
     assert.throws(() => makeWindowsDirsPrivate([root]), /cannot verify who has access/);
+  });
+});
+
+// Poses as Windows with the runtime directory outside the user profile, where owners are
+// checked by PowerShell.
+describe("Windows runtime.json owner check", () => {
+  const getuid = Object.getOwnPropertyDescriptor(process, "getuid");
+  let root: string;
+  let dir: string;
+  let file: string;
+  let powershell: () => string;
+  let checked: string[];
+
+  beforeEach(() => {
+    root = fs.mkdtempSync(path.join(os.tmpdir(), "telra-shared-"));
+    dir = path.join(root, "run");
+    file = path.join(dir, "runtime.json");
+    checked = [];
+    powershell = () => "trusted";
+    Object.defineProperty(process, "getuid", { value: undefined, configurable: true });
+    mock.method(os, "homedir", () => fs.mkdtempSync(path.join(root, "home-")));
+    mock.method(childProcess, "execFileSync", ((
+      _command: string,
+      _args: string[],
+      options: { env: NodeJS.ProcessEnv },
+    ) => {
+      checked.push(options.env.TELRA_CHECKED_PATHS ?? "");
+      return powershell();
+    }) as unknown as typeof childProcess.execFileSync);
+    syncBuiltinESMExports();
+    writeRuntimeInfo(info, dir);
+    checked = [];
+  });
+
+  afterEach(() => {
+    mock.restoreAll();
+    syncBuiltinESMExports();
+    if (getuid) Object.defineProperty(process, "getuid", getuid);
+    else delete (process as { getuid?: unknown }).getuid;
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+
+  it("removes the daemon's own runtime.json without starting PowerShell", () => {
+    removeRuntimeInfo(dir, info.token);
+    assert.equal(fs.existsSync(file), false);
+    assert.deepEqual(checked, []);
   });
 });
 

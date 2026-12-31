@@ -145,7 +145,10 @@ export function readRuntimeInfo(
   const filePath = getRuntimeFilePath(runtimeDir);
   assertOwnedByCurrentUser(runtimeDir, ownerCheckTimeoutMs, filePath);
   const raw = readOwnedFile(filePath);
-  if (raw === null) return null;
+  return raw === null ? null : parseRuntimeInfo(raw);
+}
+
+function parseRuntimeInfo(raw: string): RuntimeInfo | null {
   try {
     const parsed = JSON.parse(raw) as RuntimeInfo;
     if (!parsed?.token || !parsed.transport) return null;
@@ -176,8 +179,11 @@ export function removeRuntimeInfo(runtimeDir = getRuntimeDir(), expectedToken?: 
   const filePath = getRuntimeFilePath(runtimeDir);
   if (expectedToken) {
     try {
-      const existing = readRuntimeInfo(runtimeDir);
-      if (!existing || existing.token !== expectedToken) return;
+      // Not `readRuntimeInfo`: nothing is sent where this file points, and checking its
+      // owner would hold up a daemon's shutdown on Windows with a PowerShell run.
+      assertOwnedByCurrentUser(runtimeDir);
+      const raw = readOwnedFile(filePath);
+      if (raw === null || parseRuntimeInfo(raw)?.token !== expectedToken) return;
     } catch {
       return;
     }
