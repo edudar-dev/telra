@@ -145,6 +145,28 @@ describe("build info", () => {
     }
   });
 
+  it("names a checkout's commit even when git cannot be run", () => {
+    const repo = fs.mkdtempSync(path.join(os.tmpdir(), "telra-nogitbin-"));
+    const searchPath = process.env.PATH;
+    try {
+      const git = (...args: string[]) =>
+        execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", ...args], {
+          cwd: repo,
+          encoding: "utf8",
+        }).trim();
+      git("-c", "init.defaultRefFormat=files", "init", "-q");
+      git("commit", "-q", "--no-gpg-sign", "--allow-empty", "-m", "x");
+      const commit = git("rev-parse", "HEAD");
+
+      process.env.PATH = "";
+      const { buildId } = resolveBuildInfo({ version: "1.2.3", cwd: repo, env: {} });
+      assert.equal(buildId, commit.slice(0, 7));
+    } finally {
+      process.env.PATH = searchPath;
+      fs.rmSync(repo, { recursive: true, force: true });
+    }
+  });
+
   it("ignores a repository that only contains the install directory", () => {
     const outer = fs.mkdtempSync(path.join(os.tmpdir(), "telra-outer-"));
     try {

@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { readHeadCommit } from "./git-head.ts";
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const STARTUP_ISO = new Date().toISOString();
@@ -85,6 +86,7 @@ export function resolveBuildInfo(
   const buildId =
     envBuildId ||
     stamp?.buildId ||
+    readHeadCommit(cwd)?.slice(0, SHORT_SHA_LENGTH) ||
     git(["rev-parse", `--short=${SHORT_SHA_LENGTH}`, "HEAD"]) ||
     "dev";
 
