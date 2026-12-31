@@ -231,6 +231,14 @@ rl.on("line", async (line) => {
       : [];
     const text = promptArr.map((p) => p.text ?? "").join("");
 
+    // Say how to reach this session's telra_bus, for a test to call it on its own connection
+    if (text.trim() === "[BUS_ENDPOINT]") {
+      const bus = findBusServer(session);
+      emitChunk(sessionId, JSON.stringify({ url: bus?.url, headers: bus?.headers }));
+      send({ jsonrpc: "2.0", id, result: { stopReason: "end_turn" } });
+      return;
+    }
+
     // List tools exposed by telra_bus over HTTP MCP
     if (text.trim() === "[BUS_LIST_TOOLS]") {
       const rpc = await callLoopbackMcp(session, "tools/list");

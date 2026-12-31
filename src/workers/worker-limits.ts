@@ -65,7 +65,7 @@ export function assertDescendant(caller: WorkerRecord, target: WorkerRecord): vo
   if (!target.ancestorIds.includes(caller.workerId)) {
     throw new WorkerError(
       "NOT_A_DESCENDANT",
-      `Worker ${target.workerId} is not a descendant of ${caller.workerId}; a worker can only follow up on or close workers it spawned, directly or indirectly`,
+      `Worker ${target.workerId} is not a descendant of ${caller.workerId}; a worker can only follow up on, wait for or close workers it spawned, directly or indirectly`,
       { worker_id: target.workerId },
       403,
     );

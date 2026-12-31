@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import http from "node:http";
 import { describe, it, type TestContext } from "node:test";
 import { MAX_BUS_WAIT_TIMEOUT_SEC, type BusWaitResult } from "../../src/types.ts";
 import {
@@ -11,7 +12,7 @@ import {
 
 const TEST_OPTIONS = { timeout: 10_000 };
 const CONVERSATION = "conv-wait";
-/** A turn of the mock that runs until cancelled, or far longer than any test takes. */
+/** A turn of the mock that runs until cancelled, or else ends by itself after 5 s. */
 const BUSY = "[SLOW_TASK]";
 const SHORT_TIMEOUT_SEC = 1;
 
@@ -52,20 +53,46 @@ async function wait(
   return resultOf(await runBusCall(manager, caller, CONVERSATION, "wait_for_workers", args));
 }
 
+/** Resolves once a wait starts, or stops, listening for its caller's cancellation. */
+function listenerChange(manager: Manager, change: "newListener" | "removeListener"): Promise<void> {
+  return new Promise((resolve) => {
+    const onChange = (event: string | symbol) => {
+      if (event !== "worker_cancelled") return;
+      manager.off(change, onChange);
+      resolve();
+    };
+    manager.on(change, onChange);
+  });
+}
+
+/** Where `workerId` reaches telra_bus, and the headers that say it is that worker. */
+async function busEndpoint(
+  manager: Manager,
+  workerId: string,
+): Promise<{ url: string; headers: Record<string, string> }> {
+  await manager.followUpWorker(workerId, "[BUS_ENDPOINT]", false, CONVERSATION);
+  await waitForStatus(manager, workerId, "idle");
+  const { final_message: reply } = manager.getWorkerResult(workerId, undefined, CONVERSATION);
+  const { url, headers } = JSON.parse(reply) as {
+    url: string;
+    headers: { name: string; value: string }[];
+  };
+  return {
+    url,
+    headers: {
+      "Content-Type": "application/json",
+      ...Object.fromEntries(headers.map((header) => [header.name, header.value])),
+    },
+  };
+}
+
 /** Has `caller` start a wait, and resolves once it is listening; `ended` is its turn's end. */
 async function startWait(
   manager: Manager,
   caller: string,
   args: Record<string, unknown> = {},
 ): Promise<{ ended: Promise<void> }> {
-  const listening = new Promise<void>((resolve) => {
-    const onListener = (event: string | symbol) => {
-      if (event !== "worker_cancelled") return;
-      manager.off("newListener", onListener);
-      resolve();
-    };
-    manager.on("newListener", onListener);
-  });
+  const listening = listenerChange(manager, "newListener");
   // The watched workers settle their own prompts, so look for the caller's.
   const settled = new Promise<void>((resolve) => {
     const onSettled = (workerId: string) => {
@@ -185,9 +212,36 @@ describe("telra_bus wait_for_workers", () => {
   it("ends when the caller is interrupted", TEST_OPTIONS, async (t) => {
     const { manager, caller } = await setUp(t);
     await spawn(manager, BUSY, caller);
-    await startWait(manager, caller);
+    const waiting = await startWait(manager, caller);
     await manager.interruptWorker(caller, undefined, CONVERSATION);
-    await waitForStatus(manager, caller, "idle");
+    assert.equal((await replyTo(manager, caller, waiting)).reason, "cancelled");
     assertNoWaiters(manager);
+  });
+
+  it("drops the wait of a caller that disconnects", TEST_OPTIONS, async (t) => {
+    const { manager, caller } = await setUp(t);
+    const child = await spawn(manager, BUSY, caller);
+    const { url, headers } = await busEndpoint(manager, caller);
+    const listening = listenerChange(manager, "newListener");
+    const request = http.request(url, { method: "POST", headers });
+    request.on("error", () => {
+      // Expected: the request is destroyed before it is answered.
+    });
+    request.end(
+      JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "tools/call",
+        params: { name: "wait_for_workers", arguments: {} },
+      }),
+    );
+    await listening;
+    const dropped = listenerChange(manager, "removeListener");
+    request.destroy();
+    await dropped;
+    assertNoWaiters(manager);
+    // The child ending would also have ended the wait, so it must not have by now.
+    const summary = manager.listWorkers(CONVERSATION).find((w) => w.worker_id === child);
+    assert.equal(summary?.status, "running");
   });
 });
