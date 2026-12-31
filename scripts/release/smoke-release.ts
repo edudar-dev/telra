@@ -57,6 +57,8 @@ export function smokeRelease(archive: string, version: string): void {
     const env = {
       ...process.env,
       TELRA_RUNTIME_DIR: path.join(workDir, "run"),
+      // Empty, so an exported value cannot point the smoke daemon at real saved workers.
+      TELRA_STATE_DIR: "",
       TELRA_SIDEBAR_HTML: path.join(pluginDir, "ui"),
     };
     const run = (launcher: string, args: string[], input = ""): string => {

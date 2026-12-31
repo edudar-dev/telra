@@ -39,6 +39,8 @@ try {
   if ($LASTEXITCODE -ne 0) { throw "tar.exe failed with exit code $LASTEXITCODE" }
 
   $env:TELRA_RUNTIME_DIR = $runtime
+  # Empty, so an exported value cannot point the smoke daemon at real saved workers.
+  $env:TELRA_STATE_DIR = ""
   $env:TELRA_SIDEBAR_HTML = Join-Path $plugin "ui"
 
   # 1) Execute mcp_config.json command directly from a path with spaces.

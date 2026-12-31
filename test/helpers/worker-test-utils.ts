@@ -122,16 +122,22 @@ export function delay(ms: number): Promise<void> {
   return new Promise((r) => setTimeout(r, ms));
 }
 
+/** Variables of the developer's own session, which a test must set to have. */
+const SESSION_VARIABLES = ["ANTIGRAVITY_CONVERSATION_ID", "TELRA_STATE_DIR"];
+
+function childEnv(extraEnv: Record<string, string> = {}): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = { ...process.env };
+  for (const name of SESSION_VARIABLES) delete env[name];
+  return { ...env, ...extraEnv };
+}
+
 export function runCtl(
   runtimeDir: string,
   args: string[],
   extraEnv?: Record<string, string>,
 ): Promise<{ code: number | null; stdout: string; stderr: string }> {
   return new Promise((resolve) => {
-    const env: NodeJS.ProcessEnv = { ...process.env, TELRA_RUNTIME_DIR: runtimeDir, ...extraEnv };
-    if (!extraEnv || !("ANTIGRAVITY_CONVERSATION_ID" in extraEnv)) {
-      delete env.ANTIGRAVITY_CONVERSATION_ID;
-    }
+    const env = childEnv({ TELRA_RUNTIME_DIR: runtimeDir, ...extraEnv });
     const child =
       process.platform === "win32"
         ? spawn(process.execPath, [WORKER_CTL, ...args], { env })
@@ -153,10 +159,7 @@ export function isolatedMcpEnv(extraEnv?: Record<string, string>): {
   env: NodeJS.ProcessEnv;
   removeRuntimeDir: () => void;
 } {
-  const env: NodeJS.ProcessEnv = { ...process.env, ...extraEnv };
-  if (!extraEnv || !("ANTIGRAVITY_CONVERSATION_ID" in extraEnv)) {
-    delete env.ANTIGRAVITY_CONVERSATION_ID;
-  }
+  const env = childEnv(extraEnv);
   if (extraEnv?.TELRA_RUNTIME_DIR) return { env, removeRuntimeDir: () => {} };
   const runtimeDir = fs.mkdtempSync(path.join(os.tmpdir(), "telra-mcp-"));
   env.TELRA_RUNTIME_DIR = runtimeDir;
