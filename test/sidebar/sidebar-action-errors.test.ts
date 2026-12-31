@@ -192,7 +192,7 @@ describe("sidebar failed composer and worker actions", () => {
     assert.ok(secondPerm?.id);
     harness.respond(secondPerm.id, { isError: true, content: [] });
     await harness.flush();
-    assert.equal(toast.textContent, "Permission reject_once failed");
+    assert.equal(toast.textContent, "Could not send your decision");
 
     selectAllowClick();
     submitClick();
@@ -203,7 +203,7 @@ describe("sidebar failed composer and worker actions", () => {
     assert.ok(thirdPerm?.id);
     harness.respond(thirdPerm.id, { content: [{ type: "text", text: "ok" }] });
     await harness.flush();
-    assert.equal(toast.textContent, "Permission allow_once");
+    assert.equal(toast.textContent, "Allowed this time");
 
     // 2) applyConfig: error text, fallback, and success (with warnings cleared)
     const triggerPermOption = () => {

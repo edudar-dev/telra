@@ -37,13 +37,13 @@ test.describe("Telra sidebar permission notice", () => {
 
     await card.locator(".perm-submit-btn").click();
 
-    await expect(notice).toHaveText("Permission allow_once");
+    await expect(notice).toHaveText("Allowed this time");
     await expect(card).toHaveCount(0);
     // The composer leaves its deny mode once the server drops the request.
     await expect(harness.frame.locator("#steerBtn")).toHaveAttribute("aria-label", "Steer");
     await expect(notice).not.toHaveCSS("animation-name", "none");
     await expect(harness.frame.locator("#toast")).not.toHaveClass(/show/);
-    await expect(harness.frame.locator("#toast")).toHaveText("Permission allow_once");
+    await expect(harness.frame.locator("#toast")).toHaveText("Allowed this time");
     await expect(notice).toHaveCount(0);
     await expect(card).toHaveCount(0);
     harness.assertHealthy();
@@ -100,7 +100,7 @@ test.describe("Telra sidebar permission notice", () => {
     await harness.waitForPollCount(2);
     await stream.locator(".perm-card").nth(0).locator(".perm-skip-btn").click();
 
-    await expect(entries).toHaveText(["Permission allow_once", "Permission cancel", /echo c/]);
+    await expect(entries).toHaveText(["Allowed this time", "Skipped", /echo c/]);
   });
 
   test("a long decision wraps inside its notice", async ({ page }) => {
@@ -111,7 +111,8 @@ test.describe("Telra sidebar permission notice", () => {
           request_id: "perm-long",
           tool_call_id: "tc-long",
           title: "Run shell command: npm test",
-          options: [{ optionId, kind: "allow_once", name: "Allow" }],
+          // An option of an unknown kind keeps the agent's wording, which can be long.
+          options: [{ optionId, kind: "custom" }],
         },
       ]),
     });
@@ -119,7 +120,7 @@ test.describe("Telra sidebar permission notice", () => {
     await harness.frame.locator("#stream .perm-submit-btn").click();
 
     const notice = harness.frame.locator("#stream .perm-notice");
-    await expect(notice).toHaveText(`Permission ${optionId}`);
+    await expect(notice).toHaveText(optionId);
     const overflow = await notice.evaluate((el) => ({
       x: el.scrollWidth - el.clientWidth,
       y: el.scrollHeight - el.clientHeight,
@@ -148,8 +149,26 @@ test.describe("Telra sidebar permission notice", () => {
     reply({});
 
     await expect(harness.frame.locator("#toast")).toHaveClass(/show/);
-    await expect(harness.frame.locator("#toast")).toHaveText("Permission allow_once");
+    await expect(harness.frame.locator("#toast")).toHaveText("Allowed this time");
     await expect(harness.frame.locator("#stream .perm-notice")).toHaveCount(0);
     harness.assertHealthy();
+  });
+
+  test("an always-allow or always-reject answer says that it lasts", async ({ page }) => {
+    const request = (id: string, kind: string) => ({
+      request_id: `perm-${id}`,
+      tool_call_id: `tc-${id}`,
+      title: `Run shell command: echo ${id}`,
+      options: [{ optionId: kind, kind, name: kind }],
+    });
+    const harness = await mountSidebar(page, {
+      initialPoll: payload([request("a", "allow_always"), request("b", "reject_always")]),
+    });
+    const stream = harness.frame.locator("#stream");
+
+    await stream.locator(".perm-card").nth(0).locator(".perm-submit-btn").click();
+    await expect(stream.locator(".perm-notice")).toHaveText(["Always allowed"]);
+    await stream.locator(".perm-card").nth(0).locator(".perm-submit-btn").click();
+    await expect(stream.locator(".perm-notice")).toHaveText(["Always allowed", "Always rejected"]);
   });
 });

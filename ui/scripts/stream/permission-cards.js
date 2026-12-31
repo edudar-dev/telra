@@ -115,6 +115,14 @@ function buildPermissionNotice(outcome) {
   return notice;
 }
 
+// Past tense of each kind of answer. An option of another kind keeps the agent's own wording.
+const ANSWERED_TEXT_BY_KIND = {
+  allow_once: "Allowed this time",
+  allow_always: "Always allowed",
+  reject_once: "Rejected",
+  reject_always: "Always rejected",
+};
+
 function appendPermissionCards(frag, worker) {
   // Render live interactive permission cards at bottom of stream
   permissionSlots(worker.worker_id).forEach(({ perm, outcome }, permIdx) => {
@@ -141,7 +149,8 @@ function appendPermissionCards(frag, worker) {
     skipBtn.className = "btn btn-ghost perm-skip-btn";
     skipBtn.textContent = "Skip";
     skipBtn.setAttribute("aria-describedby", detailId);
-    skipBtn.onclick = () => resolvePermission(worker.worker_id, perm.request_id, "cancel");
+    skipBtn.onclick = () =>
+      resolvePermission(worker.worker_id, perm.request_id, "cancel", "Skipped");
     actions.appendChild(skipBtn);
 
     let bodyEl;
@@ -168,7 +177,8 @@ function appendPermissionCards(frag, worker) {
       const submitSelected = () => {
         const active = choices[selectedIdx];
         if (!active) return;
-        resolvePermission(worker.worker_id, perm.request_id, active.decision);
+        const answeredText = ANSWERED_TEXT_BY_KIND[active.kind] || active.label;
+        resolvePermission(worker.worker_id, perm.request_id, active.decision, answeredText);
       };
       const setSelected = (nextIdx, moveFocus = false) => {
         selectedIdx = (nextIdx + choices.length) % choices.length;

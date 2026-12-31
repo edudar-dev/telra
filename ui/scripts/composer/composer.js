@@ -89,7 +89,7 @@ function renderContextUsage(worker) {
   els.contextUsageFill.style.strokeOpacity = "0";
 }
 
-async function resolvePermission(workerId, requestId, decision) {
+async function resolvePermission(workerId, requestId, decision, answeredText) {
   const answered = captureAnsweredPermissions(
     workerId,
     state.pendingPermissions.filter((p) => p.request_id === requestId),
@@ -101,9 +101,9 @@ async function resolvePermission(workerId, requestId, decision) {
       decision,
     });
     if (res && res.isError) {
-      showError(res.content?.[0]?.text || `Permission ${decision} failed`);
+      showError(res.content?.[0]?.text || "Could not send your decision");
     } else {
-      reportPermissionOutcome(answered, `Permission ${decision}`);
+      reportPermissionOutcome(answered, answeredText);
     }
     void pollOnce(true);
   } catch (err) {
