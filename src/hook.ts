@@ -10,6 +10,8 @@ const TELRA_SERVER_NAME = "telra_workers";
 // is lost. Listing processes is the slow step on Windows.
 const HOOK_SYNC_LIMITS: HookSyncLimits = {
   timeoutMs: 500,
+  // Only Windows starts a process to read the runtime file, and only outside the profile.
+  ownerCheckTimeoutMs: 700,
   workerCheck: { probeTimeoutMs: 500, listTimeoutMs: 3_000 },
 };
 const TELRA_TOOLS = new Set([
@@ -23,6 +25,7 @@ const TELRA_TOOLS = new Set([
 
 export interface HookSyncLimits {
   timeoutMs: number;
+  ownerCheckTimeoutMs: number;
   workerCheck: WorkerCheckOptions;
 }
 
@@ -116,9 +119,13 @@ export function runHookCli(limits: HookSyncLimits = HOOK_SYNC_LIMITS): void {
         const raw = Buffer.concat(chunks).toString("utf8").trim();
         const payload = raw ? (JSON.parse(raw) as HookPayload) : {};
         if (isTelraToolCall(payload)) {
-          const info = readRuntimeInfo();
-          if (info) {
-            await syncLsConnectionFromEnv(info, limits);
+          try {
+            const info = readRuntimeInfo(undefined, limits.ownerCheckTimeoutMs);
+            if (info) {
+              await syncLsConnectionFromEnv(info, limits);
+            }
+          } catch {
+            // The call keeps its conversation scope even when the daemon is not synced.
           }
         }
         process.stdout.write(`${JSON.stringify(buildHookOutput(payload))}\n`);

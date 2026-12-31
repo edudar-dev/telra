@@ -1,8 +1,8 @@
-import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import type { RuntimeInfo } from "../types.ts";
+import { assertWindowsDirOwner, makeWindowsDirsPrivate } from "./windows-private-dir.ts";
 
 export class DaemonAlreadyRunningError extends Error {
   readonly code = "DAEMON_ALREADY_RUNNING";
@@ -58,82 +58,48 @@ export function getDaemonStartLockPath(runtimeDir = getRuntimeDir()): string {
  * may share, so one of them could create it first and plant their own daemon address.
  * Checks both the entry and what it links to; a missing directory passes.
  */
-function assertOwnedByCurrentUser(dir: string): void {
-  const uid = process.getuid?.();
-  if (uid === undefined) return;
+function assertOwnedByCurrentUser(dir: string, windowsTimeoutMs?: number): void {
   const targetPath = dir.replace(/[\\/]+$/, "") || dir;
   const entry = fs.lstatSync(targetPath, { throwIfNoEntry: false });
   if (!entry) return;
+  const uid = process.getuid?.();
+  if (uid === undefined) {
+    assertWindowsDirOwner(targetPath, windowsTimeoutMs);
+    return;
+  }
   const target = fs.statSync(targetPath, { throwIfNoEntry: false });
   if (entry.uid !== uid || (target && target.uid !== uid)) {
     throw new Error(`Refusing to use ${dir}: it is owned by another user`);
   }
 }
 
-function windowsSystemBinary(name: string): string {
-  return path.join(process.env.SystemRoot ?? "C:\\Windows", "System32", name);
-}
-
-function restrictWindowsDirAcl(dir: string): void {
-  let principal = "";
-  try {
-    const out = execFileSync(windowsSystemBinary("whoami.exe"), ["/user", "/fo", "csv", "/nh"], {
-      encoding: "utf8",
-      stdio: ["ignore", "pipe", "ignore"],
-      windowsHide: true,
-      timeout: 3_000,
-    }).trim();
-    const match = out.match(/"(S-\d-[\d-]+)"/);
-    if (match?.[1]) principal = `*${match[1]}`;
-  } catch {
-    // Fall back to username below.
-  }
-  if (!principal) {
-    try {
-      principal = os.userInfo().username;
-    } catch {
-      return;
-    }
-  }
-  if (!principal) return;
-  try {
-    execFileSync(
-      windowsSystemBinary("icacls.exe"),
-      [
-        dir,
-        "/inheritance:r",
-        "/grant:r",
-        `${principal}:(OI)(CI)F`,
-        "*S-1-5-18:(OI)(CI)F",
-        "*S-1-5-32-544:(OI)(CI)F",
-      ],
-      {
-        stdio: "ignore",
-        windowsHide: true,
-        timeout: 3_000,
-      },
-    );
-  } catch {
-    // Best-effort on filesystems or environments without icacls support.
-  }
-}
-
 export function ensurePrivateDir(dir: string): void {
-  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
-  assertOwnedByCurrentUser(dir);
+  ensurePrivateDirs([dir]);
+}
+
+/** Like `ensurePrivateDir`, but Windows secures all of them in one PowerShell run. */
+export function ensurePrivateDirs(dirs: string[]): void {
+  for (const dir of dirs) fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   if (process.platform === "win32") {
-    restrictWindowsDirAcl(dir);
+    makeWindowsDirsPrivate(dirs);
     return;
   }
-  try {
-    fs.chmodSync(dir, 0o700);
-  } catch {
-    // Best-effort on platforms that ignore chmod.
+  for (const dir of dirs) {
+    assertOwnedByCurrentUser(dir);
+    try {
+      fs.chmodSync(dir, 0o700);
+    } catch {
+      // Best-effort on platforms that ignore chmod.
+    }
   }
 }
 
-export function readRuntimeInfo(runtimeDir = getRuntimeDir()): RuntimeInfo | null {
-  assertOwnedByCurrentUser(runtimeDir);
+/** `ownerCheckTimeoutMs` bounds the check that only Windows needs a process for. */
+export function readRuntimeInfo(
+  runtimeDir = getRuntimeDir(),
+  ownerCheckTimeoutMs?: number,
+): RuntimeInfo | null {
+  assertOwnedByCurrentUser(runtimeDir, ownerCheckTimeoutMs);
   const filePath = getRuntimeFilePath(runtimeDir);
   if (!fs.existsSync(filePath)) return null;
   try {
@@ -150,7 +116,10 @@ export function writeRuntimeInfo(info: RuntimeInfo, runtimeDir = getRuntimeDir()
   ensurePrivateDir(runtimeDir);
   const filePath = getRuntimeFilePath(runtimeDir);
   const tmpPath = `${filePath}.${process.pid}.tmp`;
-  fs.writeFileSync(tmpPath, JSON.stringify(info, null, 2), { mode: 0o600 });
+  // Someone who could once write here may have left a file or link at this predictable
+  // name, which would keep their access to the token.
+  fs.rmSync(tmpPath, { force: true });
+  fs.writeFileSync(tmpPath, JSON.stringify(info, null, 2), { mode: 0o600, flag: "wx" });
   fs.renameSync(tmpPath, filePath);
   try {
     fs.chmodSync(filePath, 0o600);

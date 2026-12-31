@@ -434,7 +434,10 @@ requests are not scanned. Dependabot proposes Actions and npm updates weekly.
 - `TELRA_TRANSPORT=tcp`: Force `127.0.0.1` loopback HTTP instead of a Unix domain
   socket.
 - `TELRA_RUNTIME_DIR`: Override the runtime directory (defaults to
-  `/tmp/telra-<uid>` on macOS/Linux, or `%TEMP%\telra-<user>` on Windows).
+  `/tmp/telra-<uid>` on macOS/Linux, or `%TEMP%\telra-<user>` on Windows). Telra
+  refuses a directory another user owns. On Windows it replaces the directory's access
+  list so that only you, SYSTEM and Administrators have access, and refuses a link outside
+  your user profile.
 - `TELRA_STATE_DIR`: Override where workers are saved, in files only you can read. It
   holds their prompts, answers and tool output. Defaults to `~/.telra`, or to `state/`
   inside a runtime directory set with `TELRA_RUNTIME_DIR`.

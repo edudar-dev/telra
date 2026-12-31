@@ -9,11 +9,16 @@ import { type BuildIdentity, runningBuild } from "./daemon/daemon-build.ts";
 import { createRequestHandler } from "./daemon/daemon-routes.ts";
 import { acquireDaemonLock, listenUnixSocketSafely } from "./daemon/daemon-socket.ts";
 import type { FileLockHandle } from "./daemon/file-lock.ts";
-import { FileWorkerStore, lockStateDir, resolveStateDir } from "./daemon/file-worker-store.ts";
+import {
+  FileWorkerStore,
+  lockStateDir,
+  resolveStateDir,
+  stateDirs,
+} from "./daemon/file-worker-store.ts";
 import { IdleTimer, resolveIdleTimeoutMs } from "./daemon/idle-timer.ts";
 import {
   DaemonAlreadyRunningError,
-  ensurePrivateDir,
+  ensurePrivateDirs,
   getRuntimeDir,
   getSocketPath,
   removeRuntimeInfo,
@@ -72,7 +77,9 @@ interface DaemonStartupState {
 
 export async function startDaemon(options: DaemonServerOptions = {}): Promise<RunningDaemon> {
   const runtimeDir = options.runtimeDir ?? getRuntimeDir();
-  ensurePrivateDir(runtimeDir);
+  const stateDir = options.stateDir ?? resolveStateDir(runtimeDir);
+  // All at once, which leaves the later checks of each with nothing to start.
+  ensurePrivateDirs([runtimeDir, ...stateDirs(stateDir)]);
 
   const daemonLock = await acquireDaemonLock(runtimeDir);
   const onProcessExit = () => {
@@ -95,7 +102,13 @@ export async function startDaemon(options: DaemonServerOptions = {}): Promise<Ru
   };
 
   try {
-    return await startDaemonWithLock(options, runtimeDir, daemonLock, onProcessExit, state);
+    return await startDaemonWithLock(
+      options,
+      { runtimeDir, stateDir },
+      daemonLock,
+      onProcessExit,
+      state,
+    );
   } catch (err) {
     if (state.archiveWatcherStarted && state.archiveWatcher) {
       state.archiveWatcher.stop();
@@ -125,7 +138,7 @@ export async function startDaemon(options: DaemonServerOptions = {}): Promise<Ru
 
 async function startDaemonWithLock(
   options: DaemonServerOptions,
-  runtimeDir: string,
+  { runtimeDir, stateDir }: { runtimeDir: string; stateDir: string },
   daemonLock: FileLockHandle,
   onProcessExit: () => void,
   state: DaemonStartupState,
@@ -137,7 +150,6 @@ async function startDaemonWithLock(
   const maxAutoMentionHops =
     options.maxAutoMentionHops ?? readLimitFromEnv("TELRA_MAX_AUTO_MENTION_HOPS");
 
-  const stateDir = options.stateDir ?? resolveStateDir(runtimeDir);
   // A lock left by an exit that skipped `release` is reclaimed, as its process is gone.
   state.stateLock = lockStateDir(stateDir);
   const store = new FileWorkerStore(stateDir);
