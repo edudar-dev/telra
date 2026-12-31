@@ -93,8 +93,9 @@ export function ruleFor(
   const words = commandWords(target.command);
   const kept = commandWords(editedCommand ?? target.command);
   if (!words || !kept || !isLeading(kept, words)) return undefined;
-  const { cwd } = target;
-  return { kind: "command", words: kept, cwd, prefix: kept.length < words.length };
+  const prefix = kept.length < words.length;
+  if (prefix && kept.some((word) => UNQUOTED_SPECIAL_RE.test(word))) return undefined;
+  return { kind: "command", words: kept, cwd: target.cwd, prefix };
 }
 
 export function ruleCovers(rule: PermissionRule, target: PermissionTarget): boolean {
@@ -104,5 +105,7 @@ export function ruleCovers(rule: PermissionRule, target: PermissionTarget): bool
   if (target.kind !== "command" || target.cwd !== rule.cwd) return false;
   const words = commandWords(target.command);
   if (!words || !isLeading(rule.words, words)) return false;
-  return rule.prefix || words.length === rule.words.length;
+  // Shells disagree on where quotes end, so quoting does not make these safe in unseen text.
+  if (rule.prefix) return !UNQUOTED_SPECIAL_RE.test(target.command);
+  return words.length === rule.words.length;
 }

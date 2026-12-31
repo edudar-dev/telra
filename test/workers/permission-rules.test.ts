@@ -117,6 +117,24 @@ describe("what a rule approves", () => {
     assert.equal(covers(approved, "npm run build", "npm test"), false);
   });
 
+  // Shells disagree on where quotes end: cmd.exe, PowerShell and fish respectively.
+  const chainedElsewhere = [
+    "npm test 'a & del x'",
+    "npm test 'x\u2019; Remove-Item y; \u2018z'",
+    "npm test 'a\\''; rm x #'",
+  ];
+  for (const line of chainedElsewhere) {
+    it(`does not let a shortened command approve ${line}`, () => {
+      const rule = ruleFor(command("npm test --verbose"), "npm test");
+      assert.ok(rule);
+      assert.equal(ruleCovers(rule, command(line)), false);
+    });
+  }
+
+  it("refuses to shorten a command to words holding such characters", () => {
+    assert.equal(ruleFor(command("npm test 'a & b' --verbose"), "npm test 'a & b'"), undefined);
+  });
+
   it("refuses an edit that is not the leading words of the command", () => {
     for (const edited of ["", "npm tes", "npm build", "test", "npm test --watch", "npm; ls"]) {
       assert.equal(ruleFor(command("npm test"), edited), undefined, edited);
