@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { once } from "node:events";
 import http from "node:http";
 import { describe, it, type TestContext } from "node:test";
 import { AcpTimeoutError } from "../../src/acp/acp-messages.ts";
@@ -41,6 +42,7 @@ function stubHandlers(overrides: Partial<LoopbackMcpHandlers>): LoopbackMcpHandl
     followUpWorker: unused,
     getWorkerResult: unused,
     listWorkers: unused,
+    waitForWorkers: unused,
     closeWorker: unused,
     ...overrides,
   };
@@ -248,6 +250,38 @@ describe("telra_bus tool calls", () => {
   );
 });
 
+describe("LoopbackMcpServer wait_for_workers", () => {
+  it("aborts the wait of a caller that disconnects, and keeps serving", TEST_OPTIONS, async (t) => {
+    const waiting = deferred<AbortSignal>();
+    await withBus(
+      t,
+      {
+        waitForWorkers: async (_caller, _input, options) => {
+          assert.ok(options?.signal);
+          const aborted = once(options.signal, "abort");
+          waiting.resolve(options.signal);
+          await aborted;
+          return { reason: "timeout", workers: [] };
+        },
+        listWorkers: () => ({ conversation_id: "conv-1", workers: [] }),
+      },
+      async (call, { url, headers }) => {
+        const req = http.request(url, { method: "POST", headers });
+        req.on("error", () => {
+          // Expected: the request is destroyed before it is answered.
+        });
+        req.end(toolCall("wait_for_workers", {}));
+        const signal = await waiting.promise;
+        const aborted = once(signal, "abort");
+        req.destroy();
+        await aborted;
+        const reply = await call("list_workers", {});
+        assert.deepEqual(reply.structuredContent, { conversation_id: "conv-1", workers: [] });
+      },
+    );
+  });
+});
+
 describe("LoopbackMcpServer unit tests", () => {
   it("exposes all worker management tools and formats validation and WorkerError responses", async () => {
     const bus = new LoopbackMcpServer({
@@ -273,6 +307,7 @@ describe("LoopbackMcpServer unit tests", () => {
         throw new WorkerError("WORKER_NOT_FOUND", "Missing worker", undefined, 404);
       },
       listWorkers: async () => ({ conversation_id: "conv-1", workers: [] }),
+      waitForWorkers: async () => ({ reason: "no_workers", workers: [] }),
       closeWorker: async (_callerId, workerId) => ({ worker_id: workerId, status: "closed" }),
     });
 
@@ -381,6 +416,7 @@ describe("telra_bus schema validation", () => {
         };
       },
       listWorkers: async () => ({ conversation_id: "conv-1", workers: [] }),
+      waitForWorkers: () => ({ reason: "no_workers", workers: [] }),
       closeWorker: async (_caller, workerId) => ({ worker_id: workerId, status: "closed" }),
     });
 

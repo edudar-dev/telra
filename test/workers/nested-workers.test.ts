@@ -23,7 +23,7 @@ describe("Nested worker spawning and management via telra_bus", () => {
       assert.equal(parent.parent_worker_id, undefined);
       await waitForStatus(manager, parent.worker_id, "idle");
 
-      // Verify all 6 tools are advertised to the worker via telra_bus
+      // Verify all 7 tools are advertised to the worker via telra_bus
       const toolsRpc = JSON.parse(
         manager.getWorkerResult(parent.worker_id, undefined, "conv-nested").final_message,
       ) as BusToolRpcResponse;
@@ -35,6 +35,7 @@ describe("Nested worker spawning and management via telra_bus", () => {
           "follow_up_worker",
           "get_worker_result",
           "list_workers",
+          "wait_for_workers",
           "close_worker",
         ],
       );

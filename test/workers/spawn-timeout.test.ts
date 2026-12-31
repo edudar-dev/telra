@@ -344,6 +344,7 @@ describe("spawn_worker timeouts and disconnect cancellation", () => {
         throw new Error("unused");
       },
       listWorkers: () => ({ conversation_id: "conv-bus", workers: [] }),
+      waitForWorkers: () => ({ reason: "no_workers", workers: [] }),
       closeWorker: () => {
         closeWorkerCalls += 1;
         return { worker_id: "w-late", status: "closed" };

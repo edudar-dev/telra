@@ -8,6 +8,7 @@ import {
   POST_MESSAGE_OUTPUT,
   RESULT_OUTPUT,
   SPAWN_OUTPUT,
+  WAIT_OUTPUT,
 } from "../mcp/tool-outputs.ts";
 import {
   DRIVES_AGENT,
@@ -17,7 +18,12 @@ import {
   REMOVES_STATE,
   WORKER_ID_PROP,
 } from "../mcp/tool-properties.ts";
-import { VALID_MODES } from "../types.ts";
+import {
+  BUS_WAIT_MODES,
+  DEFAULT_BUS_WAIT_TIMEOUT_SEC,
+  MAX_BUS_WAIT_TIMEOUT_SEC,
+  VALID_MODES,
+} from "../types.ts";
 
 export const TELRA_BUS_TOOLS: ToolDefinition[] = [
   {
@@ -137,6 +143,38 @@ export const TELRA_BUS_TOOLS: ToolDefinition[] = [
     inputSchema: {
       type: "object",
       properties: {},
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "wait_for_workers",
+    description:
+      'Block until workers you spawned, directly or indirectly, settle, instead of running a shell wait. mode "any" returns as soon as one is idle, including one that already was, so pass worker_ids of those still pending; "all_idle" returns when all of them, and their descendants, are idle. Both return early on a worker error. Returns { reason, worker_id?, workers }, where reason is settled, worker_error, no_workers (none of them is open), cancelled or timeout. On timeout, call it again. Messages sent to you meanwhile arrive after your turn ends.',
+    annotations: READS_STATE,
+    outputSchema: WAIT_OUTPUT,
+    inputSchema: {
+      type: "object",
+      properties: {
+        mode: {
+          type: "string",
+          enum: [...BUS_WAIT_MODES],
+          default: "any",
+          description: "Return on the first idle worker (any) or once all are idle (all_idle).",
+        },
+        worker_ids: {
+          type: "array",
+          items: { type: "string", minLength: 1 },
+          minItems: 1,
+          description: "Workers to wait for; all you spawned, directly or indirectly, if omitted.",
+        },
+        timeout_seconds: {
+          type: "integer",
+          minimum: 1,
+          maximum: MAX_BUS_WAIT_TIMEOUT_SEC,
+          default: DEFAULT_BUS_WAIT_TIMEOUT_SEC,
+          description: "Longest time to block.",
+        },
+      },
       additionalProperties: false,
     },
   },

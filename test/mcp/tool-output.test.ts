@@ -163,6 +163,7 @@ describe("telra_bus results", () => {
       await waitForStatus(manager, child, "idle");
       await call("get_worker_result", { worker_id: child });
       await call("list_workers");
+      await call("wait_for_workers", { mode: "all_idle" });
       await call("close_worker", { worker_id: child });
     } finally {
       await manager.shutdown();

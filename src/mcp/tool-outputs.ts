@@ -5,6 +5,7 @@ import type { OutputSchema, ToolOutputSchema } from "./mcp-schema.ts";
 import {
   type CloseWorkerResult,
   type CompactWorkerSummary,
+  type BusWaitResult,
   type ContextUsage,
   type ConversationSummary,
   type DiagnosticsMeta,
@@ -15,6 +16,7 @@ import {
   type SpawnWorkerResult,
   type WorkerResultPayload,
   type WorkerSummary,
+  BUS_WAIT_REASONS,
   FOLLOW_UP_MODES,
   POST_MESSAGE_DELIVERIES,
   WORKER_STATUSES,
@@ -158,6 +160,15 @@ export const LIST_OUTPUT = objectOf<{
   conversation_id: NULLABLE_STRING,
   workers: listOf(COMPACT_WORKER),
 });
+
+export const WAIT_OUTPUT = objectOf<BusWaitResult>(
+  {
+    reason: { type: "string", enum: BUS_WAIT_REASONS },
+    worker_id: STRING,
+    workers: listOf(COMPACT_WORKER),
+  },
+  ["worker_id"],
+);
 
 export const RESULT_OUTPUT = objectOf<WorkerResultPayload>(
   {

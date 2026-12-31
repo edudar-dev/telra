@@ -5,7 +5,7 @@ import { createManager, waitForStatus } from "../helpers/worker-test-utils.ts";
 
 const TEST_OPTIONS = { timeout: 10_000 };
 const CONVERSATION = "conv-caller-wait";
-/** A turn of the mock that runs until cancelled, or far longer than any test takes. */
+/** A turn of the mock that runs until cancelled, or else ends by itself after 5 s. */
 const BUSY = "[SLOW_TASK]";
 const SHORT_TIMEOUT_SEC = 1;
 

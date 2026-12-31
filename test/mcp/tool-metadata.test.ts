@@ -40,6 +40,7 @@ const BUS_HINTS: Record<string, ToolAnnotations> = {
   follow_up_worker: DRIVES_AGENT,
   get_worker_result: READS,
   list_workers: READS,
+  wait_for_workers: READS,
   close_worker: REMOVES,
 };
 
