@@ -24,6 +24,9 @@ const APP_ONLY = [
   "ack_main_messages",
 ];
 const UNKNOWN_TOOL_CODE = -32602;
+// The turn lasts as long as the worker's server takes to list processes, which it may
+// spend up to 30 s on.
+const HOST_MCP_TURN_TIMEOUT_MS = 45_000;
 const SLOW_LISTING = new URL("../helpers/slow-process-listing.ts", import.meta.url).href;
 
 interface Reply {
@@ -152,7 +155,7 @@ describe("a telra_workers server started by a worker", () => {
         conversation_id: "conv-probe",
         prompt: `[HOST_MCP:${JSON.stringify(requests)}]`,
       });
-      await waitForStatus(daemon.manager, probe.worker_id, "idle", 15_000);
+      await waitForStatus(daemon.manager, probe.worker_id, "idle", HOST_MCP_TURN_TIMEOUT_MS);
       const output = daemon.manager.getWorkerResult(probe.worker_id).final_message ?? "";
       const replies = JSON.parse(output) as Reply[];
 
