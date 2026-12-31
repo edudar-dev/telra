@@ -67,6 +67,12 @@ describe("what a permission request can be trusted by", () => {
     });
   }
 
+  it("offers nothing for a command that leaves the sandbox", () => {
+    const rawInput = { CommandLine: "npm test", Cwd: CWD, BypassSandbox: true };
+    const params = { toolCall: { name: "run_command", rawInput } };
+    assert.equal(permissionTarget(params), undefined);
+  });
+
   it("reads an MCP tool from the fields it is routed by", () => {
     const rawInput = { ServerName: "github", ToolName: "get_issue", Arguments: { id: 1 } };
     const params = { toolCall: { name: "call_mcp_tool", title: "Other", rawInput } };

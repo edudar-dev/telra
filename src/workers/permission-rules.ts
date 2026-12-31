@@ -60,7 +60,9 @@ export function permissionTarget(params: Record<string, unknown>): PermissionTar
     return isName(server) && isName(tool) ? { kind: "tool", server, tool } : undefined;
   }
   if (toolCall?.name !== "run_command") return undefined;
-  const { CommandLine: command, Cwd: cwd } = input;
+  const { CommandLine: command, Cwd: cwd, BypassSandbox: bypassSandbox } = input;
+  // Leaving the sandbox is a separate permission, which agy asks the user for explicitly.
+  if (bypassSandbox) return undefined;
   if (typeof command !== "string" || !commandWords(command)) return undefined;
   return { kind: "command", command, ...(typeof cwd === "string" ? { cwd } : {}) };
 }
