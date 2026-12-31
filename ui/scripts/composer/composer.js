@@ -323,12 +323,17 @@ async function applyConfig(override) {
 
 async function closeWorkerById(workerId) {
   const worker = state.workers.find((w) => w.worker_id === workerId);
-  if (!worker || worker.status === "closed") return;
+  if (!worker || worker.status === "closed" || state.closingWorkerIds.has(workerId)) return;
+  state.closingWorkerIds.add(workerId);
+  render();
   try {
     const res = await callServerTool("close_worker", { worker_id: workerId });
+    state.closingWorkerIds.delete(workerId);
     if (res && res.isError) {
+      render();
       showError(res.content?.[0]?.text || "Close failed");
     } else {
+      state.closedWorkerIds.add(workerId);
       const current = state.workers.find((w) => w.worker_id === workerId);
       if (current) current.status = "closed";
       const openWorkers = getOpenWorkers();
@@ -345,6 +350,8 @@ async function closeWorkerById(workerId) {
     }
     void pollOnce(true);
   } catch (err) {
+    state.closingWorkerIds.delete(workerId);
+    render();
     showError(`Close failed: ${err.message}`);
   }
 }

@@ -193,7 +193,9 @@ function mergePollResult(data, expectedConvId) {
     }
   }
   if (Array.isArray(data.workers)) {
-    state.workers = data.workers;
+    state.workers = data.workers.map((w) =>
+      state.closedWorkerIds.has(w.worker_id) ? { ...w, status: "closed" } : w,
+    );
   }
   if (!state.conversationId && Array.isArray(data.available_conversations)) {
     state.availableConversations = data.available_conversations;

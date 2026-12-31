@@ -117,6 +117,7 @@
 }
 
 .pill-close {
+  position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -141,6 +142,44 @@
 
 .pill-close:focus-visible {
   color: var(--text-primary);
+}
+
+/* Extends the 16px button to a 24px target without growing the tab. */
+.pill-close::after {
+  content: "";
+  position: absolute;
+  inset: -4px;
+}
+
+.pill.closing .pill-select {
+  opacity: 0.55;
+}
+
+.pill-close[aria-disabled="true"] {
+  background: transparent;
+  color: transparent;
+  cursor: progress;
+}
+
+.pill-close[aria-disabled="true"]::before {
+  content: "";
+  position: absolute;
+  width: 8px;
+  height: 8px;
+  border: 1.5px solid var(--text-secondary);
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: pill-spin 0.8s linear infinite;
+}
+
+@keyframes pill-spin {
+  to { transform: rotate(360deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pill-close[aria-disabled="true"]::before {
+    animation: none;
+  }
 }
 
 .pill-badge {

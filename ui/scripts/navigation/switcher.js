@@ -65,16 +65,21 @@ export function orderOpenWorkers(workers = []) {
 }
 
 function renderSwitcher() {
-  els.switcher.innerHTML = "";
+  const tabs = document.createDocumentFragment();
   const showSwitch = Boolean(
     state.conversationId && (state.scopeSource === "auto" || state.scopeSource === "manual"),
   );
   els.switchConvBtn.style.display = showSwitch ? "inline-flex" : "none";
   for (const { worker: w, depth, parentName } of orderOpenWorkers(getOpenWorkers())) {
-    const workerName = w.name || w.worker_id;
+    // Patching keeps the live buttons and their first handlers, so those may only capture the ID.
+    const workerId = w.worker_id;
+    const workerName = w.name || workerId;
+    const isClosing = state.closingWorkerIds.has(workerId);
     const tab = document.createElement("div");
-    tab.className = "pill" + (w.worker_id === state.activeWorkerId ? " active" : "");
-    tab.dataset.workerId = w.worker_id;
+    tab.className =
+      "pill" + (workerId === state.activeWorkerId ? " active" : "") + (isClosing ? " closing" : "");
+    tab.dataset.key = workerId;
+    tab.dataset.workerId = workerId;
     if (depth > 0) {
       tab.dataset.depth = String(depth);
     }
@@ -110,8 +115,8 @@ function renderSwitcher() {
     `;
     selectBtn.onclick = () => {
       // Requests belong to the worker being left; the next poll brings this one's.
-      if (w.worker_id !== state.activeWorkerId) state.pendingPermissions = [];
-      state.activeWorkerId = w.worker_id;
+      if (workerId !== state.activeWorkerId) state.pendingPermissions = [];
+      state.activeWorkerId = workerId;
       state.lastConfigWorkerId = null;
       closeContextPopover();
       render();
@@ -121,18 +126,23 @@ function renderSwitcher() {
     const closeBtn = document.createElement("button");
     closeBtn.type = "button";
     closeBtn.className = "pill-close";
-    closeBtn.title = `Close ${workerName}`;
-    closeBtn.setAttribute("aria-label", `Close ${workerName}`);
+    const closeLabel = isClosing ? `Closing ${workerName}` : `Close ${workerName}`;
+    closeBtn.title = closeLabel;
+    closeBtn.setAttribute("aria-label", closeLabel);
+    // Not `disabled`, which would move keyboard focus off the button.
+    if (isClosing) closeBtn.setAttribute("aria-disabled", "true");
     closeBtn.textContent = "×";
     closeBtn.onclick = (e) => {
       e.stopPropagation();
-      void closeWorkerById(w.worker_id);
+      void closeWorkerById(workerId);
     };
 
     tab.appendChild(selectBtn);
     tab.appendChild(closeBtn);
-    els.switcher.appendChild(tab);
+    tabs.appendChild(tab);
   }
+  // Replacing the buttons would drop a click whose press and release straddle a render.
+  patchChildren(els.switcher, tabs);
 }
 
 // The host already titles the pane, so an empty bar would only add a blank strip.
