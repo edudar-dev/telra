@@ -60,7 +60,9 @@ function readIfPresent(filePath: string): string | undefined {
 /** Replaces the file in one step, so a crash leaves the old contents or the new. */
 export function writeJson(filePath: string, value: unknown): void {
   const temporary = `${filePath}${TEMPORARY_SUFFIX}`;
-  fs.writeFileSync(temporary, JSON.stringify(value), { mode: PRIVATE_FILE_MODE });
+  // A file or link left at this predictable name would keep someone's access to what is saved.
+  fs.rmSync(temporary, { force: true });
+  fs.writeFileSync(temporary, JSON.stringify(value), { mode: PRIVATE_FILE_MODE, flag: "wx" });
   fs.renameSync(temporary, filePath);
 }
 

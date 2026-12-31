@@ -92,6 +92,22 @@ describe("the worker files", () => {
     assert.deepEqual(fs.readdirSync(inWorkers("")).sort(), ["w-1.events.jsonl", "w-1.json"]);
   });
 
+  // Windows lets only privileged users make symbolic links.
+  const skip = process.platform === "win32";
+
+  it("never writes saved state through a link left at its temporary path", { skip }, () => {
+    const store = new FileWorkerStore(dir);
+    const planted = path.join(dir, "planted");
+    fs.writeFileSync(planted, "");
+    fs.symlinkSync(planted, path.join(dir, "inbox.json.tmp"));
+
+    store.saveInbox({ messages: [], deliveredIds: ["m-1"] });
+
+    assert.equal(fs.readFileSync(planted, "utf8"), "");
+    assert.equal(fs.lstatSync(path.join(dir, "inbox.json")).isSymbolicLink(), false);
+    assert.deepEqual(store.load().inbox.deliveredIds, ["m-1"]);
+  });
+
   it("takes over a lock left from before a reboot, whoever has its pid now", () => {
     const lockPath = path.join(dir, "state.lock");
     const beforeBoot = new Date(Date.now() - os.uptime() * 1000 - ONE_DAY_MS).toISOString();
