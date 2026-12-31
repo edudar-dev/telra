@@ -16,6 +16,12 @@ import {
   stateDirs,
 } from "./daemon/file-worker-store.ts";
 import { IdleTimer, resolveIdleTimeoutMs } from "./daemon/idle-timer.ts";
+import { type OsNotification, showOsNotification } from "./daemon/os-notification.ts";
+import {
+  notificationsEnabled,
+  type PermissionNeeded,
+  permissionNotification,
+} from "./daemon/permission-notification.ts";
 import {
   DaemonAlreadyRunningError,
   ensurePrivateDirs,
@@ -41,6 +47,8 @@ export interface DaemonServerOptions extends WorkerManagerOptions {
   idleTimeoutMs?: number;
   /** Reported by `/health`; defaults to the running code. */
   build?: BuildIdentity;
+  /** Shows a notification to the user; defaults to the operating system's. */
+  notify?: (notification: OsNotification) => void;
   /** Called once an idle exit has released everything. */
   onIdleExit?: () => void;
 }
@@ -170,6 +178,12 @@ async function startDaemonWithLock(
     acpRequestTimeoutMs: options.acpRequestTimeoutMs,
   });
   state.manager = manager;
+  if (notificationsEnabled(process.env)) {
+    const notify = options.notify ?? showOsNotification;
+    manager.on("permission_needed", (needed: PermissionNeeded) =>
+      notify(permissionNotification(needed)),
+    );
+  }
   await manager.start();
   state.managerStarted = true;
 
