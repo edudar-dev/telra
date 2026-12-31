@@ -52,6 +52,13 @@ import { waitForWorkerEvent, type WaitOptions, type WaitResult } from "./worker-
 
 export { extractMentionTokens };
 
+/** A starting worker is not saved yet, and a restart ends the other two unfinished. */
+function isBusy(worker: WorkerRecord): boolean {
+  return (
+    worker.status === "starting" || worker.inFlightPrompts > 0 || worker.pendingPermissions.size > 0
+  );
+}
+
 export interface WorkerManagerOptions {
   acpCommand?: string;
   acpArgs?: string[];
@@ -222,11 +229,17 @@ export class WorkerManager extends EventEmitter {
     this.startup = null;
   }
 
-  /** Whether exiting now would lose a worker, its result or a message to `main`. */
+  /**
+   * Whether exiting now would cut off a turn or a permission request, leave a message to
+   * `main` unread, or lose a worker that is not saved.
+   */
   holdsUnfinishedWork(): boolean {
+    // Without a saved copy to restore, an idle worker would be gone too.
+    const restorable = this.persistence !== null && !this.persistence.failing;
     return (
-      Array.from(this.registry.workers.values()).some((worker) => worker.status !== "closed") ||
-      this.inbox.hasUndelivered()
+      Array.from(this.registry.workers.values()).some(
+        (worker) => worker.status !== "closed" && (!restorable || isBusy(worker)),
+      ) || this.inbox.hasUndelivered()
     );
   }
 

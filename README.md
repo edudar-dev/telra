@@ -133,11 +133,13 @@ Inline permission request, model and thinking-effort picker, and the About dialo
    `TELRA_PROCESS_PER_SESSION=1` or pass `--process-per-session` for crash isolation),
    the loopback HTTP MCP bus (`src/bus/loopback-mcp.ts`), and append-only worker event logs.
    It exits by itself, stopping `agy acp`, once it has been idle for 30 minutes (see
-   `TELRA_IDLE_TIMEOUT_MS`), and the next call starts a new one. Idle means no open
-   worker (a finished one counts until it is closed), no message to `main` still
-   undelivered, and no request, including a `telra-ctl wait` in progress. An open sidebar
-   polls, so it keeps the daemon running. What the daemon still holds of closed workers
-   goes with it. `agy acp` gets the daemon's environment without
+   `TELRA_IDLE_TIMEOUT_MS`), and the next call starts a new one. Idle means no running
+   turn, no open permission request, no message to `main` still undelivered, and no
+   request, including a `telra-ctl wait` in progress. Idle workers stay open: they are
+   saved and come back with the next daemon (see Restarts below), and while saving fails
+   any open worker keeps the daemon running. An open sidebar polls, so it keeps the
+   daemon running too. What the daemon still holds of closed workers goes with it.
+   `agy acp` gets the daemon's environment without
    `ANTIGRAVITY_CSRF_TOKEN`, `ANTIGRAVITY_LS_ADDRESS` and
    `ANTIGRAVITY_CONVERSATION_ID`, which describe the app and conversation that started
    the daemon. `agy acp` sets an address and token of its own for a worker's commands, so
@@ -325,13 +327,14 @@ $bin = "$env:USERPROFILE\.gemini\config\plugins\telra\bin"
 
 Run the `agy plugin install` command you installed with again; it replaces the installed
 copy. The next tool call from a Telra MCP server started after that replaces the old
-background daemon if it is idle: no open worker, no message to `main` still undelivered,
-and no request in progress. A server already running keeps using the daemon that matches
-it. Only a daemon started from the same folder whose version or build ID differs is
-replaced; uncommitted edits to a linked checkout change neither. A busy daemon, and one
-from v0.1.0 or earlier, keeps running the old code until it exits when idle. To switch to
-the new one right away, stop it. This interrupts running turns; the workers come back with
-the next daemon, if both builds save them.
+background daemon if it is idle: no running turn, no open permission request, no message
+to `main` still undelivered, and no request in progress. Open workers come back with the
+new daemon. A server already running keeps using the daemon that matches it. Only a daemon
+started from the same folder whose version or build ID differs is replaced; uncommitted
+edits to a linked checkout change neither. A busy daemon, and one from v0.1.0 or earlier,
+keeps running the old code until it exits when idle. To switch to the new one right away,
+stop it. This interrupts running turns; the workers come back with the next daemon, if both
+builds save them.
 
 macOS / Linux:
 
@@ -465,8 +468,9 @@ requests are not scanned. Dependabot proposes Actions and npm updates weekly.
 - **Restarts:** Open workers, their history and unread messages to `main` are saved and
   come back with the next daemon. A turn that was running is not resumed: the worker comes
   back idle and marked interrupted, and an open permission request is cancelled. The
-  agent session is resumed on the worker's next follow-up. Closing a worker, or archiving
-  or deleting its conversation, removes what was saved. If `agy acp` exits while the
+  agent session is resumed on the worker's next follow-up. "Allow for this worker"
+  approvals are not saved, so the worker asks again. Closing a worker, or archiving or
+  deleting its conversation, removes what was saved. If `agy acp` exits while the
   daemon keeps running, a turn in flight ends in error, and each open worker's session is
   resumed the same way.
 

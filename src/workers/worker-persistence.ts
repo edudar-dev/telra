@@ -25,6 +25,7 @@ export class WorkerPersistence {
   private timer: NodeJS.Timeout | null = null;
   private stopped = false;
   private restored = false;
+  private lastSaveFailed = false;
 
   constructor(deps: WorkerPersistenceDeps) {
     this.deps = deps;
@@ -61,6 +62,11 @@ export class WorkerPersistence {
   mainInboxChanged(): void {
     this.inboxChanged = true;
     this.schedule();
+  }
+
+  /** Whether the last save left something that only this process still holds. */
+  get failing(): boolean {
+    return this.lastSaveFailed;
   }
 
   /** Saves what is pending and ignores later changes, which are those of shutting down. */
@@ -114,6 +120,7 @@ export class WorkerPersistence {
         },
       );
     }
+    this.lastSaveFailed = failed;
     if (failed) this.schedule();
   }
 
