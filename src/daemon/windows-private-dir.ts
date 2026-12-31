@@ -8,6 +8,8 @@ import os from "node:os";
 import path from "node:path";
 
 const ACL_TIMEOUT_MS = 10_000;
+/** How often a file that changes while being checked is checked before giving up. */
+const OWNER_CHECK_ATTEMPTS = 3;
 const FOREIGN_OWNER = "foreign-owner";
 const TRUSTED = "trusted";
 
@@ -42,6 +44,10 @@ const REPLACE_ACCESS = [
   "$entry.SetAccessControl($acl)",
 ];
 
+function unverifiedMessage(paths: string[]): string {
+  return `Refusing to use ${paths.join(", ")}: cannot verify who has access`;
+}
+
 function runOnPaths(paths: string[], commands: string[], timeoutMs: number): void {
   const powershell = path.join(
     process.env.SystemRoot ?? "C:\\Windows",
@@ -52,7 +58,7 @@ function runOnPaths(paths: string[], commands: string[], timeoutMs: number): voi
     `foreach ($path in $env:TELRA_CHECKED_PATHS.Split('|')) { ${commands.join("; ")} }`,
     `[Console]::Out.Write('${TRUSTED}')`,
   ].join("; ");
-  const unverified = `Refusing to use ${paths.join(", ")}: cannot verify who has access`;
+  const unverified = unverifiedMessage(paths);
   let answer: string;
   try {
     answer = execFileSync(powershell, ["-NoProfile", "-NonInteractive", "-Command", script], {
@@ -99,16 +105,16 @@ function fileIdentityOf(file: string): string | undefined {
   }
 }
 
-function checkOwners(targets: string[], timeoutMs: number): void {
+function checkOwners(targets: string[], deadline: number): void {
   const unchecked = targets
     .map((target) => ({ target, identity: identityOf(target) }))
     .filter(({ identity }) => !securedDirs.has(identity) && !ownedPaths.has(identity));
   if (unchecked.length === 0) return;
-  runOnPaths(
-    unchecked.map(({ target }) => target),
-    CHECK_OWNER,
-    timeoutMs,
-  );
+  const paths = unchecked.map(({ target }) => target);
+  const timeoutMs = deadline - Date.now();
+  // Node takes a timeout of zero to mean none.
+  if (timeoutMs <= 0) throw new Error(unverifiedMessage(paths));
+  runOnPaths(paths, CHECK_OWNER, timeoutMs);
   for (const { identity } of unchecked) ownedPaths.add(identity);
 }
 
@@ -120,19 +126,29 @@ export function assertWindowsOwner(dir: string, timeoutMs = ACL_TIMEOUT_MS, file
   assertNotForeignLink(dir);
   if (!fs.existsSync(dir)) return;
   if (isInUserProfile(fs.realpathSync.native(dir))) return;
-  const before = file === undefined ? undefined : fileIdentityOf(file);
-  if (file === undefined || before === undefined) {
-    checkOwners([dir], timeoutMs);
-    return;
-  }
-  try {
-    checkOwners([dir, file], timeoutMs);
-  } catch (err) {
+  const deadline = Date.now() + timeoutMs;
+  if (file === undefined) checkOwners([dir], deadline);
+  else checkDirectoryAndFile(dir, file, deadline);
+}
+
+/**
+ * Returns once `file` is absent or is one whose owner has been checked, so that one which
+ * appears or is replaced during a check is not read unchecked.
+ */
+function checkDirectoryAndFile(dir: string, file: string, deadline: number): void {
+  for (let attempt = 0; attempt < OWNER_CHECK_ATTEMPTS; attempt++) {
+    const before = fileIdentityOf(file);
+    try {
+      checkOwners(before === undefined ? [dir] : [dir, file], deadline);
+    } catch (err) {
+      // A daemon removing or replacing the file makes the check fail too.
+      if (fileIdentityOf(file) === before) throw err;
+      continue;
+    }
     const after = fileIdentityOf(file);
-    if (after === before) throw err;
-    // A daemon removed or replaced the file during the check, so check what is there now.
-    checkOwners(after === undefined ? [dir] : [dir, file], timeoutMs);
+    if (after === undefined || ownedPaths.has(after)) return;
   }
+  throw new Error(`Refusing to use ${file}: it kept changing while its owner was checked`);
 }
 
 /**

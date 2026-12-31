@@ -225,6 +225,48 @@ describe("Windows runtime.json owner check", () => {
     powershell = failingAfter(() => {});
     assert.throws(() => readRuntimeInfo(dir), /cannot verify who has access/);
   });
+
+  // A directory Telra has not written in, so that reading it starts a check.
+  const makeUncheckedDir = () => fs.mkdtempSync(path.join(root, "unchecked-"));
+
+  it("checks a runtime.json planted while the directory is checked", () => {
+    const unchecked = makeUncheckedDir();
+    const planted = path.join(unchecked, "runtime.json");
+    powershell = () => {
+      fs.writeFileSync(planted, JSON.stringify(info));
+      powershell = () => `foreign-owner${planted}`;
+      return "trusted";
+    };
+    assert.throws(() => readRuntimeInfo(unchecked), /owned by another user/);
+  });
+
+  const replaceFile = () => {
+    fs.writeFileSync(`${file}.next`, JSON.stringify(info));
+    fs.renameSync(`${file}.next`, file);
+  };
+
+  it("gives up on a runtime.json that keeps being replaced", () => {
+    replaceFile();
+    powershell = () => {
+      replaceFile();
+      return "trusted";
+    };
+    assert.throws(() => readRuntimeInfo(dir), /kept changing/);
+  });
+
+  it("does not start another check once the time allowed has passed", () => {
+    const timeoutMs = 700;
+    let now = 0;
+    mock.method(Date, "now", () => now);
+    replaceFile();
+    powershell = () => {
+      now += timeoutMs;
+      replaceFile();
+      return "trusted";
+    };
+    assert.throws(() => readRuntimeInfo(dir, timeoutMs), /cannot verify who has access/);
+    assert.equal(checked.length, 1);
+  });
 });
 
 describe("Windows runtime directory privacy", { skip: process.platform !== "win32" }, () => {
