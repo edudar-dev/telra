@@ -14,11 +14,11 @@ const TRUSTED = "trusted";
 // Every check starts PowerShell, which neither daemon startup nor the hook can afford
 // twice. Keyed by identity, so that a directory made anew is checked again.
 const securedDirs = new Set<string>();
-const ownedDirs = new Set<string>();
+const ownedPaths = new Set<string>();
 
-function identityOf(dir: string): string {
-  const { dev, ino, birthtimeNs } = fs.statSync(dir, { bigint: true });
-  return `${path.resolve(dir)}|${dev}|${ino}|${birthtimeNs}`;
+function identityOf(target: string): string {
+  const { dev, ino, birthtimeNs } = fs.statSync(target, { bigint: true });
+  return `${path.resolve(target)}|${dev}|${ino}|${birthtimeNs}`;
 }
 
 // SYSTEM and Administrators can reach any directory anyway, and an elevated process
@@ -30,8 +30,8 @@ const PREPARE = [
   "$trusted = @($user, $sidType::new('S-1-5-18'), $sidType::new('S-1-5-32-544'))",
 ];
 const CHECK_OWNER = [
-  "$dir = [System.IO.DirectoryInfo]::new($path)",
-  "$owner = $dir.GetAccessControl('Owner').GetOwner($sidType)",
+  "$entry = if ([System.IO.Directory]::Exists($path)) { [System.IO.DirectoryInfo]::new($path) } else { [System.IO.FileInfo]::new($path) }",
+  "$owner = $entry.GetAccessControl('Owner').GetOwner($sidType)",
   `if ($trusted -notcontains $owner) { [Console]::Out.Write('${FOREIGN_OWNER}' + $path); exit }`,
 ];
 // Writes a whole new access list, so that no entry someone added earlier survives.
@@ -39,26 +39,26 @@ const REPLACE_ACCESS = [
   "$acl = [System.Security.AccessControl.DirectorySecurity]::new()",
   "$acl.SetAccessRuleProtection($true, $false)",
   "foreach ($sid in $trusted) { $acl.AddAccessRule([System.Security.AccessControl.FileSystemAccessRule]::new($sid, 'FullControl', 'ContainerInherit, ObjectInherit', 'None', 'Allow')) }",
-  "$dir.SetAccessControl($acl)",
+  "$entry.SetAccessControl($acl)",
 ];
 
-function runOnDirectories(dirs: string[], commands: string[], timeoutMs: number): void {
+function runOnPaths(paths: string[], commands: string[], timeoutMs: number): void {
   const powershell = path.join(
     process.env.SystemRoot ?? "C:\\Windows",
     "System32/WindowsPowerShell/v1.0/powershell.exe",
   );
   const script = [
     ...PREPARE,
-    `foreach ($path in $env:TELRA_PRIVATE_DIRS.Split('|')) { ${commands.join("; ")} }`,
+    `foreach ($path in $env:TELRA_CHECKED_PATHS.Split('|')) { ${commands.join("; ")} }`,
     `[Console]::Out.Write('${TRUSTED}')`,
   ].join("; ");
-  const unverified = `Refusing to use ${dirs.join(", ")}: cannot verify who has access`;
+  const unverified = `Refusing to use ${paths.join(", ")}: cannot verify who has access`;
   let answer: string;
   try {
     answer = execFileSync(powershell, ["-NoProfile", "-NonInteractive", "-Command", script], {
       encoding: "utf8",
       // No Windows path can contain the separator.
-      env: { ...process.env, TELRA_PRIVATE_DIRS: dirs.map((d) => path.resolve(d)).join("|") },
+      env: { ...process.env, TELRA_CHECKED_PATHS: paths.map((p) => path.resolve(p)).join("|") },
       stdio: ["ignore", "pipe", "pipe"],
       windowsHide: true,
       timeout: timeoutMs,
@@ -92,17 +92,22 @@ function assertNotForeignLink(dir: string): void {
 }
 
 /**
- * Throws if another user could have made the existing directory `dir`. One inside the
- * user profile is accepted without starting PowerShell.
+ * Throws if another user could have made the existing directory `dir`, or `file` inside
+ * it. A directory inside the user profile is accepted without starting PowerShell.
  */
-export function assertWindowsDirOwner(dir: string, timeoutMs = ACL_TIMEOUT_MS): void {
+export function assertWindowsOwner(dir: string, timeoutMs = ACL_TIMEOUT_MS, file?: string): void {
   assertNotForeignLink(dir);
   if (!fs.existsSync(dir)) return;
   if (isInUserProfile(fs.realpathSync.native(dir))) return;
-  const identity = identityOf(dir);
-  if (securedDirs.has(identity) || ownedDirs.has(identity)) return;
-  runOnDirectories([dir], CHECK_OWNER, timeoutMs);
-  ownedDirs.add(identity);
+  const present = file && fs.lstatSync(file, { throwIfNoEntry: false })?.isFile();
+  const unchecked = (present ? [dir, file] : [dir]).filter((target) => {
+    const identity = identityOf(target);
+    return !securedDirs.has(identity) && !ownedPaths.has(identity);
+  });
+  if (unchecked.length === 0) return;
+  const identities = unchecked.map(identityOf);
+  runOnPaths(unchecked, CHECK_OWNER, timeoutMs);
+  for (const identity of identities) ownedPaths.add(identity);
 }
 
 /**
@@ -113,6 +118,6 @@ export function makeWindowsDirsPrivate(dirs: string[]): void {
   for (const dir of dirs) assertNotForeignLink(dir);
   const pending = dirs.filter((dir) => !securedDirs.has(identityOf(dir)));
   if (pending.length === 0) return;
-  runOnDirectories(pending, [...CHECK_OWNER, ...REPLACE_ACCESS], ACL_TIMEOUT_MS);
+  runOnPaths(pending, [...CHECK_OWNER, ...REPLACE_ACCESS], ACL_TIMEOUT_MS);
   for (const dir of pending) securedDirs.add(identityOf(dir));
 }

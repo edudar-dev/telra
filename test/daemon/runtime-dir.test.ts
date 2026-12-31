@@ -93,6 +93,32 @@ describe("runtime directory ownership", { skip }, () => {
     assert.equal(fs.lstatSync(path.join(dir, "runtime.json")).isSymbolicLink(), false);
   });
 
+  // The directory stays ours, as one does that others could write to until Telra secured it.
+  it("refuses a runtime.json another user owns", () => {
+    const uid = process.getuid?.() ?? 0;
+    const realFstatSync = fs.fstatSync;
+    mock.method(fs, "fstatSync", ((fd: number, opts?: fs.StatSyncOptions) => {
+      const stat = realFstatSync(fd, opts);
+      return Object.assign(stat, { uid: uid + 1 });
+    }) as typeof fs.fstatSync);
+    assert.throws(() => readRuntimeInfo(dir), /runtime\.json: it is owned by another user/);
+  });
+
+  it("refuses a runtime.json that is a link, even to a file the current user owns", () => {
+    const file = path.join(dir, "runtime.json");
+    const elsewhere = path.join(root, "elsewhere.json");
+    fs.renameSync(file, elsewhere);
+    fs.symlinkSync(elsewhere, file);
+    assert.throws(() => readRuntimeInfo(dir), /runtime\.json: it is not a regular file/);
+  });
+
+  it("refuses a runtime.json that is a pipe without waiting for a writer", () => {
+    const file = path.join(dir, "runtime.json");
+    fs.rmSync(file);
+    execFileSync("mkfifo", [file]);
+    assert.throws(() => readRuntimeInfo(dir), /runtime\.json: it is not a regular file/);
+  });
+
   it("treats a directory that does not exist as having no daemon", () => {
     becomeAnotherUser();
     assert.equal(readRuntimeInfo(path.join(root, "absent")), null);
@@ -178,6 +204,20 @@ describe("Windows runtime directory privacy", { skip: process.platform !== "win3
     }
     assert.throws(() => readRuntimeInfo(dir), /owned by another user/);
     assert.throws(() => writeRuntimeInfo(info, dir), /owned by another user/);
+  });
+
+  it("refuses a runtime.json another user owns in a directory the current user owns", (t) => {
+    const dir = path.join(makeSharedRoot(), "run");
+    fs.mkdirSync(dir);
+    const file = path.join(dir, "runtime.json");
+    fs.writeFileSync(file, JSON.stringify(info));
+    try {
+      icacls(file, "/setowner", LOCAL_SERVICE);
+    } catch {
+      t.skip("changing a file's owner needs an elevated process");
+      return;
+    }
+    assert.throws(() => readRuntimeInfo(dir), /runtime\.json: it is owned by another user/);
   });
 
   it("refuses a link outside the user profile", () => {

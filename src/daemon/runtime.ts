@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import type { RuntimeInfo } from "../types.ts";
-import { assertWindowsDirOwner, makeWindowsDirsPrivate } from "./windows-private-dir.ts";
+import { assertWindowsOwner, makeWindowsDirsPrivate } from "./windows-private-dir.ts";
 
 export class DaemonAlreadyRunningError extends Error {
   readonly code = "DAEMON_ALREADY_RUNNING";
@@ -16,6 +16,13 @@ export class DaemonAlreadyRunningError extends Error {
     this.name = "DaemonAlreadyRunningError";
     this.runtimeDir = runtimeDir;
     this.existingPid = existingPid;
+  }
+}
+
+class NotRegularFileError extends Error {
+  constructor(filePath: string) {
+    super(`Refusing to use ${filePath}: it is not a regular file`);
+    this.name = "NotRegularFileError";
   }
 }
 
@@ -57,14 +64,19 @@ export function getDaemonStartLockPath(runtimeDir = getRuntimeDir()): string {
  * The default runtime directory has a predictable name in a temp folder that other users
  * may share, so one of them could create it first and plant their own daemon address.
  * Checks both the entry and what it links to; a missing directory passes.
+ * `windowsFile` is checked here too, so that Windows needs only one process for both.
  */
-function assertOwnedByCurrentUser(dir: string, windowsTimeoutMs?: number): void {
+function assertOwnedByCurrentUser(
+  dir: string,
+  windowsTimeoutMs?: number,
+  windowsFile?: string,
+): void {
   const targetPath = dir.replace(/[\\/]+$/, "") || dir;
   const entry = fs.lstatSync(targetPath, { throwIfNoEntry: false });
   if (!entry) return;
   const uid = process.getuid?.();
   if (uid === undefined) {
-    assertWindowsDirOwner(targetPath, windowsTimeoutMs);
+    assertWindowsOwner(targetPath, windowsTimeoutMs, windowsFile);
     return;
   }
   const target = fs.statSync(targetPath, { throwIfNoEntry: false });
@@ -94,16 +106,47 @@ export function ensurePrivateDirs(dirs: string[]): void {
   }
 }
 
+/**
+ * Returns null if there is no file to read. Owning its directory is not enough: while
+ * others could write there, one of them may have left this file, and securing the
+ * directory afterwards does not remove it. Windows ownership is checked with the
+ * directory's, not here.
+ */
+function readOwnedFile(filePath: string): string | null {
+  const { O_RDONLY, O_NOFOLLOW = 0, O_NONBLOCK = 0 } = fs.constants;
+  let fd: number;
+  try {
+    const entry = fs.lstatSync(filePath);
+    // Telra never writes a link, and opening a pipe would wait for whoever made it.
+    if (!entry.isFile()) throw new NotRegularFileError(filePath);
+    // The flags hold if the entry is swapped after that check. Windows has neither.
+    fd = fs.openSync(filePath, O_RDONLY | O_NOFOLLOW | O_NONBLOCK);
+  } catch (err) {
+    if (err instanceof NotRegularFileError) throw err;
+    // Missing, or unreadable as while a daemon replaces it: no daemon to be found.
+    return null;
+  }
+  try {
+    const uid = process.getuid?.();
+    if (uid !== undefined && fs.fstatSync(fd).uid !== uid) {
+      throw new Error(`Refusing to use ${filePath}: it is owned by another user`);
+    }
+    return fs.readFileSync(fd, "utf8");
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
 /** `ownerCheckTimeoutMs` bounds the check that only Windows needs a process for. */
 export function readRuntimeInfo(
   runtimeDir = getRuntimeDir(),
   ownerCheckTimeoutMs?: number,
 ): RuntimeInfo | null {
-  assertOwnedByCurrentUser(runtimeDir, ownerCheckTimeoutMs);
   const filePath = getRuntimeFilePath(runtimeDir);
-  if (!fs.existsSync(filePath)) return null;
+  assertOwnedByCurrentUser(runtimeDir, ownerCheckTimeoutMs, filePath);
+  const raw = readOwnedFile(filePath);
+  if (raw === null) return null;
   try {
-    const raw = fs.readFileSync(filePath, "utf8");
     const parsed = JSON.parse(raw) as RuntimeInfo;
     if (!parsed?.token || !parsed.transport) return null;
     return parsed;
