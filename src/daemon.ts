@@ -4,10 +4,12 @@ import http from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { ConversationArchiveWatcher } from "./daemon/archive-watcher.ts";
+import { ConfirmedConversations } from "./daemon/confirmed-conversations.ts";
 import { type BuildIdentity, runningBuild } from "./daemon/daemon-build.ts";
 import { createRequestHandler } from "./daemon/daemon-routes.ts";
 import { acquireDaemonLock, listenUnixSocketSafely } from "./daemon/daemon-socket.ts";
 import type { FileLockHandle } from "./daemon/file-lock.ts";
+import { FileWorkerStore, lockStateDir, resolveStateDir } from "./daemon/file-worker-store.ts";
 import { IdleTimer, resolveIdleTimeoutMs } from "./daemon/idle-timer.ts";
 import {
   DaemonAlreadyRunningError,
@@ -22,6 +24,8 @@ import { WorkerManager, type WorkerManagerOptions } from "./workers/worker-manag
 
 export interface DaemonServerOptions extends WorkerManagerOptions {
   runtimeDir?: string;
+  /** Where workers are saved; defaults to what `resolveStateDir` picks. */
+  stateDir?: string;
   transport?: "unix" | "tcp";
   writeRuntimeFile?: boolean;
   archivePollIntervalMs?: number;
@@ -63,6 +67,7 @@ interface DaemonStartupState {
   runtimeWritten: boolean;
   socketPath: string;
   token: string;
+  stateLock: FileLockHandle | null;
 }
 
 export async function startDaemon(options: DaemonServerOptions = {}): Promise<RunningDaemon> {
@@ -86,6 +91,7 @@ export async function startDaemon(options: DaemonServerOptions = {}): Promise<Ru
     runtimeWritten: false,
     socketPath: getSocketPath(runtimeDir),
     token: crypto.randomBytes(24).toString("hex"),
+    stateLock: null,
   };
 
   try {
@@ -111,6 +117,7 @@ export async function startDaemon(options: DaemonServerOptions = {}): Promise<Ru
       removeRuntimeInfo(runtimeDir, state.token);
     }
     process.removeListener("exit", onProcessExit);
+    state.stateLock?.release();
     daemonLock.release();
     throw err;
   }
@@ -130,7 +137,12 @@ async function startDaemonWithLock(
   const maxAutoMentionHops =
     options.maxAutoMentionHops ?? readLimitFromEnv("TELRA_MAX_AUTO_MENTION_HOPS");
 
+  const stateDir = options.stateDir ?? resolveStateDir(runtimeDir);
+  // A lock left by an exit that skipped `release` is reclaimed, as its process is gone.
+  state.stateLock = lockStateDir(stateDir);
+  const store = new FileWorkerStore(stateDir);
   const manager = new WorkerManager({
+    store,
     acpCommand: options.acpCommand,
     acpArgs: options.acpArgs,
     acpEnv: options.acpEnv,
@@ -153,6 +165,7 @@ async function startDaemonWithLock(
     onConversationArchived: (conversationId) => {
       manager.closeConversation(conversationId);
     },
+    confirmedConversations: new ConfirmedConversations(stateDir),
     intervalMs: options.archivePollIntervalMs,
     getLsAddress: options.lsAddress !== undefined ? () => options.lsAddress ?? "" : undefined,
     getCsrfToken: options.csrfToken !== undefined ? () => options.csrfToken ?? "" : undefined,
@@ -264,6 +277,7 @@ async function startDaemonWithLock(
       }
     }
     process.removeListener("exit", onProcessExit);
+    state.stateLock?.release();
     daemonLock.release();
   };
   let closing: Promise<void> | undefined;

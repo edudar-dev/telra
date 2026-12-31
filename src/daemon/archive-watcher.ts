@@ -66,9 +66,18 @@ type FetchConversationArchivedResult =
   | { ok: true; archived: boolean }
   | {
       ok: false;
-      kind: "config" | "not_found" | "auth" | "http" | "network" | "parse";
+      kind: "config" | "deleted" | "not_found" | "auth" | "http" | "network" | "parse";
       error: string;
     };
+
+async function isNotFoundAnswer(res: Response): Promise<boolean> {
+  try {
+    return ((await res.json()) as { code?: unknown } | null)?.code === "not_found";
+  } catch {
+    // A body that is not JSON did not come from ConversationService.
+    return false;
+  }
+}
 
 async function fetchConversationArchivedResult(
   conversationId: string,
@@ -100,7 +109,10 @@ async function fetchConversationArchivedResult(
       signal: AbortSignal.timeout(timeoutMs),
     });
     if (res.status === 404) {
-      return { ok: false, kind: "not_found", error: "Conversation not found (HTTP 404)" };
+      // An unknown route is a 404 too; only Connect's own code says the conversation is gone.
+      return (await isNotFoundAnswer(res))
+        ? { ok: false, kind: "deleted", error: "Conversation not found" }
+        : { ok: false, kind: "not_found", error: "Conversation not found (HTTP 404)" };
     }
     if (res.status === 401 || res.status === 403) {
       return {
@@ -133,9 +145,19 @@ export async function fetchConversationArchived(
   return result.ok && result.archived;
 }
 
+/** A `Set` of ids, or one that outlives the process. */
+export interface ConversationIdSet {
+  has(conversationId: string): boolean;
+  add(conversationId: string): unknown;
+  delete(conversationId: string): unknown;
+}
+
 export interface ConversationArchiveWatcherOptions {
   getConversationIds: () => string[];
+  /** Also called for a confirmed conversation that no longer exists. */
   onConversationArchived: (conversationId: string) => void | Promise<void>;
+  /** Those seen to exist. One never seen is not taken as deleted when it is not found. */
+  confirmedConversations?: ConversationIdSet;
   intervalMs?: number;
   requestTimeoutMs?: number;
   getLsAddress?: () => string;
@@ -147,6 +169,7 @@ export interface ConversationArchiveWatcherOptions {
 export class ConversationArchiveWatcher {
   private readonly getConversationIds: () => string[];
   private readonly onConversationArchived: (conversationId: string) => void | Promise<void>;
+  private readonly confirmed: ConversationIdSet;
   private readonly intervalMs: number;
   private readonly requestTimeoutMs: number;
   private readonly getLsAddress: () => string;
@@ -167,6 +190,7 @@ export class ConversationArchiveWatcher {
   constructor(options: ConversationArchiveWatcherOptions) {
     this.getConversationIds = options.getConversationIds;
     this.onConversationArchived = options.onConversationArchived;
+    this.confirmed = options.confirmedConversations ?? new Set<string>();
     this.intervalMs = resolveArchivePollIntervalMs(
       options.intervalMs,
       process.env.TELRA_ARCHIVE_POLL_MS,
@@ -320,17 +344,20 @@ export class ConversationArchiveWatcher {
           fetchImpl: this.fetchImpl,
         });
         if (this.stopped || this.connectionGen !== gen) break;
-        if (!result.ok) {
-          if (result.kind !== "not_found" && cycleError === null) {
-            cycleError = result.error;
+        if (result.ok) {
+          sawSuccess = true;
+          this.lastSuccessAt = new Date().toISOString();
+          this.confirmed.add(conversationId);
+          if (!result.archived) continue;
+        } else if (result.kind !== "deleted" || !this.confirmed.has(conversationId)) {
+          if (result.kind !== "deleted" && result.kind !== "not_found") {
+            cycleError ??= result.error;
           }
           continue;
         }
-        sawSuccess = true;
-        this.lastSuccessAt = new Date().toISOString();
-        if (!result.archived) continue;
         try {
           await this.onConversationArchived(conversationId);
+          this.confirmed.delete(conversationId);
           archivedIds.push(conversationId);
         } catch {
           // Best-effort per conversation so one failure does not stall cleanup of others.

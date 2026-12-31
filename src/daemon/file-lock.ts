@@ -1,7 +1,10 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
+import os from "node:os";
 
 const STALE_CORRUPT_LOCK_MS = 2_000;
+/** Allows for the wall clock having been moved since the machine booted. */
+const BOOT_TIME_TOLERANCE_MS = 60_000;
 
 export interface FileLockInfo {
   pid: number;
@@ -44,6 +47,11 @@ export function readLockFile(lockPath: string): FileLockInfo | null {
   }
 }
 
+/** A reboot ends every holder, though its pid may since belong to another process. */
+function predatesBoot(info: FileLockInfo, now: number): boolean {
+  return Date.parse(info.createdAt) < now - os.uptime() * 1000 - BOOT_TIME_TOLERANCE_MS;
+}
+
 export function inspectLockFile(lockPath: string, now = Date.now()): LockFileState {
   let fd: number;
   try {
@@ -58,7 +66,7 @@ export function inspectLockFile(lockPath: string, now = Date.now()): LockFileSta
     const raw = fs.readFileSync(fd, "utf8");
     const info = parseLockFileContents(raw);
     if (info) {
-      return isProcessAlive(info.pid) ? "live" : "stale";
+      return isProcessAlive(info.pid) && !predatesBoot(info, now) ? "live" : "stale";
     }
     // Empty or unparseable lock file: give a fresh creator time to finish writing.
     return now - stat.mtimeMs >= STALE_CORRUPT_LOCK_MS ? "stale" : "live";

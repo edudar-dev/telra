@@ -268,7 +268,8 @@ and no request in progress. A server already running keeps using the daemon that
 it. Only a daemon started from the same folder whose version or build ID differs is
 replaced; uncommitted edits to a linked checkout change neither. A busy daemon, and one
 from v0.1.0 or earlier, keeps running the old code until it exits when idle. To switch to
-the new one right away, stop it (this ends running workers):
+the new one right away, stop it. This interrupts running turns; the workers come back with
+the next daemon, if both builds save them.
 
 macOS / Linux:
 
@@ -298,6 +299,10 @@ Windows (PowerShell):
 & "$env:USERPROFILE\.gemini\config\plugins\telra\bin\telra-ctl.cmd" stop-daemon
 agy plugin uninstall telra
 ```
+
+Saved workers, with their prompts, answers and tool output, stay in `~/.telra` (on
+Windows `%USERPROFILE%\.telra`), or in `TELRA_STATE_DIR` if you set it. Delete that folder
+to remove them.
 
 ## Working on the plugin
 
@@ -390,6 +395,12 @@ requests are not scanned. Dependabot proposes Actions and npm updates weekly.
   `ui/message` fails or the sidebar is unmounted/incapable, the message remains preserved
   in `main_inbox` (with a 15s retry backoff on RPC failures).
 
+- **Restarts:** Open workers, their history and unread messages to `main` are saved and
+  come back with the next daemon. A turn that was running is not resumed: the worker comes
+  back idle and marked interrupted, and an open permission request is cancelled. The
+  agent session is resumed on the worker's next follow-up. Closing a worker, or archiving
+  or deleting its conversation, removes what was saved.
+
 ## Environment Variables
 
 - `TELRA_IDLE_TIMEOUT_MS`: How long the daemon must be idle before it exits (defaults to
@@ -398,8 +409,11 @@ requests are not scanned. Dependabot proposes Actions and npm updates weekly.
   crash isolation.
 - `TELRA_TRANSPORT=tcp`: Force `127.0.0.1` loopback HTTP instead of a Unix domain
   socket.
-- `TELRA_RUNTIME_DIR`: Override the runtime/state directory (defaults to
+- `TELRA_RUNTIME_DIR`: Override the runtime directory (defaults to
   `/tmp/telra-<uid>` on macOS/Linux, or `%TEMP%\telra-<user>` on Windows).
+- `TELRA_STATE_DIR`: Override where workers are saved, in files only you can read. It
+  holds their prompts, answers and tool output. Defaults to `~/.telra`, or to `state/`
+  inside a runtime directory set with `TELRA_RUNTIME_DIR`.
 - `TELRA_SIDEBAR_HTML`: Override the sidebar source with a directory laid out like
   `ui/` or a single HTML file (defaults to the bundled `ui/`).
 - `TELRA_AGENTS_DIR`: Override the directory containing `<agent>.md` role files
