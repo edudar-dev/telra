@@ -27,9 +27,12 @@ A worker sees nothing of this conversation, so each brief states:
 - the goal and what the worker needs to know to reach it;
 - what it owns and what it must not touch;
 - what done looks like, and how to check it;
-- the names of any peers it should talk to, and about what;
-- to send its final handoff and any blocker with
-  `post_message(recipient="main", body=<receipt>)`, also after the user steers it.
+- the names of any peers it should talk to, and about what.
+
+End every brief, however short, with this sentence:
+
+> Send your final handoff and any blocker with `post_message(recipient="main",
+> body=<receipt>)`, also after the user steers you.
 
 Workers share the filesystem. Give two writers separate files, or separate git worktrees.
 
