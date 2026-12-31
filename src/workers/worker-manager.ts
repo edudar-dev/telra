@@ -301,6 +301,8 @@ export class WorkerManager extends EventEmitter {
   ): Promise<{ worker: WorkerSummary; warnings: string[] }> {
     const worker = this.registry.getOrThrow(workerId, conversationId);
     assertWorkerOpen(worker);
+    // Spawn is still applying its own options and would overwrite these.
+    assertWorkerNotStarting(worker);
     validateWorkerMode(config.mode);
     if (worker.detached) await this.sessions.resume(worker);
     const warnings = await applyOrderedConfig(
