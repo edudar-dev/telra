@@ -294,6 +294,16 @@ function appendErrorRow(draft, ev) {
   draft.frag.appendChild(div);
 }
 
+// A request one of the worker's rules answered, kept among the steps it was part of.
+function appendAutoApprovalRow(draft, ev) {
+  const group = touchWorkGroup(draft, ev);
+  const div = document.createElement("div");
+  div.className = "auto-approval";
+  div.setAttribute("data-key", streamEntryKey(draft, "a", ev.seq));
+  div.textContent = `Auto-approved ${ev.title || ""}`;
+  group.body.appendChild(div);
+}
+
 function appendStreamEvent(draft, ev) {
   if (ev.type === "assistant_chunk") {
     appendAssistantChunk(draft, ev);
@@ -326,6 +336,7 @@ function appendStreamEvent(draft, ev) {
   else if (ev.type === "diff") appendDiffRow(draft, ev);
   else if (ev.type === "peer_message") appendPeerMessageRow(draft, ev);
   else if (ev.type === "error") appendErrorRow(draft, ev);
+  else if (ev.status === "auto_approved_by_rule") appendAutoApprovalRow(draft, ev);
 }
 
 function buildStreamEntries(worker, events, isStale) {

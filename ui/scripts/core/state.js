@@ -16,6 +16,8 @@ export const state = {
   cursorByWorker: new Map(),
   pendingPermissions: [],
   permissionSelections: new Map(),
+  // The command being shortened in each card, until it is sent.
+  permissionRuleEdits: new Map(),
   // Answered requests whose card is still on screen as a notice.
   permissionOutcomes: new Map(),
   announcedPermissions: new Set(),
@@ -126,6 +128,7 @@ export function clearConversationCache() {
   state.cursorByWorker.clear();
   state.pendingPermissions = [];
   state.permissionSelections.clear();
+  state.permissionRuleEdits.clear();
   state.permissionOutcomes.clear();
   state.announcedPermissions.clear();
   if (typeof dismissError === "function" && typeof els !== "undefined") dismissError();

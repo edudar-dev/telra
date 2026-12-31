@@ -118,7 +118,7 @@ export class PendingPermissions {
       throw new WorkerError(
         "INVALID_INPUT",
         perm.workerRule
-          ? "The command to trust must be the leading words of the one asked for"
+          ? "A shortened command must be leading whole words of the one asked for, without shell special characters"
           : "This request cannot be trusted for the worker",
         undefined,
         400,

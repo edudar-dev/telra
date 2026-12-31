@@ -34,6 +34,7 @@ export interface MockEvent {
     | "peer_message"
     | "peer_message_updated"
     | "error"
+    | "permission_resolved"
     | "status";
   text?: string;
   status?: string;
@@ -60,6 +61,9 @@ export interface MockPermission {
   tool_call_id: string;
   title: string;
   options?: MockPermissionOption[];
+  worker_rule?:
+    | { kind: "command"; command: string }
+    | { kind: "tool"; server: string; tool: string };
 }
 
 export interface MockConversation {
