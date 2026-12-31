@@ -31,6 +31,6 @@ describe("telra skill", () => {
     const cli = read("src/worker-ctl.ts");
     const cited = new Set(skill().match(/(?<![\w-])--[a-z][a-z-]*/g));
     assert.ok(cited.has("--until-message"));
-    for (const option of cited) assert.ok(cli.includes(`"${option}`), `unknown ${option}`);
+    for (const option of cited) assert.ok(cli.includes(`"${option}"`), `unknown ${option}`);
   });
 });

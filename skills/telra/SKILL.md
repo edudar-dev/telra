@@ -53,8 +53,8 @@ sidebar shows this conversation's workers.
 ## 3. Wait
 
 Block on `telra-ctl wait` in the terminal. Do not poll `list_workers` or
-`get_worker_result` in a loop. If `telra-ctl` is not on `PATH`, run `bin/telra-ctl` from
-the plugin folder, two folders above this file (`bin\telra-ctl.cmd` on Windows).
+`get_worker_result` in a loop. If `telra-ctl` is not on `PATH`, run `../../bin/telra-ctl`,
+relative to the folder that holds this file (`..\..\bin\telra-ctl.cmd` on Windows).
 
 ```bash
 telra-ctl wait --any --ids <id1>,<id2> --timeout 600
@@ -79,19 +79,22 @@ The command prints JSON with a `reason`. Act on it:
 - `worker_error`: read `error` with `get_worker_result`, then retry with a new worker or
   tell the user.
 - `timeout` (exit `124`): if a watched worker or descendant is still `starting`,
-  `running` or `steering`, wait again without comment. For `needs_permission`, tell the
-  user once to answer it in the sidebar, then wait again. Otherwise read the results.
+  `running`, `steering` or `needs_permission`, wait again without comment. Otherwise read
+  the results.
 
 Any other non-zero exit is a failure of the command: report its error instead of
 retrying in a loop.
 
 ## 4. Steer
 
-- `follow_up_worker` answers an idle worker or adds to a running one's turn. With
-  `interrupt: true` it cancels the current turn and open permission requests first; use
-  that when the worker is heading the wrong way.
+- `follow_up_worker` answers an idle worker or adds to a running one's turn, which fails
+  while a permission request is open. With `interrupt: true` it cancels the current turn
+  and open permission requests first; use that when the worker is heading the wrong way.
 - Peers talk among themselves with `post_message`, or by writing `@<name>`, which hands
-  the turn's response to that peer. You do not need to relay.
+  the turn's response to that peer. A worker cannot message a peer in a more permissive
+  mode: give peers that must talk the same mode, or relay with `follow_up_worker`.
+- A worker can spawn children, by default at most two levels deep, only in its own `cwd`
+  or below it and in a mode no more permissive than its own.
 - `list_workers` is for a single look when you have lost track of who is running.
 
 ## 5. Collect and close
