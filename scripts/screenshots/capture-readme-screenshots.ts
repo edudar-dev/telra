@@ -15,7 +15,8 @@ import {
 import { mountSidebar, SIDEBAR_VERSION, type SidebarHarness } from "../../test/e2e/host.ts";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const OUT_DIR = path.resolve(__dirname, "..", "..", "docs", "images");
+// The test passes a temporary directory so it leaves the committed images alone.
+const OUT_DIR = path.resolve(process.argv[2] ?? path.join(__dirname, "..", "..", "docs", "images"));
 
 const HERO_WORKERS = [WORKER_AUTH, WORKER_UI, WORKER_DB];
 const HERO_EVENTS = AUTH_EVENTS.slice(0, 8);
@@ -127,7 +128,7 @@ const CAPTURES: CaptureSpec[] = [
       await harness.frame.locator("#modelPickerBtn").click();
       await harness.frame
         .locator("#modelPopover")
-        .getByRole("button", { name: /Gemini Neon/ })
+        .getByRole("menuitemradio", { name: /Gemini Neon/ })
         .hover();
       const flyout = harness.frame.locator(".effort-flyout.open");
       await flyout.waitFor({ state: "visible" });
