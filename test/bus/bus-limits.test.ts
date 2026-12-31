@@ -318,6 +318,15 @@ describe("completion notice to a more permissive parent", () => {
       await waitForStatus(manager, parent, "idle");
 
       assert.equal(delivered() - before, 1);
+      const { events } = manager.pollEvents(parent, 0, CONVERSATION);
+      const statuses = events
+        .filter((e) => e.type === "peer_message" && e.recipient === parent)
+        .map((e) => e.status);
+      assert.deepEqual(statuses.slice(-2), ["dropped", "received"]);
+      assert.equal(
+        events.some((e) => e.type === "peer_message_updated" && e.status === "dropped"),
+        true,
+      );
     } finally {
       await manager.shutdown();
     }
