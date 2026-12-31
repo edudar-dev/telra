@@ -1,4 +1,4 @@
-// Waiting for a watched worker to fail or go idle, or for a message to `main`.
+// Waiting for a watched worker to fail or go idle, or, for `main`, for a message to it.
 
 import type { EventEmitter } from "node:events";
 import type { MainInbox } from "./main-inbox.ts";
@@ -16,7 +16,7 @@ import { toWorkerSummary } from "./worker-views.ts";
 export interface WaitSources {
   registry: WorkerRegistry;
   inbox: MainInbox;
-  /** Emits `worker_status`, `main_message`, and `shutdown`. */
+  /** Emits `worker_status`, `worker_cancelled`, `main_message`, and `shutdown`. */
   events: Pick<EventEmitter, "on" | "off">;
   listWorkers: (conversationId?: string, options?: { strict?: boolean }) => WorkerSummary[];
 }
@@ -26,12 +26,25 @@ export interface WaitOptions {
   timeoutSec?: number;
   conversationId?: string;
   mode?: WaitMode;
+  /**
+   * The worker that waits. The wait then watches only workers it spawned, directly or
+   * indirectly, leaves messages to `main` for the main chat, and ends with its turn.
+   */
+  callerWorkerId?: string;
   /** Aborted when the caller has gone, so nothing is delivered to this wait. */
   signal?: AbortSignal;
 }
 
 export interface WaitResult {
-  reason: "worker_idle" | "all_idle" | "worker_error" | "main_message" | "timeout";
+  reason:
+    | "worker_idle"
+    | "all_idle"
+    | "worker_error"
+    | "main_message"
+    | "timeout"
+    /** Only for a wait with a `callerWorkerId`. */
+    | "no_workers"
+    | "cancelled";
   worker?: WorkerSummary;
   message?: MainInboxMessage;
   workers: WorkerSummary[];
@@ -42,12 +55,33 @@ export function waitForWorkerEvent(
   options?: WaitOptions,
 ): Promise<WaitResult> {
   const { registry, inbox, events, listWorkers } = sources;
+  const callerId = options?.callerWorkerId;
   const watchIds = options?.ids?.length ? new Set(options.ids) : null;
   const scope = normalizeConversationId(options?.conversationId);
   const hasConvFilter = scope.length > 0;
   const mode: WaitMode = options?.mode ?? "any";
   const timeoutMs = Math.max(100, (options?.timeoutSec ?? 60) * 1000);
-  const listScoped = () => (hasConvFilter ? listWorkers(scope, { strict: true }) : listWorkers());
+
+  const ancestorsOf = (workerId: string) => registry.workers.get(workerId)?.ancestorIds ?? [];
+
+  // `all_idle` also covers what the watched workers spawned, which they may be waiting on.
+  const isWatched = (workerId: string): boolean => {
+    if (callerId && !ancestorsOf(workerId).includes(callerId)) return false;
+    if (!watchIds || watchIds.has(workerId)) return true;
+    if (mode !== "all_idle") return false;
+    return ancestorsOf(workerId).some((ancestorId) => watchIds.has(ancestorId));
+  };
+
+  const listScoped = (): WorkerSummary[] => {
+    const workers = hasConvFilter ? listWorkers(scope, { strict: true }) : listWorkers();
+    // A waiting worker is told about the workers it watches and no others.
+    return callerId ? workers.filter((worker) => isWatched(worker.worker_id)) : workers;
+  };
+
+  const hasOpenWatched = (): boolean =>
+    Array.from(registry.workers.values()).some(
+      (worker) => worker.status !== "closed" && isWatched(worker.workerId),
+    );
 
   if (options?.signal?.aborted) {
     return Promise.resolve({ reason: "timeout", workers: listScoped() });
@@ -58,14 +92,6 @@ export function waitForWorkerEvent(
     worker.inFlightPrompts === 0 &&
     worker.peerQueue.length === 0 &&
     worker.pendingPermissions.size === 0;
-
-  // `all_idle` also covers what the watched workers spawned, which they may be waiting on.
-  const isWatched = (workerId: string): boolean => {
-    if (!watchIds || watchIds.has(workerId)) return true;
-    if (mode !== "all_idle") return false;
-    const ancestorIds = registry.workers.get(workerId)?.ancestorIds ?? [];
-    return ancestorIds.some((ancestorId) => watchIds.has(ancestorId));
-  };
 
   const areAllWatchedIdle = (): boolean => {
     for (const id of watchIds ?? []) {
@@ -96,8 +122,13 @@ export function waitForWorkerEvent(
     }
   }
 
+  if (callerId && !hasOpenWatched()) {
+    return Promise.resolve({ reason: "no_workers", workers: listScoped() });
+  }
+
   const matching = inbox.messages.find(
     (m) =>
+      !callerId &&
       !inbox.waiterDeliveredIds.has(m.id) &&
       (!hasConvFilter || m.conversation_id === scope) &&
       (!watchIds || watchIds.has(m.sender)),
@@ -114,7 +145,7 @@ export function waitForWorkerEvent(
   if (mode === "any") {
     for (const worker of registry.workers.values()) {
       if (hasConvFilter && worker.conversationId !== scope) continue;
-      if (watchIds && !watchIds.has(worker.workerId)) continue;
+      if (!isWatched(worker.workerId)) continue;
       if (worker.status === "idle") {
         return Promise.resolve({
           reason: "worker_idle",
@@ -140,6 +171,7 @@ export function waitForWorkerEvent(
       events.off("worker_status", onStatus);
       events.off("main_message", onMainMessage);
       events.off("shutdown", onAbort);
+      events.off("worker_cancelled", onCancelled);
       options?.signal?.removeEventListener("abort", onAbort);
     };
 
@@ -148,7 +180,20 @@ export function waitForWorkerEvent(
       resolve({ reason: "timeout", workers: listScoped() });
     };
 
+    const endWithCallersTurn = () => {
+      cleanup();
+      resolve({ reason: "cancelled", workers: listScoped() });
+    };
+
+    const onCancelled = (workerId: string) => {
+      if (workerId === callerId) endWithCallersTurn();
+    };
+
     const onStatus = (workerId: string, status: WorkerStatus, summary: WorkerSummary) => {
+      if (workerId === callerId && ["idle", "error", "closed"].includes(status)) {
+        endWithCallersTurn();
+        return;
+      }
       if (hasConvFilter && summary.conversation_id !== scope) return;
       if (!isWatched(workerId)) return;
       if (status === "error") {
@@ -164,6 +209,9 @@ export function waitForWorkerEvent(
       ) {
         cleanup();
         resolve({ reason: "all_idle", worker: summary, workers: listScoped() });
+      } else if (callerId && status === "closed" && !hasOpenWatched()) {
+        cleanup();
+        resolve({ reason: "no_workers", workers: listScoped() });
       }
     };
 
@@ -181,7 +229,11 @@ export function waitForWorkerEvent(
     }, timeoutMs);
 
     events.on("worker_status", onStatus);
-    events.on("main_message", onMainMessage);
+    if (callerId) {
+      events.on("worker_cancelled", onCancelled);
+    } else {
+      events.on("main_message", onMainMessage);
+    }
     events.on("shutdown", onAbort);
     options?.signal?.addEventListener("abort", onAbort);
   });
