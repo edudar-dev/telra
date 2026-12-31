@@ -11,18 +11,29 @@ const ACL_TIMEOUT_MS = 10_000;
 const FOREIGN_OWNER = "foreign-owner";
 const TRUSTED = "trusted";
 
+// Every check starts PowerShell, which neither daemon startup nor the hook can afford
+// twice. Keyed by identity, so that a directory made anew is checked again.
+const securedDirs = new Set<string>();
+const ownedDirs = new Set<string>();
+
+function identityOf(dir: string): string {
+  const { dev, ino, birthtimeNs } = fs.statSync(dir, { bigint: true });
+  return `${path.resolve(dir)}|${dev}|${ino}|${birthtimeNs}`;
+}
+
 // SYSTEM and Administrators can reach any directory anyway, and an elevated process
 // creates directories that Administrators own.
-const CHECK_OWNER = [
+const PREPARE = [
   "$ErrorActionPreference = 'Stop'",
   "$sidType = [System.Security.Principal.SecurityIdentifier]",
   "$user = [System.Security.Principal.WindowsIdentity]::GetCurrent().User",
   "$trusted = @($user, $sidType::new('S-1-5-18'), $sidType::new('S-1-5-32-544'))",
-  "$dir = [System.IO.DirectoryInfo]::new($env:TELRA_PRIVATE_DIR)",
-  "$owner = $dir.GetAccessControl('Owner').GetOwner($sidType)",
-  `if ($trusted -notcontains $owner) { [Console]::Out.Write('${FOREIGN_OWNER}'); exit }`,
 ];
-
+const CHECK_OWNER = [
+  "$dir = [System.IO.DirectoryInfo]::new($path)",
+  "$owner = $dir.GetAccessControl('Owner').GetOwner($sidType)",
+  `if ($trusted -notcontains $owner) { [Console]::Out.Write('${FOREIGN_OWNER}' + $path); exit }`,
+];
 // Writes a whole new access list, so that no entry someone added earlier survives.
 const REPLACE_ACCESS = [
   "$acl = [System.Security.AccessControl.DirectorySecurity]::new()",
@@ -31,30 +42,35 @@ const REPLACE_ACCESS = [
   "$dir.SetAccessControl($acl)",
 ];
 
-function runOnDirectory(dir: string, commands: string[]): void {
+function runOnDirectories(dirs: string[], commands: string[], timeoutMs: number): void {
   const powershell = path.join(
     process.env.SystemRoot ?? "C:\\Windows",
     "System32/WindowsPowerShell/v1.0/powershell.exe",
   );
-  const script = [...commands, `[Console]::Out.Write('${TRUSTED}')`].join("; ");
+  const script = [
+    ...PREPARE,
+    `foreach ($path in $env:TELRA_PRIVATE_DIRS.Split('|')) { ${commands.join("; ")} }`,
+    `[Console]::Out.Write('${TRUSTED}')`,
+  ].join("; ");
+  const unverified = `Refusing to use ${dirs.join(", ")}: cannot verify who has access`;
   let answer: string;
   try {
     answer = execFileSync(powershell, ["-NoProfile", "-NonInteractive", "-Command", script], {
       encoding: "utf8",
-      env: { ...process.env, TELRA_PRIVATE_DIR: path.resolve(dir) },
+      // No Windows path can contain the separator.
+      env: { ...process.env, TELRA_PRIVATE_DIRS: dirs.map((d) => path.resolve(d)).join("|") },
       stdio: ["ignore", "pipe", "pipe"],
       windowsHide: true,
-      timeout: ACL_TIMEOUT_MS,
+      timeout: timeoutMs,
     }).trim();
   } catch (cause) {
-    throw new Error(`Refusing to use ${dir}: cannot verify who has access to it`, { cause });
+    throw new Error(unverified, { cause });
   }
-  if (answer === FOREIGN_OWNER) {
-    throw new Error(`Refusing to use ${dir}: it is owned by another user`);
+  if (answer.startsWith(FOREIGN_OWNER)) {
+    const foreign = answer.slice(FOREIGN_OWNER.length);
+    throw new Error(`Refusing to use ${foreign}: it is owned by another user`);
   }
-  if (answer !== TRUSTED) {
-    throw new Error(`Refusing to use ${dir}: cannot verify who has access to it`);
-  }
+  if (answer !== TRUSTED) throw new Error(unverified);
 }
 
 /** Whether only this user (and administrators) can create or replace `target`. */
@@ -77,21 +93,26 @@ function assertNotForeignLink(dir: string): void {
 
 /**
  * Throws if another user could have made the existing directory `dir`. One inside the
- * user profile is accepted without starting PowerShell, which would cost the hook much
- * of its time limit.
+ * user profile is accepted without starting PowerShell.
  */
-export function assertWindowsDirOwner(dir: string): void {
+export function assertWindowsDirOwner(dir: string, timeoutMs = ACL_TIMEOUT_MS): void {
   assertNotForeignLink(dir);
   if (!fs.existsSync(dir)) return;
   if (isInUserProfile(fs.realpathSync.native(dir))) return;
-  runOnDirectory(dir, CHECK_OWNER);
+  const identity = identityOf(dir);
+  if (securedDirs.has(identity) || ownedDirs.has(identity)) return;
+  runOnDirectories([dir], CHECK_OWNER, timeoutMs);
+  ownedDirs.add(identity);
 }
 
 /**
- * Leaves `dir` accessible to the current user, SYSTEM and Administrators only. Throws if
- * another user owns it or its access list cannot be replaced.
+ * Leaves each directory accessible to the current user, SYSTEM and Administrators only.
+ * Throws if another user owns one or its access list cannot be replaced.
  */
-export function makeWindowsDirPrivate(dir: string): void {
-  assertNotForeignLink(dir);
-  runOnDirectory(dir, [...CHECK_OWNER, ...REPLACE_ACCESS]);
+export function makeWindowsDirsPrivate(dirs: string[]): void {
+  for (const dir of dirs) assertNotForeignLink(dir);
+  const pending = dirs.filter((dir) => !securedDirs.has(identityOf(dir)));
+  if (pending.length === 0) return;
+  runOnDirectories(pending, [...CHECK_OWNER, ...REPLACE_ACCESS], ACL_TIMEOUT_MS);
+  for (const dir of pending) securedDirs.add(identityOf(dir));
 }

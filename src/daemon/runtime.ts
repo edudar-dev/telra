@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import type { RuntimeInfo } from "../types.ts";
-import { assertWindowsDirOwner, makeWindowsDirPrivate } from "./windows-private-dir.ts";
+import { assertWindowsDirOwner, makeWindowsDirsPrivate } from "./windows-private-dir.ts";
 
 export class DaemonAlreadyRunningError extends Error {
   readonly code = "DAEMON_ALREADY_RUNNING";
@@ -58,13 +58,13 @@ export function getDaemonStartLockPath(runtimeDir = getRuntimeDir()): string {
  * may share, so one of them could create it first and plant their own daemon address.
  * Checks both the entry and what it links to; a missing directory passes.
  */
-function assertOwnedByCurrentUser(dir: string): void {
+function assertOwnedByCurrentUser(dir: string, windowsTimeoutMs?: number): void {
   const targetPath = dir.replace(/[\\/]+$/, "") || dir;
   const entry = fs.lstatSync(targetPath, { throwIfNoEntry: false });
   if (!entry) return;
   const uid = process.getuid?.();
   if (uid === undefined) {
-    assertWindowsDirOwner(targetPath);
+    assertWindowsDirOwner(targetPath, windowsTimeoutMs);
     return;
   }
   const target = fs.statSync(targetPath, { throwIfNoEntry: false });
@@ -74,21 +74,32 @@ function assertOwnedByCurrentUser(dir: string): void {
 }
 
 export function ensurePrivateDir(dir: string): void {
-  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  ensurePrivateDirs([dir]);
+}
+
+/** Like `ensurePrivateDir`, but Windows secures all of them in one PowerShell run. */
+export function ensurePrivateDirs(dirs: string[]): void {
+  for (const dir of dirs) fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   if (process.platform === "win32") {
-    makeWindowsDirPrivate(dir);
+    makeWindowsDirsPrivate(dirs);
     return;
   }
-  assertOwnedByCurrentUser(dir);
-  try {
-    fs.chmodSync(dir, 0o700);
-  } catch {
-    // Best-effort on platforms that ignore chmod.
+  for (const dir of dirs) {
+    assertOwnedByCurrentUser(dir);
+    try {
+      fs.chmodSync(dir, 0o700);
+    } catch {
+      // Best-effort on platforms that ignore chmod.
+    }
   }
 }
 
-export function readRuntimeInfo(runtimeDir = getRuntimeDir()): RuntimeInfo | null {
-  assertOwnedByCurrentUser(runtimeDir);
+/** `ownerCheckTimeoutMs` bounds the check that only Windows needs a process for. */
+export function readRuntimeInfo(
+  runtimeDir = getRuntimeDir(),
+  ownerCheckTimeoutMs?: number,
+): RuntimeInfo | null {
+  assertOwnedByCurrentUser(runtimeDir, ownerCheckTimeoutMs);
   const filePath = getRuntimeFilePath(runtimeDir);
   if (!fs.existsSync(filePath)) return null;
   try {

@@ -6,10 +6,11 @@ import path from "node:path";
 import type { WorkerEvent } from "../types.ts";
 import type { SavedInbox, SavedState, SavedWorker, WorkerStore } from "../workers/worker-store.ts";
 import { type FileLockHandle, readLockFile, tryAcquireFileLock } from "./file-lock.ts";
-import { ensurePrivateDir, getRuntimeDir } from "./runtime.ts";
+import { ensurePrivateDir, ensurePrivateDirs, getRuntimeDir } from "./runtime.ts";
 import { checkedEvent, checkedInbox, checkedWorker } from "./saved-shapes.ts";
 
 const PRIVATE_FILE_MODE = 0o600;
+const WORKERS_DIR = "workers";
 const WORKER_SUFFIX = ".json";
 const EVENTS_SUFFIX = ".events.jsonl";
 const TEMPORARY_SUFFIX = ".tmp";
@@ -23,6 +24,11 @@ export function resolveStateDir(runtimeDir: string, env: NodeJS.ProcessEnv = pro
   if (chosen) return chosen;
   const isDefault = path.resolve(runtimeDir) === path.resolve(getRuntimeDir({}));
   return isDefault ? path.join(os.homedir(), ".telra") : path.join(runtimeDir, "state");
+}
+
+/** Every directory the store keeps files in, parents first. */
+export function stateDirs(stateDir: string): string[] {
+  return [stateDir, path.join(stateDir, WORKERS_DIR)];
 }
 
 /**
@@ -75,9 +81,8 @@ export class FileWorkerStore implements WorkerStore {
 
   constructor(stateDir: string) {
     this.stateDir = stateDir;
-    this.workersDir = path.join(stateDir, "workers");
-    ensurePrivateDir(stateDir);
-    ensurePrivateDir(this.workersDir);
+    this.workersDir = path.join(stateDir, WORKERS_DIR);
+    ensurePrivateDirs(stateDirs(stateDir));
   }
 
   load(): SavedState {

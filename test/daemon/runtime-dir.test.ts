@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, it, mock } from "node:test";
 import { ensurePrivateDir, readRuntimeInfo, writeRuntimeInfo } from "../../src/daemon/runtime.ts";
+import { makeWindowsDirsPrivate } from "../../src/daemon/windows-private-dir.ts";
 import type { RuntimeInfo } from "../../src/types.ts";
 
 const info = { transport: "tcp", token: "t", port: 1, pid: 1 } as RuntimeInfo;
@@ -104,6 +105,26 @@ describe("runtime directory ownership", { skip }, () => {
   });
 });
 
+describe("a Windows access check that cannot run", () => {
+  const systemRoot = process.env.SystemRoot;
+  let root: string;
+
+  beforeEach(() => {
+    root = fs.mkdtempSync(path.join(os.tmpdir(), "telra-nops-"));
+    process.env.SystemRoot = path.join(root, "no-windows");
+  });
+
+  afterEach(() => {
+    if (systemRoot === undefined) delete process.env.SystemRoot;
+    else process.env.SystemRoot = systemRoot;
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+
+  it("refuses the directory", () => {
+    assert.throws(() => makeWindowsDirsPrivate([root]), /cannot verify who has access/);
+  });
+});
+
 describe("Windows runtime directory privacy", { skip: process.platform !== "win32" }, () => {
   const EVERYONE = "*S-1-1-0";
   const LOCAL_SERVICE = "*S-1-5-19";
@@ -145,8 +166,10 @@ describe("Windows runtime directory privacy", { skip: process.platform !== "win3
   });
 
   it("refuses to read or write a directory another user owns", (t) => {
+    // Not written through Telra, which would remember having checked it.
     const dir = path.join(makeSharedRoot(), "run");
-    writeRuntimeInfo(info, dir);
+    fs.mkdirSync(dir);
+    fs.writeFileSync(path.join(dir, "runtime.json"), JSON.stringify(info));
     try {
       icacls(dir, "/setowner", LOCAL_SERVICE);
     } catch {
