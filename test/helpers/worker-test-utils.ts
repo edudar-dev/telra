@@ -209,6 +209,8 @@ export function runMcpSession(
         }
       }
     });
+    // Says why when the server withholds its tools, which the replies alone do not.
+    child.stderr.pipe(process.stderr, { end: false });
     child.on("error", reject);
     child.on("close", () => {
       removeRuntimeDir();

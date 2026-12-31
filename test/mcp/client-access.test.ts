@@ -24,6 +24,7 @@ const APP_ONLY = [
   "ack_main_messages",
 ];
 const UNKNOWN_TOOL_CODE = -32602;
+const SLOW_LISTING = new URL("../helpers/slow-process-listing.ts", import.meta.url).href;
 
 interface Reply {
   id?: number;
@@ -161,6 +162,21 @@ describe("a telra_workers server started by a worker", () => {
         assert.equal(replies.find((r) => r.id === id)?.error?.code, UNKNOWN_TOOL_CODE);
       }
       assert.equal(daemon.manager.listWorkers().length, 1);
+    });
+  });
+});
+
+describe("a telra_workers server on a machine slow to list processes", () => {
+  it("keeps its tools when no worker started it", async () => {
+    await withDaemon(async (daemon, runtimeDir) => {
+      // Only a running agent makes the server list processes to compare them with it.
+      await daemon.manager.spawnWorker({ conversation_id: "conv-slow", prompt: "quick" });
+      const replies = (await runMcpSession([initialize(), LIST_TOOLS], {
+        TELRA_RUNTIME_DIR: runtimeDir,
+        NODE_OPTIONS: `--import ${SLOW_LISTING}`,
+      })) as Reply[];
+      const names = replies.find((r) => r.id === 2)?.result?.tools?.map((t) => t.name) ?? [];
+      assert.ok(names.includes("spawn_worker"), JSON.stringify(names));
     });
   });
 });
