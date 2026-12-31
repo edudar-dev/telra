@@ -285,10 +285,12 @@ async function main(): Promise<void> {
   await stopExistingDaemonIfNeeded(options.runtimeDir, options.replace);
 
   const scenariosFile = getDemoScenariosPath(options.runtimeDir);
-  let daemon: Awaited<ReturnType<typeof startDaemon>> | null = null;
+  let starting: ReturnType<typeof startDaemon> | undefined;
   // Demo workers must not mix with the developer's saved ones, which cleanup would close.
   const stateDir = fs.mkdtempSync(path.join(os.tmpdir(), "telra-demo-state-"));
   const releaseDemo = async () => {
+    // A failed start has released what it took, and its error is for the seeding to report.
+    const daemon = await starting?.catch(() => null);
     if (daemon) {
       for (const w of daemon.manager.listWorkers()) {
         if (w.status !== "closed") {
@@ -312,13 +314,20 @@ async function main(): Promise<void> {
     return released;
   };
 
+  // Installed before the daemon starts: a signal while seeding has as much to clean up.
+  const onSignal = () => {
+    void cleanup().then(() => process.exit(0));
+  };
+  process.on("SIGINT", onSignal);
+  process.on("SIGTERM", onSignal);
+
   try {
     fs.mkdirSync(options.runtimeDir, { recursive: true, mode: 0o700 });
     fs.writeFileSync(scenariosFile, JSON.stringify(plan.scenariosByPrompt, null, 2), {
       mode: 0o600,
     });
 
-    daemon = await startDaemon({
+    starting = startDaemon({
       runtimeDir: options.runtimeDir,
       stateDir,
       acpCommand: process.execPath,
@@ -330,6 +339,7 @@ async function main(): Promise<void> {
       sandbox: false,
       enableLoopbackMcp: true,
     });
+    const daemon = await starting;
     const seeded = await seedDirectly(daemon.manager, plan);
     const endpoint =
       daemon.info.transport === "unix"
@@ -344,12 +354,8 @@ async function main(): Promise<void> {
       seeded,
     );
 
-    // Installed before the output, which tells the user or a script that Ctrl+C works.
-    const onSignal = () => {
-      void cleanup().then(() => process.exit(0));
-    };
-    process.on("SIGINT", onSignal);
-    process.on("SIGTERM", onSignal);
+    // A signal has begun the cleanup, so there is no running demo to announce.
+    if (released !== undefined) return;
 
     if (options.json) {
       process.stdout.write(`${JSON.stringify(summary, null, 2)}\n`);
