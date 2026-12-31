@@ -110,11 +110,11 @@ export class WorkerManager extends EventEmitter {
       onExit: (code, signal) => {
         for (const worker of this.registry.workers.values()) {
           if (worker.status === "closed") continue;
+          // Its session went with the process, so the next turn has to resume it.
+          worker.detached = true;
           this.permissions.cancelAll(worker);
           if (worker.status !== "idle") {
             worker.error = `ACP process exited (code=${code}, signal=${signal})`;
-            worker.inFlightPrompts = 0;
-            resolveAllWaiters(worker);
             this.activity.setStatus(worker, "error");
           }
         }

@@ -176,6 +176,8 @@ rl.on("line", async (line) => {
       send({ jsonrpc: "2.0", id, error: { code: -32602, message: "Unknown session" } });
       return;
     }
+    // Stands for an agent process that dies while a session is being configured.
+    if (configId === "thought_level" && value === "exit-agent") process.exit(1);
     if (configId === "thought_level" && value === "unsupported-effort") {
       send({
         jsonrpc: "2.0",
@@ -197,7 +199,9 @@ rl.on("line", async (line) => {
     const sessionId = String(params.sessionId ?? "");
     const session = sessions.get(sessionId);
     if (!session) return;
-    const active = session.activePrompts.splice(0, session.activePrompts.length);
+    // `[IGNORE_CANCEL]` leaves a turn running, so a test can end the process under it.
+    const active = session.activePrompts.filter((p) => !p.text.includes("[IGNORE_CANCEL]"));
+    session.activePrompts = session.activePrompts.filter((p) => !active.includes(p));
     for (const p of active) {
       p.cancelled = true;
       if (p.timer) clearTimeout(p.timer);

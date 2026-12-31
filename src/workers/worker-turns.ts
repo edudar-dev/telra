@@ -38,7 +38,7 @@ export interface WorkerTurnsDeps {
   permissions: PendingPermissions;
   report: TurnReporter;
   cancelSettleTimeoutMs?: number;
-  /** Attaches a restored worker to its session before it is prompted. */
+  /** Attaches a detached worker to its session before it is prompted. */
   resume: (worker: WorkerRecord) => Promise<void>;
 }
 
@@ -123,7 +123,7 @@ export class WorkerTurns {
           worker.currentTurnText = "";
           worker.error = message;
           resolveAllWaiters(worker);
-          // Without a process the notice cannot run, and would only fail the parent too.
+          // Nothing restarts the agent unasked, which telling the parent would do.
           if (acp.pid !== null) report.turnFailed(worker);
         }
         activity.recomputeStatus(worker);

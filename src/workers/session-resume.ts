@@ -1,4 +1,4 @@
-// Reattaching a restored worker to its agent session, which no process holds yet.
+// Reattaching a worker to its agent session when no process holds it.
 
 import type { AcpClient } from "../acp/acp-client.ts";
 import type { AcpMcpServerHttp } from "../acp/acp-messages.ts";
@@ -36,6 +36,7 @@ export class SessionResume {
   private async attach(worker: WorkerRecord): Promise<void> {
     const { acp, registry, activity, loopbackMcp } = this.deps;
     await acp.ensureStarted();
+    const { pid } = acp;
 
     const mcpServers: AcpMcpServerHttp[] = [];
     const bus = loopbackMcp();
@@ -60,6 +61,9 @@ export class SessionResume {
         mode: worker.mode,
       });
       assertWorkerOpen(worker);
+      // Failing to set the model or thought level is only a warning, even when the
+      // cause is that the process died, so check that the session is still held.
+      if (acp.pid !== pid) throw new Error("ACP process exited while resuming the session");
     } catch (err) {
       bus?.unregisterWorker(worker.workerId);
       throw err;
