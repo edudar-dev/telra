@@ -65,7 +65,7 @@ async function waitForLosers(losers: ChildProcess[], runtimeDir: string) {
   try {
     return await Promise.all(losers.map((c) => waitForExit(c, LOSER_EXIT_TIMEOUT_MS)));
   } catch (cause) {
-    // A loser named here took the lock too; otherwise it was only slow.
+    // A loser named here took the lock too. One not named was slow, or was itself replaced.
     const holder = readLockFile(getDaemonLockPath(runtimeDir))?.pid;
     const published = readRuntimeInfo(runtimeDir)?.pid;
     throw new Error(`${cause}; daemon.lock pid=${holder}, runtime.json pid=${published}`, {

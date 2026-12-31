@@ -108,4 +108,31 @@ describe("file lock", () => {
       fs.rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  // Windows refuses to delete a file that a scanner has open.
+  it("keeps the lock it took when a dead reclaimer's guard cannot be removed", async (t) => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "telra-lock-"));
+    const lockPath = path.join(dir, "daemon.lock");
+    try {
+      const guards = await abandonReclaim(lockPath);
+      assert.equal(guards.length, 1);
+      for (const method of ["rmSync", "unlinkSync"] as const) {
+        const remove = fs[method];
+        t.mock.method(fs, method, (target: string) => {
+          if (guards.includes(target)) {
+            throw Object.assign(new Error("EPERM"), { code: "EPERM" });
+          }
+          remove(target);
+        });
+      }
+
+      const lock = tryAcquireFileLock(lockPath);
+      assert.ok(lock, "expected a leftover guard not to cost the lock");
+      lock.release();
+      assert.equal(fs.existsSync(lockPath), false);
+    } finally {
+      t.mock.restoreAll();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });

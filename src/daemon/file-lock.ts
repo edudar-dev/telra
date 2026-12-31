@@ -215,12 +215,15 @@ export function tryAcquireFileLock(lockPath: string): FileLockHandle | null {
       const code = (err as NodeJS.ErrnoException | undefined)?.code;
       if (code !== "ENOENT") throw err;
     }
-    const lock = tryOpenLock(lockPath);
-    // Safe only now that the lock they guard is gone for good.
-    if (lock) {
-      for (const guardPath of guard.abandoned) fs.rmSync(guardPath, { force: true });
+    // The stale lock is gone for good, so nothing relies on its dead reclaimers' guards.
+    for (const guardPath of guard.abandoned) {
+      try {
+        fs.unlinkSync(guardPath);
+      } catch {
+        // A leftover guard blocks no later lock.
+      }
     }
-    return lock;
+    return tryOpenLock(lockPath);
   } finally {
     guard.handle.release();
   }
