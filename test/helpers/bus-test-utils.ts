@@ -41,6 +41,7 @@ export function createTestBus(): LoopbackMcpServer {
       main_messages: [],
     }),
     listWorkers: async () => ({ conversation_id: "conv-1", workers: [] }),
+    waitForWorkers: async () => ({ reason: "no_workers", workers: [] }),
     closeWorker: async (_caller, workerId) => ({ worker_id: workerId, status: "closed" }),
   });
 }

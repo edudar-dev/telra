@@ -6,7 +6,7 @@ import { describe, it } from "node:test";
 import { TELRA_BUS_TOOLS, TELRA_BUS_TOOLS_BY_NAME } from "../../src/bus/bus-tools.ts";
 import { validateToolArguments } from "../../src/mcp/mcp-schema.ts";
 import { TOOLS, TOOLS_BY_NAME } from "../../src/mcp/mcp-tools.ts";
-import { VALID_MODES } from "../../src/types.ts";
+import { BUS_WAIT_MODES, VALID_MODES } from "../../src/types.ts";
 import {
   getErrorInfo,
   type RpcResponse,
@@ -37,11 +37,9 @@ describe("MCP tool schema validation", () => {
       assert.equal(TELRA_BUS_TOOLS_BY_NAME.get(tool.name), tool);
       const modeProp = tool.inputSchema.properties.mode;
       if (modeProp) {
-        assert.deepEqual(
-          modeProp.enum,
-          [...VALID_MODES],
-          `telra_bus.${tool.name}.mode enum drifted`,
-        );
+        // `wait_for_workers` names how to wait, not an execution mode.
+        const modes = tool.name === "wait_for_workers" ? BUS_WAIT_MODES : VALID_MODES;
+        assert.deepEqual(modeProp.enum, [...modes], `telra_bus.${tool.name}.mode enum drifted`);
       }
     }
   });

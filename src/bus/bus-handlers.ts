@@ -2,7 +2,9 @@
 
 import type { LoopbackMcpHandlers } from "./bus-tool-calls.ts";
 import {
+  DEFAULT_BUS_WAIT_TIMEOUT_SEC,
   WorkerError,
+  type BusWaitReason,
   type CloseWorkerResult,
   type FollowUpWorkerResult,
   type PostMessageResult,
@@ -14,6 +16,15 @@ import {
 import { assertDescendant, assertNotMorePermissive } from "../workers/worker-limits.ts";
 import { assertWorkerNotStarting, type WorkerRegistry } from "../workers/worker-registry.ts";
 import { toCompactWorkerSummaries } from "../workers/worker-views.ts";
+import type { WaitOptions, WaitResult } from "../workers/worker-wait.ts";
+
+function busWaitReason(reason: WaitResult["reason"]): BusWaitReason {
+  if (reason === "worker_idle" || reason === "all_idle") return "settled";
+  if (reason === "main_message") {
+    throw new Error("A worker's wait cannot end on a message to main");
+  }
+  return reason;
+}
 
 /** The operations of the daemon that a worker's request ends up in. */
 export interface BusOperations {
@@ -40,6 +51,7 @@ export interface BusOperations {
   ) => WorkerResultPayload;
   listWorkers: (conversationId: string, options: { strict: boolean }) => WorkerSummary[];
   closeWorker: (workerId: string, conversationId: string) => Promise<CloseWorkerResult>;
+  waitForEvent: (options: WaitOptions) => Promise<WaitResult>;
 }
 
 export function createBusHandlers(
@@ -88,6 +100,25 @@ export function createBusHandlers(
       return {
         conversation_id: caller.conversationId || null,
         workers: toCompactWorkerSummaries(workers),
+      };
+    },
+    waitForWorkers: async (callerId, input, options) => {
+      const caller = registry.getBusCallerOrThrow(callerId);
+      for (const workerId of input.worker_ids ?? []) {
+        assertDescendant(caller, registry.getOrThrow(workerId, caller.conversationId));
+      }
+      const result = await operations.waitForEvent({
+        ids: input.worker_ids,
+        mode: input.mode,
+        timeoutSec: input.timeout_seconds ?? DEFAULT_BUS_WAIT_TIMEOUT_SEC,
+        conversationId: caller.conversationId,
+        callerWorkerId: caller.workerId,
+        signal: options?.signal,
+      });
+      return {
+        reason: busWaitReason(result.reason),
+        ...(result.worker ? { worker_id: result.worker.worker_id } : {}),
+        workers: toCompactWorkerSummaries(result.workers),
       };
     },
     closeWorker: (callerId, workerId) => {

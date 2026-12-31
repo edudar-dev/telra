@@ -6,6 +6,8 @@ import { type ToolDefinition, validateToolArguments } from "../mcp/mcp-schema.ts
 import {
   MAX_TOOL_RESULT_BYTES,
   WorkerError,
+  type BusWaitInput,
+  type BusWaitResult,
   type CloseWorkerResult,
   type CompactWorkerSummary,
   type FollowUpWorkerResult,
@@ -45,6 +47,11 @@ export interface LoopbackMcpHandlers {
   ) =>
     | Promise<{ conversation_id: string | null; workers: CompactWorkerSummary[] }>
     | { conversation_id: string | null; workers: CompactWorkerSummary[] };
+  waitForWorkers: (
+    callerWorkerId: string,
+    input: BusWaitInput,
+    options?: { signal?: AbortSignal },
+  ) => Promise<BusWaitResult> | BusWaitResult;
   closeWorker: (
     callerWorkerId: string,
     workerId: string,
@@ -192,6 +199,24 @@ async function listWorkers({ handlers, callerWorkerId }: BusCall): Promise<BusTo
   return toolResult(outcome, outcome.workers);
 }
 
+/** Resolves to undefined when the caller has disconnected. */
+async function waitForWorkers(
+  { handlers, callerWorkerId, connection }: BusCall,
+  args: Record<string, unknown>,
+): Promise<BusToolResult | undefined> {
+  if (connection.isClosed()) return undefined;
+  const abandoned = new AbortController();
+  const stopListening = connection.onDisconnect(() => abandoned.abort());
+  try {
+    const outcome = await handlers.waitForWorkers(callerWorkerId, args as BusWaitInput, {
+      signal: abandoned.signal,
+    });
+    return connection.isClosed() ? undefined : toolResult(outcome);
+  } finally {
+    stopListening();
+  }
+}
+
 async function closeWorker(
   { handlers, callerWorkerId }: BusCall,
   args: Record<string, unknown>,
@@ -216,6 +241,8 @@ function runTool(
       return getWorkerResult(call, args);
     case "list_workers":
       return listWorkers(call);
+    case "wait_for_workers":
+      return waitForWorkers(call, args);
     case "close_worker":
       return closeWorker(call, args);
     default:

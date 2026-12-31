@@ -131,8 +131,8 @@ Inline permission request, model and thinking-effort picker, and the About dialo
 `worker_id` comes from `spawn_worker` or `list_workers`. Parameters marked `?` are
 optional.
 
-Every tool carries MCP annotations. Only `list_workers` and `get_worker_result` are
-read-only; `poll_events` remembers the worker it last fetched. Tools that hand a prompt or
+Every tool carries MCP annotations. Only `list_workers`, `get_worker_result` and
+`wait_for_workers` are read-only; `poll_events` remembers the worker it last fetched. Tools that hand a prompt or
 an approval to an agent are marked destructive and open-world.
 The model-visible and worker-visible tools also publish an `outputSchema` for their
 successful results.
@@ -208,6 +208,16 @@ that name are allowed this way. Other MCP tools and shell commands ask as usual.
   default.
 - **`follow_up_worker`**, **`close_worker`**: as above, within the limits below.
 - **`get_worker_result`**, **`list_workers`**: as above.
+- **`wait_for_workers`** (`mode?`, `worker_ids?`, `timeout_seconds?`): blocks until
+  workers the caller spawned, directly or indirectly, settle, so a coordinator needs no
+  shell command and no permission. `worker_ids` narrows the wait to some of them. With
+  `mode` `any` (the default) it returns once one is idle, including one that already was;
+  with `all_idle`, once they and their descendants are all idle. Either returns early if
+  one has an error. It returns `reason` (`settled`, `worker_error`, `no_workers`,
+  `cancelled` or `timeout`), the `worker_id` that ended the wait if one did, and compact
+  summaries of the watched workers. `timeout_seconds` is 60 by default and at most 600.
+  The wait ends when the caller is interrupted or closed, and leaves messages to `main`
+  for the main chat. Messages to the caller arrive after its turn ends.
 
 #### Worker limits
 

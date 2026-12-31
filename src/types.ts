@@ -32,6 +32,20 @@ export const DEFAULT_MAX_CLOSED_WORKERS = 100;
 export const VALID_WAIT_MODES = ["any", "until_message", "all_idle"] as const;
 export type WaitMode = (typeof VALID_WAIT_MODES)[number];
 
+// What `wait_for_workers` waits for and how long; `until_message` is for `main`'s waiters.
+export const BUS_WAIT_MODES = ["any", "all_idle"] as const;
+export type BusWaitMode = (typeof BUS_WAIT_MODES)[number];
+export const DEFAULT_BUS_WAIT_TIMEOUT_SEC = 60;
+export const MAX_BUS_WAIT_TIMEOUT_SEC = 600;
+export const BUS_WAIT_REASONS = [
+  "settled",
+  "worker_error",
+  "no_workers",
+  "cancelled",
+  "timeout",
+] as const;
+export type BusWaitReason = (typeof BUS_WAIT_REASONS)[number];
+
 export const WORKER_STATUSES = [
   "starting",
   "running",
@@ -141,6 +155,19 @@ export interface CompactWorkerSummary {
   status: WorkerStatus;
   pending_permissions: number;
   last_seq: number;
+}
+
+export interface BusWaitInput {
+  mode?: BusWaitMode;
+  worker_ids?: string[];
+  timeout_seconds?: number;
+}
+
+export interface BusWaitResult {
+  reason: BusWaitReason;
+  /** The worker whose change ended the wait, when one did. */
+  worker_id?: string;
+  workers: CompactWorkerSummary[];
 }
 
 export interface WorkerConfigInput {
