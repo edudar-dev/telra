@@ -54,6 +54,9 @@ a sidebar UI similar to the swarm plugin, if that fits your workflow.
 - **Conversation-scoped isolation:** Workers and `main` inbox messages are strictly
   scoped to the spawning `conversation_id`, automatically injected by the `PreToolUse`
   hook (`hooks.json` -> `src/hook.ts`) and documented in `rules/AGENTS.md`.
+- **`/telra` skill:** A bundled slash command (`skills/telra/SKILL.md`) that has the main
+  agent split a task into worker briefs, spawn them, wait with `telra-ctl wait`, verify
+  their results and close them. Type `/telra <task>`.
 - **Peer-to-peer messaging and `@name` auto-handoffs:** Each worker receives a loopback
   `telra_bus` MCP server exposing `post_message(recipient, body)` by `worker_id`,
   case-insensitive worker `name` (with or without `@`), or `"main"`. Mentioning `@<name>`
