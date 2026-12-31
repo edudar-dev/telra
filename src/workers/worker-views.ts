@@ -229,6 +229,7 @@ export function buildPollEventsResult(ctx: PollEventsContext): PollEventsResult 
     tool_call_id: p.toolCallId,
     title: p.title,
     options: p.options,
+    ...(p.workerRule ? { worker_rule: p.workerRule } : {}),
     ts: p.ts,
   }));
 

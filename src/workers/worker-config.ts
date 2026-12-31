@@ -10,7 +10,7 @@ import {
   type WorkerMode,
 } from "../types.ts";
 import type { WorkerActivity } from "./worker-activity.ts";
-import { getModePermissiveness, MODE_PERMISSIVENESS } from "./worker-limits.ts";
+import { getModePermissiveness, isMorePermissive, MODE_PERMISSIVENESS } from "./worker-limits.ts";
 import type { WorkerRecord } from "./worker-record.ts";
 import type { WorkerRegistry } from "./worker-registry.ts";
 
@@ -80,7 +80,11 @@ export async function applyOrderedConfig(
       }
       if (key === "model") worker.model = value;
       if (key === "thought_level") worker.thoughtLevel = value;
-      if (key === "mode") worker.mode = value;
+      if (key === "mode") {
+        // Trust given under one mode must not outlast a move to a stricter one.
+        if (isMorePermissive(worker.mode, value)) worker.permissionRules = [];
+        worker.mode = value;
+      }
       activity.appendEvent(worker, {
         type: "config_updated",
         config_key: key,

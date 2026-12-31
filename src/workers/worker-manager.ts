@@ -277,7 +277,11 @@ export class WorkerManager extends EventEmitter {
     const approval = busTool
       ? this.permissions.approve(worker, requestId, params, `telra_bus/${busTool}`)
       : undefined;
-    return approval ?? this.permissions.request(worker, requestId, params);
+    return (
+      approval ??
+      this.permissions.approveByRule(worker, requestId, params) ??
+      this.permissions.request(worker, requestId, params)
+    );
   }
 
   async spawnWorker(
@@ -379,11 +383,26 @@ export class WorkerManager extends EventEmitter {
   ): { worker_id: string; request_id: string | number; decision: string; status: WorkerStatus } {
     const worker = this.registry.getOrThrow(workerId, conversationId);
     const resolvedId = this.permissions.resolve(worker, requestId, decision);
+    return this.afterAnswer(worker, resolvedId, decision);
+  }
+
+  /** Answers `allow_worker`: allows the request and what it covers for the worker's life. */
+  allowForWorker(
+    workerId: string,
+    requestId: string | number,
+    options: { editedCommand?: string; conversationId?: string } = {},
+  ): { worker_id: string; request_id: string | number; decision: string; status: WorkerStatus } {
+    const worker = this.registry.getOrThrow(workerId, options.conversationId);
+    const resolvedId = this.permissions.allowForWorker(worker, requestId, options.editedCommand);
+    return this.afterAnswer(worker, resolvedId, "allow_worker");
+  }
+
+  private afterAnswer(worker: WorkerRecord, requestId: string | number, decision: string) {
     this.activity.recomputeStatus(worker);
     this.peers.drainQueueIfIdle(worker);
     return {
-      worker_id: workerId,
-      request_id: resolvedId,
+      worker_id: worker.workerId,
+      request_id: requestId,
       decision,
       status: worker.status,
     };
@@ -391,6 +410,7 @@ export class WorkerManager extends EventEmitter {
 
   private closeWorkerRecord(worker: WorkerRecord): void {
     this.permissions.dropAll(worker);
+    worker.permissionRules = [];
     if (worker.inFlightPrompts > 0) {
       this.acp.cancel(worker.sessionId);
     }

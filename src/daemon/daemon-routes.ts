@@ -222,6 +222,10 @@ async function resolvePermission({ req }: RouteRequest, { manager }: ServedDaemo
   if (!workerId || requestId === undefined || requestId === null) {
     throw invalidInput("worker_id and request_id are required");
   }
+  if (decision === "allow_worker") {
+    const editedCommand = optionalString(body.rule_command);
+    return manager.allowForWorker(workerId, requestId, { editedCommand, conversationId });
+  }
   return manager.resolvePermission(workerId, requestId, decision, conversationId);
 }
 
