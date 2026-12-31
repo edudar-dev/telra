@@ -202,7 +202,7 @@ that name are allowed this way. Other MCP tools and shell commands ask as usual.
 
 - **`post_message`** (`recipient`, `body`): messages another worker, by `worker_id` or
   name (with or without `@`), or `"main"`. A busy peer, or one waiting on a permission,
-  gets the message queued.
+  gets the message queued. See [Waking the main chat](#protocol-invariants).
 - **`spawn_worker`**: starts a child worker. Unlike on `telra_workers`, `prompt` is
   required, `cwd` and `mode` default to the caller's, and nesting stops at depth `2` by
   default.
@@ -392,14 +392,19 @@ requests are not scanned. Dependabot proposes Actions and npm updates weekly.
 - **Closed-worker guard:** Closed workers cancel pending permissions and in-flight
   prompts, reject follow-up/steer/config operations with `WORKER_CLOSED`, and are hidden
   from the sidebar tab bar.
-- **`@main` wake forwarding:** When a subagent sends a message to `main` (via
-  `post_message("main", ...)` or `@main` auto-mention) while no `telra-ctl wait`
-  consumes it (`delivered_to_waiter` is absent), the mounted Telra sidebar forwards it
-  to the host via SEP-1865 `ui/message` (only when `hostCapabilities.message` is truthy
-  and `state.scopeSource === "host"` matches the owning `conversation_id`), then
-  acknowledges it with `ack_main_messages` so it is delivered at most once. If
-  `ui/message` fails or the sidebar is unmounted/incapable, the message remains preserved
-  in `main_inbox` (with a 15s retry backoff on RPC failures).
+- **Waking the main chat:** A worker reaches `main` with `post_message("main", ...)` or
+  by writing `@main` in its response. Prefer `post_message` for handoffs and blockers: it
+  sends just the given body, while `@main` sends the whole response and is ignored inside
+  fenced code blocks and inline backticks. A running `telra-ctl wait` that watches the
+  sender returns the message (`reason: "main_message"`).
+- **Sidebar forwarding:** While no `telra-ctl wait` consumes a message to `main`
+  (`delivered_to_waiter` is absent), for example after the main chat has ended its turn
+  and you steer a worker, the mounted Telra sidebar forwards it to the host via SEP-1865
+  `ui/message` (only when `hostCapabilities.message` is truthy and
+  `state.scopeSource === "host"` matches the owning `conversation_id`), then acknowledges
+  it with `ack_main_messages` so it is delivered at most once. If `ui/message` fails or
+  the sidebar is unmounted/incapable, the message remains preserved in `main_inbox` (with
+  a 15s retry backoff on RPC failures).
 
 - **Restarts:** Open workers, their history and unread messages to `main` are saved and
   come back with the next daemon. A turn that was running is not resumed: the worker comes

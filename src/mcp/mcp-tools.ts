@@ -56,7 +56,7 @@ export const TOOLS: ToolDefinition[] = [
     name: "spawn_worker",
     title: "Spawn Worker",
     description:
-      "Spawn an isolated agy acp worker session tied to the current conversation with optional agent role loading and exact model, thought_level (effort), and mode settings. Non-blocking; returns { worker_id, name, conversation_id, session_id, status, warnings } and opens/refreshes the Telra aux_pane sidebar.",
+      'Spawn an isolated agy acp worker session tied to the current conversation with optional agent role loading and exact model, thought_level (effort), and mode settings. Non-blocking; returns { worker_id, name, conversation_id, session_id, status, warnings } and opens/refreshes the Telra aux_pane sidebar. In the prompt, ask the worker to send its final handoff and blockers with post_message(recipient="main") (preferred) or @main outside code blocks and backticks: either wakes a running telra-ctl wait, or else an open Telra sidebar forwards it to the main chat.',
     annotations: DRIVES_AGENT,
     outputSchema: SPAWN_OR_PANE_OUTPUT,
     inputSchema: {
