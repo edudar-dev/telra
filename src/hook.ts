@@ -1,10 +1,14 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { syncLsConnectionFromEnv } from "./daemon/daemon-client.ts";
+import { syncLsConnectionFromEnv } from "./daemon/ls-connection.ts";
 import { readRuntimeInfo } from "./daemon/runtime.ts";
 
 const TELRA_SERVER_NAME = "telra_workers";
+// Together these stay inside the hook's own limit in hooks.json, after which its output
+// is lost. Listing processes is the slow step on Windows.
+const SYNC_TIMEOUT_MS = 500;
+const WORKER_CHECK = { probeTimeoutMs: 500, listTimeoutMs: 3_000 };
 const TELRA_TOOLS = new Set([
   "spawn_worker",
   "follow_up_worker",
@@ -105,7 +109,10 @@ export function runHookCli(): void {
         if (isTelraToolCall(payload)) {
           const info = readRuntimeInfo();
           if (info) {
-            await syncLsConnectionFromEnv(info, { timeoutMs: 500 });
+            await syncLsConnectionFromEnv(info, {
+              timeoutMs: SYNC_TIMEOUT_MS,
+              workerCheck: WORKER_CHECK,
+            });
           }
         }
         process.stdout.write(`${JSON.stringify(buildHookOutput(payload))}\n`);

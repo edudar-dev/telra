@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -10,6 +10,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 export const MOCK_ACP = path.resolve(__dirname, "mock-acp-server.ts");
 export const WORKER_CTL = path.resolve(__dirname, "..", "..", "bin", "telra-ctl");
 export const MCP_BIN = path.resolve(__dirname, "..", "..", "bin", "telra-mcp");
+const HOOK = path.resolve(__dirname, "..", "..", "src", "hook.ts");
 
 /** `initialize` capabilities of a host that renders MCP Apps, like the Desktop App. */
 export const UI_CAPABILITIES = {
@@ -147,6 +148,22 @@ export function runCtl(
     child.stdout.on("data", (d) => (stdout += d.toString()));
     child.stderr.on("data", (d) => (stderr += d.toString()));
     child.on("close", (code) => resolve({ code, stdout, stderr }));
+  });
+}
+
+/** Runs the PreToolUse hook on `payload`, as Antigravity does before a tool call. */
+export function runHook(
+  runtimeDir: string,
+  payload: unknown,
+  extraEnv?: Record<string, string>,
+): Promise<{ stdout: string; stderr: string }> {
+  return new Promise((resolve, reject) => {
+    const env = childEnv({ TELRA_RUNTIME_DIR: runtimeDir, ...extraEnv });
+    const child = execFile(process.execPath, [HOOK], { env }, (err, stdout, stderr) => {
+      if (err) reject(err);
+      else resolve({ stdout, stderr });
+    });
+    child.stdin?.end(JSON.stringify(payload));
   });
 }
 

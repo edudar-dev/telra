@@ -96,7 +96,9 @@ Inline permission request, model and thinking-effort picker, and the About dialo
    goes with it. `agy acp` gets the daemon's environment without
    `ANTIGRAVITY_CSRF_TOKEN`, `ANTIGRAVITY_LS_ADDRESS` and
    `ANTIGRAVITY_CONVERSATION_ID`, which describe the app and conversation that started
-   the daemon.
+   the daemon. `agy acp` sets an address and token of its own for a worker's commands, so
+   `telra-ctl` and the hook pass neither to the daemon when a worker started them. A
+   process that a worker detaches from that process tree is not recognized.
 2. **Thin Stdio MCP Server (`src/mcp-server.ts`):** Stateless JSON-RPC 2.0 proxy over the
    daemon socket exposing model-visible orchestration tools, app-only
    (`_meta.ui.visibility: ["app"]`) sidebar tools, and the `ui://telra/sidebar.html`
