@@ -10,6 +10,10 @@
   --code-fg: var(--color-text-code, var(--text-primary));
 }
 
+:root[data-host="codex"] .empty {
+  font-size: var(--text-sm);
+}
+
 :root[data-host="codex"][data-theme="dark"] {
   --bg-primary-fallback: #212121;
   --text-primary-fallback: #f5f5f5;
