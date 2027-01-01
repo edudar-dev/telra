@@ -65,33 +65,34 @@ const worker = {
 const visualStyles = { variables: { "--font-sans": "Arial", "--font-mono": "monospace" } };
 
 for (const theme of ["light", "dark"]) {
-  test(`Codex stream and controls in ${theme}`, async ({ page }) => {
-    const harness = await mountSidebar(page, {
-      host: "codex",
-      hostContext: { theme, conversationId: "conv-test-1", styles: visualStyles },
-      initialPoll: makePollPayload({
-        workers: [
-          worker,
-          { ...WORKER_UI, name: "ui", model: "gpt-5", config_options: worker.config_options },
-        ],
-        active_worker_id: worker.worker_id,
-        events: [
-          ...AUTH_EVENTS.filter((event) => event.seq <= 4).map((event) => ({
-            ...event,
-            title: "Search for refreshToken",
-            raw_input: undefined,
-            raw_output: undefined,
-          })),
-          {
-            seq: 5,
-            ts: FIXED_NOW,
-            type: "assistant_chunk",
-            text: "Updated `auth.ts:42` to share the refresh request.\n\n```ts\nreturn refreshOnce(id);\n```",
-          },
-        ],
-        next_seq: 6,
-      }),
-    });
+  const options = {
+    host: "codex" as const,
+    hostContext: { theme, conversationId: "conv-test-1", styles: visualStyles },
+    initialPoll: makePollPayload({
+      workers: [
+        worker,
+        { ...WORKER_UI, name: "ui", model: "gpt-5", config_options: worker.config_options },
+      ],
+      active_worker_id: worker.worker_id,
+      events: [
+        ...AUTH_EVENTS.filter((event) => event.seq <= 4).map((event) => ({
+          ...event,
+          title: "Search for refreshToken",
+          raw_input: undefined,
+          raw_output: undefined,
+        })),
+        {
+          seq: 5,
+          ts: FIXED_NOW,
+          type: "assistant_chunk",
+          text: "Updated `auth.ts:42` to share the refresh request.\n\n```ts\nreturn refreshOnce(id);\n```",
+        },
+      ],
+      next_seq: 6,
+    }),
+  };
+  test(`Codex stream in ${theme}`, async ({ page }) => {
+    const harness = await mountSidebar(page, options);
     const frame = harness.frame;
     await frame.locator(".work-group > summary").click();
     await expect(frame.locator(".file-ref")).toContainText("auth.ts:42");
@@ -105,6 +106,13 @@ for (const theme of ["light", "dark"]) {
       await frame.locator(".switcher").evaluate((el) => el.scrollWidth <= el.clientWidth),
     ).toBe(true);
     await expect(page).toHaveScreenshot(`codex-stream-${theme}.png`);
+    harness.assertHealthy();
+  });
+
+  test(`Codex model menu in ${theme}`, async ({ page }) => {
+    const harness = await mountSidebar(page, options);
+    const frame = harness.frame;
+    await frame.locator(".work-group > summary").click();
     await frame.locator("#modelPickerBtn").click();
     await expect(frame.locator("#modelPopover")).toBeVisible();
     await expect(page).toHaveScreenshot(`codex-model-${theme}.png`);
