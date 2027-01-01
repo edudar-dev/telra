@@ -6,6 +6,7 @@ import path from "node:path";
 import type { WorkerEvent } from "../types.ts";
 import type { SavedInbox, SavedState, SavedWorker, WorkerStore } from "../workers/worker-store.ts";
 import { type FileLockHandle, readLockFile, tryAcquireFileLock } from "./file-lock.ts";
+import { hostSuffix, parseHost } from "./host.ts";
 import { ensurePrivateDir, ensurePrivateDirs, getRuntimeDir } from "./runtime.ts";
 import { checkedEvent, checkedInbox, checkedWorker } from "./saved-shapes.ts";
 
@@ -20,10 +21,13 @@ const TEMPORARY_SUFFIX = ".tmp";
  * its state goes in the home folder. A chosen runtime directory keeps its state with it.
  */
 export function resolveStateDir(runtimeDir: string, env: NodeJS.ProcessEnv = process.env): string {
+  const host = parseHost(env.TELRA_HOST);
   const chosen = env.TELRA_STATE_DIR?.trim();
   if (chosen) return chosen;
-  const isDefault = path.resolve(runtimeDir) === path.resolve(getRuntimeDir({}));
-  return isDefault ? path.join(os.homedir(), ".telra") : path.join(runtimeDir, "state");
+  const isDefault = path.resolve(runtimeDir) === path.resolve(getRuntimeDir({ TELRA_HOST: host }));
+  return isDefault
+    ? path.join(os.homedir(), `.telra${hostSuffix(host)}`)
+    : path.join(runtimeDir, "state");
 }
 
 /** Every directory the store keeps files in, parents first. */

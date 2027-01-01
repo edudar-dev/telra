@@ -4,6 +4,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { probeDaemonHealth } from "./daemon-client.ts";
 import { isLiveLockHeld, isProcessAlive, tryAcquireFileLock } from "./file-lock.ts";
+import { type Host, parseHost } from "./host.ts";
 import {
   ensurePrivateDir,
   getDaemonLockPath,
@@ -42,10 +43,12 @@ async function checkExistingDaemon(runtimeDir: string): Promise<RuntimeInfo | nu
 }
 
 export async function ensureDaemonRunning(options?: {
+  host?: Host;
   runtimeDir?: string;
   startupTimeoutMs?: number;
 }): Promise<RuntimeInfo> {
-  const runtimeDir = options?.runtimeDir ?? getRuntimeDir();
+  const host = parseHost(options?.host ?? process.env.TELRA_HOST);
+  const runtimeDir = options?.runtimeDir ?? getRuntimeDir({ ...process.env, TELRA_HOST: host });
   const immediate = await checkExistingDaemon(runtimeDir);
   if (immediate) return immediate;
 
@@ -97,6 +100,7 @@ export async function ensureDaemonRunning(options?: {
           stdio: ["ignore", logFd, logFd],
           env: {
             ...process.env,
+            TELRA_HOST: host,
             TELRA_RUNTIME_DIR: runtimeDir,
           },
         });

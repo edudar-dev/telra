@@ -484,15 +484,25 @@ requests are not scanned. Dependabot proposes Actions and npm updates weekly.
   crash isolation.
 - `TELRA_TRANSPORT=tcp`: Force `127.0.0.1` loopback HTTP instead of a Unix domain
   socket.
-- `TELRA_RUNTIME_DIR`: Override the runtime directory (defaults to
-  `/tmp/telra-<uid>` on macOS/Linux, or `%TEMP%\telra-<user>` on Windows). Telra
+- `TELRA_HOST`: The plugin selects its host. Each host runs its own daemon and keeps its
+  own saved workers. `telra-ctl` accepts `--host antigravity` or `--host codex` before
+  or after the command, overriding the environment. The default is `antigravity`.
+
+  | Host | Runtime (macOS/Linux) | Runtime (Windows) | Saved workers |
+  | --- | --- | --- | --- |
+  | Antigravity | `$TMPDIR/telra-<uid>` | `%TEMP%\telra-<user>` | `~/.telra` |
+  | Codex | `$TMPDIR/telra-<uid>-codex` | `%TEMP%\telra-<user>-codex` | `~/.telra-codex` |
+
+  The temporary folder defaults to `/tmp` on macOS/Linux. On Windows, `~` means
+  `%USERPROFILE%`. Use distinct override paths for each host.
+- `TELRA_RUNTIME_DIR`: Override the runtime directory. Telra
   refuses a directory another user owns, and a `runtime.json` in it that another user
   owns or that is not a regular file; on Windows, owners are checked only outside your
   user profile. There it also replaces the directory's access list so that only you,
   SYSTEM and Administrators have access, and refuses a link outside your user profile.
 - `TELRA_STATE_DIR`: Override where workers are saved, in files only you can read. It
-  holds their prompts, answers and tool output. Defaults to `~/.telra`, or to `state/`
-  inside a runtime directory set with `TELRA_RUNTIME_DIR`.
+  holds their prompts, answers and tool output. With a custom runtime directory, state
+  defaults to its `state/` subfolder.
 - `TELRA_SIDEBAR_HTML`: Override the sidebar source with a directory laid out like
   `ui/` or a single HTML file (defaults to the bundled `ui/`).
 - `TELRA_AGENTS_DIR`: Override the directory containing `<agent>.md` role files

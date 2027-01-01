@@ -1,4 +1,5 @@
 import readline from "node:readline";
+import { parseHost } from "./daemon/host.ts";
 import type { ToolDefinition } from "./mcp/mcp-schema.ts";
 import { type ClientAccess, declaresUiSupport } from "./mcp/client-access.ts";
 import { handleToolCall, toolError } from "./mcp/mcp-handlers.ts";
@@ -265,6 +266,7 @@ async function handleLine(line: string): Promise<void> {
   }
 }
 
+parseHost(process.env.TELRA_HOST);
 const rl = readline.createInterface({ input: process.stdin, crlfDelay: Infinity });
 rl.on("line", (line) => {
   const trimmed = line.trim();

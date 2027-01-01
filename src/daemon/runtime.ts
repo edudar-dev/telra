@@ -2,6 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import type { RuntimeInfo } from "../types.ts";
+import { hostSuffix, parseHost } from "./host.ts";
 import { assertWindowsOwner, makeWindowsDirsPrivate } from "./windows-private-dir.ts";
 
 export class DaemonAlreadyRunningError extends Error {
@@ -27,10 +28,11 @@ class NotRegularFileError extends Error {
 }
 
 export function getRuntimeDir(env: NodeJS.ProcessEnv = process.env): string {
+  const suffix = hostSuffix(parseHost(env.TELRA_HOST));
   const envDir = env.TELRA_RUNTIME_DIR?.trim();
   if (envDir) return envDir;
   if (typeof process.getuid === "function") {
-    return path.join(os.tmpdir(), `telra-${process.getuid()}`);
+    return path.join(os.tmpdir(), `telra-${process.getuid()}${suffix}`);
   }
   const user = (() => {
     try {
@@ -41,7 +43,7 @@ export function getRuntimeDir(env: NodeJS.ProcessEnv = process.env): string {
   })()
     .replace(/[^A-Za-z0-9._-]+/g, "_")
     .replace(/^_+|_+$/g, "");
-  return path.join(os.tmpdir(), `telra-${user || "0"}`);
+  return path.join(os.tmpdir(), `telra-${user || "0"}${suffix}`);
 }
 
 export function getRuntimeFilePath(runtimeDir = getRuntimeDir()): string {
