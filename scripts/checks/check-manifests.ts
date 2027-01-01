@@ -4,6 +4,8 @@ import { assembleSidebarHtml } from "../../src/sidebar-html.ts";
 const MANIFEST_FILES = [
   "package.json",
   "plugin.json",
+  ".codex-plugin/plugin.json",
+  ".codex-plugin/mcp.json",
   "hooks.json",
   "mcp_config.json",
   "tsconfig.json",

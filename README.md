@@ -197,6 +197,13 @@ hook injects. When the host names the calling conversation in a call's `_meta`
 (`antigravity.google/conversation_id`), that wins over the argument;
 `antigravity.google/root_conversation_id` is not used.
 
+The Codex plugin in this checkout uses `_meta.threadId` for both model and sidebar calls.
+It requires that ID on every call. The plugin registers a Telra side panel entry for the
+current thread. A new chat has a temporary ID until its first message. The sidebar uses
+`list_workers` because Codex can omit the UI extension required by `poll_events`.
+Worker launches and desktop verification of opening and reopening the tab with the saved
+thread ID await [#348](https://github.com/edudar-dev/telra/issues/348).
+
 - **`spawn_worker`** (`prompt`, `agent?`, `name?`, `cwd?`, `model?`, `thought_level?`,
   `mode?`): starts a worker and returns its `worker_id`, `name`, `session_id`, `status`
   and `warnings` without waiting for the turn to finish. `agent` prepends a role file to the

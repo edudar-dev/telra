@@ -1,4 +1,3 @@
-import { agentProfile } from "./acp/agent-profile.ts";
 import readline from "node:readline";
 import { parseHost } from "./daemon/host.ts";
 import type { ToolDefinition } from "./mcp/mcp-schema.ts";
@@ -39,11 +38,13 @@ function sendError(id: string | number | null, code: number, message: string): v
   send({ jsonrpc: "2.0", id, error: { code, message } });
 }
 
+const host = parseHost(process.env.TELRA_HOST);
+
 // Snapshot the sidebar HTML once at startup so an in-memory server never mixes
 // its own script wrapper with newer on-disk ui/ assets after a plugin update.
 const sidebarSnapshot: { html: string } | { error: unknown } = (() => {
   try {
-    return { html: readSidebarHtml() };
+    return { html: readSidebarHtml(undefined, { host }) };
   } catch (error) {
     return { error };
   }
@@ -79,7 +80,7 @@ function listResources(access: ClientAccess): Reply {
         {
           uri: UI_RESOURCE_URI,
           name: "Telra",
-          description: `Single persistent aux_pane view for monitoring and steering ${agentProfile.name} workers.`,
+          description: "Telra sidebar for monitoring and steering workers in this conversation.",
           mimeType: UI_MIME_TYPE,
           _meta: SIDEBAR_RESOURCE_META,
         },
@@ -130,7 +131,7 @@ function conformingResult(
 
 async function callTool(params: Record<string, unknown>, access: ClientAccess): Promise<Reply> {
   const rawName = params.name;
-  const tool = toolsFor(access).find((candidate) => candidate.name === rawName);
+  const tool = toolsFor(access, host).find((candidate) => candidate.name === rawName);
   if (!tool) {
     const displayName = typeof rawName === "string" ? rawName : String(rawName ?? "");
     return { error: { code: INVALID_PARAMS, message: `Unknown tool: ${displayName}` } };
@@ -140,7 +141,7 @@ async function callTool(params: Record<string, unknown>, access: ClientAccess): 
       ? (params._meta as Record<string, unknown>)
       : undefined;
   try {
-    const result = await handleToolCall(tool.name, params.arguments, meta, access);
+    const result = await handleToolCall(tool.name, params.arguments, meta, { access, host });
     return { result: conformingResult(tool, result) };
   } catch (err) {
     const failure = toolError({
@@ -162,7 +163,7 @@ async function answerCommon(
 ): Promise<Reply> {
   switch (method) {
     case "tools/list":
-      return { result: { tools: toolsFor(access) } };
+      return { result: { tools: toolsFor(access, host) } };
     case "tools/call":
       return callTool(params, access);
     case "resources/list":
@@ -266,7 +267,6 @@ async function handleLine(line: string): Promise<void> {
   }
 }
 
-parseHost(process.env.TELRA_HOST);
 const rl = readline.createInterface({ input: process.stdin, crlfDelay: Infinity });
 rl.on("line", (line) => {
   const trimmed = line.trim();

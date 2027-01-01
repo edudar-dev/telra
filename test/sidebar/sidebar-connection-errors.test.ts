@@ -32,7 +32,7 @@ describe("sidebar connection errors", () => {
     };
     assert.equal(warningsBar.style.display, "block");
     assert.ok(warningsBar.className.includes("error"));
-    assert.equal(warningsText.textContent, "Couldn't connect to Antigravity: bridge timeout");
+    assert.equal(warningsText.textContent, "Couldn't connect to the app: bridge timeout");
     const topbar = harness.elementsById.get("topbar") as { style: { display?: string } };
     assert.equal(topbar.style.display, "");
 
@@ -41,10 +41,10 @@ describe("sidebar connection errors", () => {
     assert.ok(errorBox);
     assert.equal(errorBox.className, "empty empty-error");
     assert.equal(errorBox.getAttribute("role"), "alert");
-    assert.equal(errorBox.children[0]?.textContent, "Couldn't connect to Antigravity");
+    assert.equal(errorBox.children[0]?.textContent, "Couldn't connect to the app");
     assert.match(
       errorBox.children[1]?.textContent ?? "",
-      /closing and reopening the Telra side pane.*restart Antigravity/i,
+      /closing and reopening the Telra side pane.*restart the app/i,
     );
     assert.doesNotMatch(errorBox.children[0]?.textContent ?? "", /\bhost\b/i);
     assert.doesNotMatch(errorBox.children[1]?.textContent ?? "", /\bhost\b/i);
@@ -89,7 +89,7 @@ describe("sidebar connection errors", () => {
     assert.equal(errorBox.children[0]?.textContent, "Telra couldn't start");
     assert.match(
       errorBox.children[1]?.textContent ?? "",
-      /closing and reopening the Telra side pane.*restart Antigravity/i,
+      /closing and reopening the Telra side pane.*restart the app/i,
     );
     assert.doesNotMatch(errorBox.children[0]?.textContent ?? "", /connect|\bhost\b/i);
     assert.doesNotMatch(errorBox.children[1]?.textContent ?? "", /\bhost\b/i);

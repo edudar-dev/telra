@@ -13,13 +13,14 @@ function readManifest(rootDir: string, name: string): Manifest {
 
 /**
  * Every way the release version disagrees with `package.json` under `rootDir`:
- * `plugin.json`, `package-lock.json` and, when releasing, the `v<version>` git tag.
+ * Both plugin manifests, `package-lock.json` and, when releasing, the `v<version>` git tag.
  */
 export function findVersionMismatches(rootDir: string, tag?: string): string[] {
   const expected = readManifest(rootDir, "package.json").version;
   const lock = readManifest(rootDir, "package-lock.json");
   const found: [string, string | undefined][] = [
     ["plugin.json", readManifest(rootDir, "plugin.json").version],
+    [".codex-plugin/plugin.json", readManifest(rootDir, ".codex-plugin/plugin.json").version],
     ["package-lock.json", lock.version],
     ["package-lock.json (root package)", lock.packages?.[""]?.version],
   ];

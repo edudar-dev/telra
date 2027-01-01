@@ -1,0 +1,10 @@
+{
+  "mcpServers": {
+    "workers": {
+      "command": "node",
+      "args": ["./src/mcp-server.ts"],
+      "cwd": ".",
+      "env": { "TELRA_HOST": "codex" }
+    }
+  }
+}

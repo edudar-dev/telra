@@ -1,0 +1,17 @@
+{
+  "name": "telra",
+  "version": "0.2.0",
+  "description": "Open the Telra sidebar for the current conversation.",
+  "author": { "name": "Eduard Dudar", "url": "https://github.com/edudar" },
+  "repository": "https://github.com/edudar-dev/telra",
+  "license": "MIT",
+  "mcpServers": "./.codex-plugin/mcp.json",
+  "interface": {
+    "displayName": "Telra",
+    "shortDescription": "Open the Telra sidebar",
+    "developerName": "Eduard Dudar",
+    "category": "Developer Tools",
+    "capabilities": ["Interactive"],
+    "logo": "./assets/logo.svg"
+  }
+}

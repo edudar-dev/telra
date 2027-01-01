@@ -1,4 +1,5 @@
 import type { ClientAccess } from "./client-access.ts";
+import type { Host } from "../daemon/host.ts";
 import { daemonHttpRequest } from "../daemon/daemon-client.ts";
 import { ensureCurrentDaemonRunning } from "../daemon/daemon-replacement.ts";
 import { boundWorkerResultPayload } from "../workers/event-limits.ts";
@@ -96,12 +97,14 @@ function paneResult(summary: PaneSummaryResult, access: ClientAccess) {
   };
 }
 
+/** Handle a tool call in the calling host's conversation. */
 export async function handleToolCall(
   name: string,
   rawArgs: unknown,
-  meta?: Record<string, unknown>,
-  access: ClientAccess = "plain",
+  meta: Record<string, unknown> | undefined,
+  client: { access: ClientAccess; host: Host },
 ) {
+  const { access, host } = client;
   const tool = TOOLS_BY_NAME.get(name);
   if (!tool) {
     return toolError({ error: { code: "UNKNOWN_TOOL", message: `Unknown tool: ${name}` } });
@@ -118,8 +121,21 @@ export async function handleToolCall(
   }
   const args = validation.args;
 
+  if (host === "codex" && name === "spawn_worker") {
+    return toolError({
+      error: { code: "UNSUPPORTED_HOST", message: "Codex workers are not available yet." },
+    });
+  }
+  // A stale sidebar argument or an unrelated environment variable must never select
+  // another chat. Without a thread, the daemon would expose its conversation picker.
+  const conversationId =
+    host === "codex" ? normalizeConversationId(meta?.threadId) : resolveConversationId(args, meta);
+  if (host === "codex" && !conversationId) {
+    return toolError({
+      error: { code: "MISSING_THREAD", message: "Codex did not provide a thread ID." },
+    });
+  }
   const info = await ensureCurrentDaemonRunning();
-  const conversationId = resolveConversationId(args, meta);
   const scopedArgs = { ...args, conversation_id: conversationId };
 
   switch (name) {

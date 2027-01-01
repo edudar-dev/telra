@@ -29,7 +29,6 @@ const DAEMON_ONLY_VARIABLES = new Set([
 ]);
 
 export const agentProfile = {
-  name: "agy acp",
   roleDirectory: ".gemini/config/agents",
   daemonOnlyVariables: DAEMON_ONLY_VARIABLES,
   defaultMode: DEFAULT_WORKER_MODE,
