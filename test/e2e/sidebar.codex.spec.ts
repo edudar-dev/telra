@@ -1,4 +1,14 @@
 import { expect, test } from "@playwright/test";
+import {
+  AUTH_EVENTS,
+  FIXED_NOW,
+  makePollPayload,
+  PENDING_PERMISSIONS,
+  PERMISSION_EVENTS,
+  WORKER_AUTH,
+  WORKER_DB,
+  WORKER_UI,
+} from "./fixtures.ts";
 import { mountSidebar } from "./host.ts";
 
 test("Codex follows host tokens and theme changes in the same tab", async ({ page }) => {
@@ -34,5 +44,79 @@ test("Codex follows host tokens and theme changes in the same tab", async ({ pag
   await expect(body).toHaveCSS("font-size", "14px");
   await expect(harness.frame.locator("html")).toHaveAttribute("data-contrast", "strong");
   await expect(harness.frame.locator("#telra-web-fonts")).toHaveCount(0);
+  harness.assertHealthy();
+});
+
+const worker = {
+  ...WORKER_AUTH,
+  model: "gpt-5",
+  config_options: {
+    model: [{ value: "gpt-5", name: "GPT-5" }],
+    thought_level: [{ group: "gpt-5", value: "high", name: "High" }],
+    mode: [{ value: "default", name: "Request Review" }],
+  },
+};
+
+for (const theme of ["light", "dark"]) {
+  test(`Codex stream and controls in ${theme}`, async ({ page }) => {
+    const harness = await mountSidebar(page, {
+      host: "codex",
+      hostContext: { theme, conversationId: "conv-test-1" },
+      initialPoll: makePollPayload({
+        workers: [worker, { ...WORKER_UI, model: "gpt-5", config_options: worker.config_options }],
+        active_worker_id: worker.worker_id,
+        events: [
+          ...AUTH_EVENTS.filter((event) => event.seq <= 4),
+          {
+            seq: 5,
+            ts: FIXED_NOW,
+            type: "assistant_chunk",
+            text: "Updated `src/auth.ts:42` to share the refresh request.\n\n```ts\nreturn refreshOnce(id);\n```",
+          },
+        ],
+        next_seq: 6,
+      }),
+    });
+    const frame = harness.frame;
+    await frame.locator(".work-group > summary").click();
+    await expect(frame.locator(".file-ref")).toContainText("auth.ts:42");
+    await expect(frame.locator(".md pre")).toBeVisible();
+    await expect(frame.locator(".pill.active")).toHaveCSS("border-radius", "999px");
+    await expect(frame.locator(".composer")).toHaveCSS("border-radius", "20px");
+    await expect(frame.locator(".composer-actions")).toBeVisible();
+    await expect(page).toHaveScreenshot(`codex-stream-${theme}.png`);
+    await frame.locator("#modelPickerBtn").click();
+    await expect(frame.locator("#modelPopover")).toBeVisible();
+    await expect(page).toHaveScreenshot(`codex-model-${theme}.png`);
+    harness.assertHealthy();
+  });
+}
+
+test("Codex approval in a narrow, high contrast panel", async ({ page }) => {
+  await page.setViewportSize({ width: 300, height: 680 });
+  const harness = await mountSidebar(page, {
+    host: "codex",
+    hostContext: { theme: "dark", contrast: "high", conversationId: "conv-test-1" },
+    initialPoll: makePollPayload({
+      workers: [{ ...WORKER_DB, model: "gpt-5", config_options: worker.config_options }],
+      active_worker_id: WORKER_DB.worker_id,
+      events: PERMISSION_EVENTS,
+      pending_permissions: PENDING_PERMISSIONS,
+      next_seq: 7,
+    }),
+  });
+  const frame = harness.frame;
+  await expect(frame.locator(".perm-card")).toBeVisible();
+  await expect(frame.locator(".perm-choice")).toHaveCount(2);
+  await expect(frame.locator(".perm-card")).toHaveCSS("border-radius", "16px");
+  const overflow = await frame
+    .locator(".stream, .perm-card, .perm-options, .perm-actions, .composer-actions")
+    .evaluateAll((elements) =>
+      elements
+        .filter((el) => el.scrollWidth > el.clientWidth || !el.clientHeight)
+        .map((el) => el.className),
+    );
+  expect(overflow).toEqual([]);
+  await expect(page).toHaveScreenshot("codex-approval-contrast.png");
   harness.assertHealthy();
 });
