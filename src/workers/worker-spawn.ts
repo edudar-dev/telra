@@ -1,5 +1,6 @@
 // Running a planned spawn: the ACP session, the worker record, cancellation and rollback.
 
+import { readChoices } from "../acp/session-choices.ts";
 import crypto from "node:crypto";
 import type { AcpClient } from "../acp/acp-client.ts";
 import type { AcpMcpServerHttp } from "../acp/acp-messages.ts";
@@ -117,6 +118,7 @@ export async function runSpawn(
     ...(busServerName ? { busServerName } : {}),
     model: "",
     thoughtLevel: "",
+    ...readChoices(sessionRes),
     mode: "",
     status: "starting",
     inFlightPrompts: 0,

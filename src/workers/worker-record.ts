@@ -1,5 +1,6 @@
 import type {
   ContextUsage,
+  SessionChoices,
   PermissionOption,
   PermissionTarget,
   WorkerEvent,
@@ -56,6 +57,7 @@ export interface WorkerRecord {
   /** The name this worker's session knows telra_bus by. Absent without the bus. */
   busServerName?: string;
   model: string;
+  choices?: SessionChoices;
   thoughtLevel: string;
   mode: string;
   status: WorkerStatus;

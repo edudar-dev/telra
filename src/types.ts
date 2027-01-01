@@ -131,7 +131,16 @@ export interface ContextUsage {
   size: number;
 }
 
+export interface SessionChoice {
+  value: string;
+  name: string;
+  group?: string;
+}
+
+export type SessionChoices = Partial<Record<ConfigOptionKey, SessionChoice[]>>;
+
 export interface WorkerSummary {
+  config_options?: SessionChoices;
   worker_id: string;
   conversation_id: string;
   parent_worker_id?: string;

@@ -1,5 +1,6 @@
 // Reattaching a worker to its agent session when no process holds it.
 
+import { readChoices } from "../acp/session-choices.ts";
 import type { AcpClient } from "../acp/acp-client.ts";
 import type { AcpMcpServerHttp } from "../acp/acp-messages.ts";
 import type { LoopbackMcpServer } from "../bus/loopback-mcp.ts";
@@ -52,8 +53,13 @@ export class SessionResume {
     }
 
     try {
-      await acp.resumeSession({ sessionId: worker.sessionId, cwd: worker.cwd, mcpServers });
+      const response = await acp.resumeSession({
+        sessionId: worker.sessionId,
+        cwd: worker.cwd,
+        mcpServers,
+      });
       assertWorkerOpen(worker);
+      worker.choices = readChoices(response).choices;
       // A mode that cannot be set again fails the resume: the default may allow more.
       await applyOrderedConfig({ acp, registry, activity }, worker, {
         model: worker.model,
