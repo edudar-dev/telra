@@ -233,6 +233,19 @@
   display: flex;
 }
 
+.model-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  position: relative;
+  min-height: 0;
+  overflow-y: auto;
+}
+.model-rows .popover-row,
+.effort-flyout .popover-row {
+  flex-shrink: 0;
+}
+
 /* Side-by-side Thinking Effort flyout */
 .effort-flyout {
   position: absolute;
@@ -262,6 +275,7 @@
 }
 @media (max-width: 440px) {
   .effort-flyout {
+    overflow-y: auto;
     left: 0;
     right: 0;
     top: auto !important;

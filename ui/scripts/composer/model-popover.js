@@ -18,13 +18,24 @@ function renderModelPopover(worker, force = false) {
   els.modelPickerBtn.setAttribute("aria-expanded", "true");
   const models = sessionModels(worker);
   const popoverKey = JSON.stringify([worker.model, worker.thought_level, worker.config_options]);
+  const bottom = els.modelPopover.getBoundingClientRect?.().bottom;
+  const stacked = bottom && window.matchMedia?.("(max-width: 440px)").matches && models.some((m) => m.efforts.length);
+  if (bottom) {
+    // On narrow panes the effort flyout sits above the model list.
+    const available = bottom - 8;
+    els.modelPopover.style.maxHeight = `${stacked ? available / 2 : available}px`;
+  }
   if (!force && state.lastModelPopoverKey === popoverKey) {
     return;
   }
   state.lastModelPopoverKey = popoverKey;
 
   const hadFocus = els.modelPopover.contains?.(document.activeElement);
-  els.modelPopover.innerHTML = popoverHeader("Model");
+  els.modelPopover.innerHTML = models.length ? popoverHeader("Model") : "";
+  const rows = document.createElement("div");
+  rows.className = "model-rows";
+  rows.setAttribute("role", "group");
+  els.modelPopover.appendChild(rows);
 
   const flyout = document.createElement("div");
   flyout.className = "effort-flyout";
@@ -68,7 +79,7 @@ function renderModelPopover(worker, force = false) {
 
   if (!models.length) {
     const efforts = modelEfforts(worker, worker.model);
-    renderEfforts(els.modelPopover, efforts, efforts.find((e) => e.value === worker.thought_level));
+    renderEfforts(rows, efforts, efforts.find((e) => e.value === worker.thought_level));
     if (hadFocus) focusMenuItem(els.modelPopover, "checked");
     return;
   }
@@ -86,10 +97,11 @@ function renderModelPopover(worker, force = false) {
     }
     flyout.setAttribute("aria-label", `Thinking effort for ${flyoutModel.name}`);
     const firstEffRow = renderEfforts(flyout, flyoutModel.efforts, flyoutModel.effort, modelId, anchorRow);
-    const offsetTop = typeof anchorRow?.offsetTop === "number" ? anchorRow.offsetTop : 0;
+    const offsetTop = anchorRow.offsetTop + (rows.offsetTop || 0) - (rows.scrollTop || 0);
     const desiredTop = Math.max(0, offsetTop - 4);
     flyout.style.top = `${desiredTop}px`;
     flyout.classList.add("open");
+    if (stacked) flyout.style.maxHeight = `${els.modelPopover.getBoundingClientRect().top - 8}px`;
     if (
       typeof flyout.getBoundingClientRect === "function" &&
       typeof els.modelPopover.getBoundingClientRect === "function" &&
@@ -157,7 +169,7 @@ function renderModelPopover(worker, force = false) {
       void applyConfig({ model: m.id, ...(m.effort && { thought_level: m.effort.value }) });
     };
     rowByModelId.set(m.id, row);
-    els.modelPopover.appendChild(row);
+    rows.appendChild(row);
   }
 
   els.modelPopover.appendChild(flyout);
