@@ -3,14 +3,13 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import { MODE_PERMISSIVENESS } from "../acp/agent-profile.ts";
+import { agentProfile } from "../acp/agent-profile.ts";
 import { WorkerError, type WorkerMode } from "../types.ts";
 import type { WorkerRecord } from "./worker-record.ts";
 
-
 export function getModePermissiveness(mode: string): number | undefined {
-  return Object.hasOwn(MODE_PERMISSIVENESS, mode)
-    ? MODE_PERMISSIVENESS[mode as WorkerMode]
+  return Object.hasOwn(agentProfile.modeRanks, mode)
+    ? agentProfile.modeRanks[mode as WorkerMode]
     : undefined;
 }
 

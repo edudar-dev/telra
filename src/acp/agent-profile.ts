@@ -9,7 +9,7 @@ export type ConfigOptionKey = (typeof CONFIG_OPTION_ORDER)[number];
 export const VALID_MODES = ["default", "accept-edits", "auto", "always-proceed", "plan"] as const;
 export type WorkerMode = (typeof VALID_MODES)[number];
 
-export const MODE_PERMISSIVENESS: Record<WorkerMode, number> = {
+const MODE_PERMISSIVENESS: Record<WorkerMode, number> = {
   plan: 0,
   default: 1,
   "accept-edits": 2,
@@ -17,7 +17,7 @@ export const MODE_PERMISSIVENESS: Record<WorkerMode, number> = {
   "always-proceed": 4,
 };
 
-export const DEFAULT_WORKER_MODE: WorkerMode = "auto";
+const DEFAULT_WORKER_MODE: WorkerMode = "auto";
 
 // Antigravity sets these for whatever launched the daemon. The first two let a command
 // call its local service, which only the daemon may do; the third names the
@@ -30,7 +30,13 @@ const DAEMON_ONLY_VARIABLES = new Set([
 
 export const agentProfile = {
   name: "agy acp",
+  roleDirectory: ".gemini/config/agents",
   daemonOnlyVariables: DAEMON_ONLY_VARIABLES,
+  defaultMode: DEFAULT_WORKER_MODE,
+  modeRanks: MODE_PERMISSIVENESS,
+  modes: VALID_MODES,
+  configOrder: CONFIG_OPTION_ORDER,
+
   /** Resolve the worker executable and arguments for the daemon's host. */
   command(host: Host, options: AcpClientOptions, env: NodeJS.ProcessEnv) {
     if (host !== "antigravity") throw new Error(`No worker profile for ${host}`);
@@ -52,5 +58,24 @@ export const agentProfile = {
       { sessionId: params.sessionId, configId: params.key, value: params.value },
       options,
     );
+  },
+
+  /** A second prompt steers the running turn without cancelling the first. */
+  steer(acp: AcpClient, params: { sessionId: string; text: string }) {
+    return acp.prompt(params);
+  },
+
+  /** Use only the fields the CLI routes the call by. Titles are model text. */
+  permissionCall(params: Record<string, unknown>) {
+    const call = params.toolCall as { name?: unknown; rawInput?: unknown } | null | undefined;
+    const input = (call?.rawInput ?? {}) as Record<string, unknown>;
+    if (call?.name === "call_mcp_tool") {
+      return { kind: "tool" as const, server: input.ServerName, tool: input.ToolName };
+    }
+    // Leaving the sandbox always needs a separate decision.
+    if (call?.name === "run_command" && !input.BypassSandbox) {
+      return { kind: "command" as const, command: input.CommandLine, cwd: input.Cwd };
+    }
+    return undefined;
   },
 };

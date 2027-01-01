@@ -147,7 +147,7 @@ export class PendingPermissions {
     return perm;
   }
 
-  /** Sends agy the option for `decision`, and records the answer as `recorded`. */
+  /** Sends the agent the option for `decision`, and records the answer as `recorded`. */
   private answer(
     worker: WorkerRecord,
     perm: PendingPermissionInternal,

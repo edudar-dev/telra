@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { agentProfile } from "../acp/agent-profile.ts";
 import { WorkerError } from "../types.ts";
 
 const SAFE_AGENT_NAME_RE = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
@@ -10,7 +11,7 @@ export function resolveAgentsDir(overrideDir?: string): string {
   if (configured) {
     return path.resolve(configured);
   }
-  return path.join(os.homedir(), ".gemini", "config", "agents");
+  return path.join(os.homedir(), agentProfile.roleDirectory);
 }
 
 export function stripYamlFrontmatter(raw: string): string {

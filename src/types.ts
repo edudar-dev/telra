@@ -1,12 +1,12 @@
-import { CONFIG_OPTION_ORDER, type ConfigOptionKey } from "./acp/agent-profile.ts";
+import { agentProfile, type ConfigOptionKey } from "./acp/agent-profile.ts";
+import type { Host } from "./daemon/host.ts";
+
 export {
   CONFIG_OPTION_ORDER,
   VALID_MODES,
   type WorkerMode,
   type ConfigOptionKey,
 } from "./acp/agent-profile.ts";
-
-import type { Host } from "./daemon/host.ts";
 
 export const UI_RESOURCE_URI = "ui://telra/sidebar.html";
 export const UI_MIME_TYPE = "text/html;profile=mcp-app";
@@ -370,7 +370,7 @@ export function extractOrderedConfigEntries(
   input: WorkerConfigInput,
 ): Array<[ConfigOptionKey, string]> {
   const ordered: Array<[ConfigOptionKey, string]> = [];
-  for (const key of CONFIG_OPTION_ORDER) {
+  for (const key of agentProfile.configOrder) {
     const val = input[key];
     if (typeof val === "string" && val.trim().length > 0) {
       ordered.push([key, val.trim()]);

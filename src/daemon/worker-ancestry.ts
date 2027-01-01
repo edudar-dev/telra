@@ -113,7 +113,7 @@ async function findWorkerRootPid(
 }
 
 /**
- * Whether this process descends from the daemon's `agy acp`, as whatever a worker starts
+ * Whether this process descends from the daemon's the agent, as whatever a worker starts
  * does. Ancestry rather than an environment variable, which a worker can unset. A
  * worker's shell can still detach a process from this tree. Answers yes when it cannot
  * tell.

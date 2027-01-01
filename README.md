@@ -132,6 +132,8 @@ Inline permission request, model and thinking-effort picker, and the About dialo
    bytes). Owns the warm `agy acp --sandbox` process (set
    `TELRA_PROCESS_PER_SESSION=1` or pass `--process-per-session` for crash isolation),
    the loopback HTTP MCP bus (`src/bus/loopback-mcp.ts`), and append-only worker event logs.
+   The worker profile (`src/acp/agent-profile.ts`) defines how to launch, configure and
+   steer the agent, where to find its roles and how to recognize its permission requests.
    It exits by itself, stopping `agy acp`, once it has been idle for 30 minutes (see
    `TELRA_IDLE_TIMEOUT_MS`), and the next call starts a new one. Idle means no running
    turn, no open permission request, no message to `main` still undelivered, and no
@@ -487,6 +489,8 @@ requests are not scanned. Dependabot proposes Actions and npm updates weekly.
 - `TELRA_HOST`: The plugin selects its host. Each host runs its own daemon and keeps its
   own saved workers. `telra-ctl` accepts `--host antigravity` or `--host codex` before
   or after the command, overriding the environment. The default is `antigravity`.
+  Only Antigravity currently has a worker profile. The Codex daemon can run, but
+  rejects worker launches until its profile is available.
 
   | Host | Runtime (macOS/Linux) | Runtime (Windows) | Saved workers |
   | --- | --- | --- | --- |

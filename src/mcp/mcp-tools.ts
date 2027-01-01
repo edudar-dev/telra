@@ -1,3 +1,4 @@
+import { agentProfile } from "../acp/agent-profile.ts";
 import type { ClientAccess } from "./client-access.ts";
 import { indexToolsByName, type JsonSchemaProperty, type ToolDefinition } from "./mcp-schema.ts";
 import {
@@ -16,7 +17,7 @@ import {
   REMOVES_STATE,
   WORKER_ID_PROP,
 } from "./tool-properties.ts";
-import { AUX_PANE_TAB_KEY, AUX_PANE_TITLE, UI_RESOURCE_URI, VALID_MODES } from "../types.ts";
+import { AUX_PANE_TAB_KEY, AUX_PANE_TITLE, UI_RESOURCE_URI } from "../types.ts";
 
 export const PANE_META = {
   ui: { resourceUri: UI_RESOURCE_URI },
@@ -55,8 +56,7 @@ export const TOOLS: ToolDefinition[] = [
   {
     name: "spawn_worker",
     title: "Spawn Worker",
-    description:
-      'Spawn an isolated agy acp worker session tied to the current conversation with optional agent role loading and exact model, thought_level (effort), and mode settings. Non-blocking; returns { worker_id, name, conversation_id, session_id, status, warnings } and opens/refreshes the Telra aux_pane sidebar. In the prompt, ask the worker to send its final handoff and blockers with post_message(recipient="main") (preferred) or @main outside code blocks and backticks: either wakes a running telra-ctl wait, or else an open Telra sidebar forwards it to the main chat.',
+    description: `Spawn an isolated ${agentProfile.name} worker session tied to the current conversation with optional agent role loading and exact model, thought_level (effort), and mode settings. Non-blocking; returns { worker_id, name, conversation_id, session_id, status, warnings } and opens/refreshes the Telra aux_pane sidebar. In the prompt, ask the worker to send its final handoff and blockers with post_message(recipient="main") (preferred) or @main outside code blocks and backticks: either wakes a running telra-ctl wait, or else an open Telra sidebar forwards it to the main chat.`,
     annotations: DRIVES_AGENT,
     outputSchema: SPAWN_OR_PANE_OUTPUT,
     inputSchema: {
@@ -65,8 +65,7 @@ export const TOOLS: ToolDefinition[] = [
         conversation_id: CONVERSATION_ID_PROP,
         agent: {
           type: "string",
-          description:
-            "Optional agent role name resolved from <TELRA_AGENTS_DIR|~/.gemini/config/agents>/<agent>.md (frontmatter stripped and prepended to the initial prompt).",
+          description: `Optional agent role name resolved from <TELRA_AGENTS_DIR|~/${agentProfile.roleDirectory}>/<agent>.md (frontmatter stripped and prepended to the initial prompt).`,
         },
         name: {
           type: "string",
@@ -82,7 +81,7 @@ export const TOOLS: ToolDefinition[] = [
         },
         mode: {
           type: "string",
-          enum: [...VALID_MODES],
+          enum: [...agentProfile.modes],
           description: "Execution mode (applied third).",
         },
       },
@@ -321,7 +320,7 @@ export const TOOLS: ToolDefinition[] = [
         },
         mode: {
           type: "string",
-          enum: [...VALID_MODES],
+          enum: [...agentProfile.modes],
           description: "Execution mode (applied third).",
         },
       },
