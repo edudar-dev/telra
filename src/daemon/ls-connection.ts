@@ -4,7 +4,7 @@ import { isStartedByWorker, type WorkerCheckOptions } from "./worker-ancestry.ts
 
 /**
  * Tells the daemon where the app's local service is, from this process's environment.
- * Does nothing under a worker: `agy acp` gives a worker's commands a service of its own,
+ * Does nothing under a worker: the agent gives a worker's commands a service of its own,
  * which would replace the app's and stop archived conversations closing their workers.
  */
 export async function syncLsConnectionFromEnv(

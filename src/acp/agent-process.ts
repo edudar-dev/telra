@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import { agentProfile } from "./agent-profile.ts";
 
 export interface ResolvedSpawnCommand {
   command: string;
@@ -95,17 +96,8 @@ export function resolveSpawnCommand(
   return { command: resolved, args };
 }
 
-// Antigravity sets these for whatever launched the daemon. The first two let a command
-// call its local service, which only the daemon may do; the third names the
-// conversation that happened to start the daemon, which is wrong for any other.
-const DAEMON_ONLY_VARIABLES = new Set([
-  "ANTIGRAVITY_CSRF_TOKEN",
-  "ANTIGRAVITY_LS_ADDRESS",
-  "ANTIGRAVITY_CONVERSATION_ID",
-]);
-
 /**
- * The environment an `agy acp` process starts with: `env` without the variables that
+ * The environment a worker process starts with: `env` without the variables that
  * are only the daemon's. Windows matches the names regardless of case.
  */
 export function agentEnvironment(
@@ -114,7 +106,8 @@ export function agentEnvironment(
 ): NodeJS.ProcessEnv {
   return Object.fromEntries(
     Object.entries(env).filter(
-      ([name]) => !DAEMON_ONLY_VARIABLES.has(platform === "win32" ? name.toUpperCase() : name),
+      ([name]) =>
+        !agentProfile.daemonOnlyVariables.has(platform === "win32" ? name.toUpperCase() : name),
     ),
   );
 }

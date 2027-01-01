@@ -1,6 +1,7 @@
 // What a user can trust one worker with for as long as it lives: a shell command or an MCP
-// tool. Only the fields agy routes a call by are read, as titles are the model's text.
+// tool. Only the fields the agent routes a call by are read, as titles are the model's text.
 
+import { agentProfile } from "../acp/agent-profile.ts";
 import { pickPermissionOption } from "../acp/permission-options.ts";
 import type { PermissionOption, PermissionTarget } from "../types.ts";
 
@@ -53,23 +54,20 @@ function isName(value: unknown): value is string {
 
 /** What a permission request is for, when a rule can be made of it. */
 export function permissionTarget(params: Record<string, unknown>): PermissionTarget | undefined {
-  const toolCall = params.toolCall as { name?: unknown; rawInput?: unknown } | null | undefined;
-  const input = (toolCall?.rawInput ?? {}) as Record<string, unknown>;
-  if (toolCall?.name === "call_mcp_tool") {
-    const { ServerName: server, ToolName: tool } = input;
+  const call = agentProfile.permissionCall(params);
+  if (!call) return undefined;
+  if (call.kind === "tool") {
+    const { server, tool } = call;
     return isName(server) && isName(tool) ? { kind: "tool", server, tool } : undefined;
   }
-  if (toolCall?.name !== "run_command") return undefined;
-  const { CommandLine: command, Cwd: cwd, BypassSandbox: bypassSandbox } = input;
-  // Leaving the sandbox is a separate permission, which agy asks the user for explicitly.
-  if (bypassSandbox) return undefined;
+  const { command, cwd } = call;
   if (typeof command !== "string" || !commandWords(command)) return undefined;
   return { kind: "command", command, ...(typeof cwd === "string" ? { cwd } : {}) };
 }
 
 /**
  * Whether a request with these options can be trusted here: it can be allowed once, and
- * agy offers no lasting approval of its own.
+ * the agent offers no lasting approval of its own.
  */
 export function offersWorkerRule(options: PermissionOption[]): boolean {
   const offers = (decision: string) =>

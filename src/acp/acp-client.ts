@@ -10,6 +10,8 @@ import {
   type JsonRpcRequest,
   type JsonRpcResponse,
 } from "./acp-messages.ts";
+import { agentProfile } from "./agent-profile.ts";
+import { parseHost } from "../daemon/host.ts";
 import { agentEnvironment, resolveSpawnCommand } from "./agent-process.ts";
 import { DEFAULT_ACP_REQUEST_TIMEOUT_MS } from "../types.ts";
 import { VERSION } from "../version.ts";
@@ -78,19 +80,13 @@ export class AcpClient {
     }
 
     this.closed = false;
-    const command = this.options.command ?? process.env.AGY_ACP_BIN ?? "agy";
-    const baseArgs = this.options.args ? [...this.options.args] : ["acp"];
-    if (!this.options.args) {
-      if (this.options.sandbox !== false) {
-        baseArgs.push("--sandbox");
-      }
-      if (this.options.processPerSession) {
-        baseArgs.push("--process-per-session");
-      }
-    }
-
+    const { command, args } = agentProfile.command(
+      parseHost(process.env.TELRA_HOST),
+      this.options,
+      process.env,
+    );
     const env = agentEnvironment(this.options.env ?? process.env);
-    const target = resolveSpawnCommand(command, baseArgs, { env });
+    const target = resolveSpawnCommand(command, args, { env });
     const proc = spawn(target.command, target.args, {
       stdio: ["pipe", "pipe", "pipe"],
       env,

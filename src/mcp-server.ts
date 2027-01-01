@@ -1,3 +1,4 @@
+import { agentProfile } from "./acp/agent-profile.ts";
 import readline from "node:readline";
 import { parseHost } from "./daemon/host.ts";
 import type { ToolDefinition } from "./mcp/mcp-schema.ts";
@@ -78,8 +79,7 @@ function listResources(access: ClientAccess): Reply {
         {
           uri: UI_RESOURCE_URI,
           name: "Telra",
-          description:
-            "Single persistent aux_pane view for monitoring and steering agy acp workers.",
+          description: `Single persistent aux_pane view for monitoring and steering ${agentProfile.name} workers.`,
           mimeType: UI_MIME_TYPE,
           _meta: SIDEBAR_RESOURCE_META,
         },

@@ -1,15 +1,17 @@
+import { agentProfile, type ConfigOptionKey } from "./acp/agent-profile.ts";
 import type { Host } from "./daemon/host.ts";
+
+export {
+  CONFIG_OPTION_ORDER,
+  VALID_MODES,
+  type WorkerMode,
+  type ConfigOptionKey,
+} from "./acp/agent-profile.ts";
 
 export const UI_RESOURCE_URI = "ui://telra/sidebar.html";
 export const UI_MIME_TYPE = "text/html;profile=mcp-app";
 export const AUX_PANE_TITLE = "Telra";
 export const AUX_PANE_TAB_KEY = "resourceUri";
-
-export const CONFIG_OPTION_ORDER = ["model", "thought_level", "mode"] as const;
-export type ConfigOptionKey = (typeof CONFIG_OPTION_ORDER)[number];
-
-export const VALID_MODES = ["default", "accept-edits", "auto", "always-proceed", "plan"] as const;
-export type WorkerMode = (typeof VALID_MODES)[number];
 
 export const DEFAULT_MAX_SPAWN_DEPTH = 2;
 export const DEFAULT_MAX_AUTO_MENTION_HOPS = 10;
@@ -368,7 +370,7 @@ export function extractOrderedConfigEntries(
   input: WorkerConfigInput,
 ): Array<[ConfigOptionKey, string]> {
   const ordered: Array<[ConfigOptionKey, string]> = [];
-  for (const key of CONFIG_OPTION_ORDER) {
+  for (const key of agentProfile.configOrder) {
     const val = input[key];
     if (typeof val === "string" && val.trim().length > 0) {
       ordered.push([key, val.trim()]);

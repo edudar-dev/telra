@@ -2,6 +2,7 @@
 
 import crypto from "node:crypto";
 import type { AcpClient } from "../acp/acp-client.ts";
+import { agentProfile } from "../acp/agent-profile.ts";
 import type { AcpPromptResult } from "../acp/acp-messages.ts";
 import type { PendingPermissions } from "./pending-permissions.ts";
 import { WorkerError, type FollowUpWorkerResult, type WorkerStatus } from "../types.ts";
@@ -59,7 +60,11 @@ export class WorkerTurns {
     worker: WorkerRecord,
     text: string,
     promptId: string,
-    options?: { isPeerDelivery?: boolean; autoMentionHopCount?: number },
+    options?: {
+      isPeerDelivery?: boolean;
+      autoMentionHopCount?: number;
+      steer?: typeof agentProfile.steer;
+    },
   ): void {
     const { acp, registry, activity, report } = this.deps;
     if (!registry.isActive(worker)) {
@@ -77,7 +82,7 @@ export class WorkerTurns {
     worker.error = undefined;
     activity.recomputeStatus(worker);
 
-    this.send(worker, text)
+    this.send(worker, text, options?.steer)
       .then((res) => {
         if (!registry.isActive(worker)) {
           worker.inFlightPrompts = 0;
@@ -131,8 +136,14 @@ export class WorkerTurns {
   }
 
   /** Prompts at once when the session is attached, which steering's ordering relies on. */
-  private send(worker: WorkerRecord, text: string): Promise<AcpPromptResult> {
-    const prompt = () => this.deps.acp.prompt({ sessionId: worker.sessionId, text });
+  private send(
+    worker: WorkerRecord,
+    text: string,
+    steer?: typeof agentProfile.steer,
+  ): Promise<AcpPromptResult> {
+    const { acp } = this.deps;
+    const params = { sessionId: worker.sessionId, text };
+    const prompt = () => (steer ? steer(acp, params) : acp.prompt(params));
     if (!worker.detached) return prompt();
 
     const cancellations = worker.cancellations;
@@ -179,7 +190,7 @@ export class WorkerTurns {
         );
       }
 
-      // Deny all open permissions first so agy acp does not reject P2 with -32603.
+      // Deny all open permissions first so the agent does not reject P2 with -32603.
       deniedIds = permissions.denyAll(worker);
       // Flush the microtask queue so permission JSON-RPC responses are written
       // to acp.stdin strictly before the subsequent session/prompt (P2).
@@ -197,7 +208,7 @@ export class WorkerTurns {
     });
     worker.pendingSteerSeqs.push(steerEvent.seq);
 
-    this.dispatch(worker, prompt, promptId);
+    this.dispatch(worker, prompt, promptId, { steer: agentProfile.steer });
 
     return {
       worker_id: worker.workerId,

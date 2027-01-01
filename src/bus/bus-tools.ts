@@ -1,3 +1,4 @@
+import { agentProfile } from "../acp/agent-profile.ts";
 // The tools telra_bus offers to workers.
 
 import { indexToolsByName, type ToolDefinition } from "../mcp/mcp-schema.ts";
@@ -22,7 +23,6 @@ import {
   BUS_WAIT_MODES,
   DEFAULT_BUS_WAIT_TIMEOUT_SEC,
   MAX_BUS_WAIT_TIMEOUT_SEC,
-  VALID_MODES,
 } from "../types.ts";
 
 export const TELRA_BUS_TOOLS: ToolDefinition[] = [
@@ -48,8 +48,7 @@ export const TELRA_BUS_TOOLS: ToolDefinition[] = [
   },
   {
     name: "spawn_worker",
-    description:
-      "Spawn a child agy acp worker session in the same conversation with optional agent role loading and exact model, thought_level (effort), and mode settings. Non-blocking; returns { worker_id, name, conversation_id, parent_worker_id, session_id, depth, status, warnings }.",
+    description: `Spawn a child ${agentProfile.name} worker session in the same conversation with optional agent role loading and exact model, thought_level (effort), and mode settings. Non-blocking; returns { worker_id, name, conversation_id, parent_worker_id, session_id, depth, status, warnings }.`,
     annotations: DRIVES_AGENT,
     outputSchema: SPAWN_OUTPUT,
     inputSchema: {
@@ -57,8 +56,7 @@ export const TELRA_BUS_TOOLS: ToolDefinition[] = [
       properties: {
         agent: {
           type: "string",
-          description:
-            "Optional agent role name resolved from <TELRA_AGENTS_DIR|~/.gemini/config/agents>/<agent>.md (frontmatter stripped and prepended to the initial prompt).",
+          description: `Optional agent role name resolved from <TELRA_AGENTS_DIR|~/${agentProfile.roleDirectory}>/<agent>.md (frontmatter stripped and prepended to the initial prompt).`,
         },
         name: {
           type: "string",
@@ -82,7 +80,7 @@ export const TELRA_BUS_TOOLS: ToolDefinition[] = [
         },
         mode: {
           type: "string",
-          enum: [...VALID_MODES],
+          enum: [...agentProfile.modes],
           description:
             "Execution mode (applied third). Defaults to the caller's mode and cannot be more permissive than the caller's mode.",
         },

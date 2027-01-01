@@ -10,7 +10,8 @@ import {
   type WorkerMode,
 } from "../types.ts";
 import type { WorkerActivity } from "./worker-activity.ts";
-import { getModePermissiveness, isMorePermissive, MODE_PERMISSIVENESS } from "./worker-limits.ts";
+import { agentProfile } from "../acp/agent-profile.ts";
+import { getModePermissiveness, isMorePermissive } from "./worker-limits.ts";
 import type { WorkerRecord } from "./worker-record.ts";
 import type { WorkerRegistry } from "./worker-registry.ts";
 
@@ -25,7 +26,7 @@ export function validateWorkerMode(mode: unknown): WorkerMode | undefined {
   if (typeof mode !== "string") {
     throw new WorkerError(
       "INVALID_INPUT",
-      `Invalid argument "mode": expected one of ${Object.keys(MODE_PERMISSIVENESS).join(", ")}, got ${mode === null ? "null" : typeof mode}`,
+      `Invalid argument "mode": expected one of ${Object.keys(agentProfile.modeRanks).join(", ")}, got ${mode === null ? "null" : typeof mode}`,
       { argument: "mode", reason: "invalid_type" },
       400,
     );
@@ -34,7 +35,7 @@ export function validateWorkerMode(mode: unknown): WorkerMode | undefined {
   if (getModePermissiveness(trimmed) === undefined) {
     throw new WorkerError(
       "INVALID_INPUT",
-      `Invalid argument "mode": expected one of ${Object.keys(MODE_PERMISSIVENESS).join(", ")}, got ${JSON.stringify(trimmed)}`,
+      `Invalid argument "mode": expected one of ${Object.keys(agentProfile.modeRanks).join(", ")}, got ${JSON.stringify(trimmed)}`,
       { argument: "mode", reason: "invalid_enum" },
       400,
     );
@@ -64,10 +65,11 @@ export async function applyOrderedConfig(
       throw createSpawnCancelledError(signal);
     }
     try {
-      await acp.setConfigOption(
+      await agentProfile.setConfigOption(
+        acp,
         {
           sessionId: worker.sessionId,
-          configId: key,
+          key,
           value,
         },
         signal ? { signal } : undefined,
