@@ -2,6 +2,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import type { RuntimeInfo } from "../types.ts";
+import { isProcessAlive } from "./file-lock.ts";
+import { type Host, hostSuffix, parseHost } from "./host.ts";
 import { assertWindowsOwner, makeWindowsDirsPrivate } from "./windows-private-dir.ts";
 
 export class DaemonAlreadyRunningError extends Error {
@@ -27,10 +29,11 @@ class NotRegularFileError extends Error {
 }
 
 export function getRuntimeDir(env: NodeJS.ProcessEnv = process.env): string {
+  const suffix = hostSuffix(parseHost(env.TELRA_HOST));
   const envDir = env.TELRA_RUNTIME_DIR?.trim();
   if (envDir) return envDir;
   if (typeof process.getuid === "function") {
-    return path.join(os.tmpdir(), `telra-${process.getuid()}`);
+    return path.join(os.tmpdir(), `telra-${process.getuid()}${suffix}`);
   }
   const user = (() => {
     try {
@@ -41,7 +44,7 @@ export function getRuntimeDir(env: NodeJS.ProcessEnv = process.env): string {
   })()
     .replace(/[^A-Za-z0-9._-]+/g, "_")
     .replace(/^_+|_+$/g, "");
-  return path.join(os.tmpdir(), `telra-${user || "0"}`);
+  return path.join(os.tmpdir(), `telra-${user || "0"}${suffix}`);
 }
 
 export function getRuntimeFilePath(runtimeDir = getRuntimeDir()): string {
@@ -137,15 +140,23 @@ function readOwnedFile(filePath: string): string | null {
   }
 }
 
-/** `ownerCheckTimeoutMs` bounds the check that only Windows needs a process for. */
+/** A runtime override can point to a different host's daemon. Never use its credentials. */
 export function readRuntimeInfo(
   runtimeDir = getRuntimeDir(),
-  ownerCheckTimeoutMs?: number,
+  options: { host?: Host; ownerCheckTimeoutMs?: number } = {},
 ): RuntimeInfo | null {
   const filePath = getRuntimeFilePath(runtimeDir);
-  assertOwnedByCurrentUser(runtimeDir, ownerCheckTimeoutMs, filePath);
+  assertOwnedByCurrentUser(runtimeDir, options.ownerCheckTimeoutMs, filePath);
   const raw = readOwnedFile(filePath);
-  return raw === null ? null : parseRuntimeInfo(raw);
+  const info = raw === null ? null : parseRuntimeInfo(raw);
+  if (!info) return null;
+  const host = options.host ?? parseHost(process.env.TELRA_HOST);
+  const actual = parseHost(info.telraHost);
+  if (actual === host) return info;
+  if (!isProcessAlive(info.pid)) return null;
+  throw new Error(
+    `Runtime directory ${runtimeDir} belongs to the ${actual} daemon. Choose a separate runtime directory for ${host}.`,
+  );
 }
 
 function parseRuntimeInfo(raw: string): RuntimeInfo | null {

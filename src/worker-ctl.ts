@@ -1,12 +1,13 @@
 import { daemonHttpRequest } from "./daemon/daemon-client.ts";
 import { ensureDaemonRunning } from "./daemon/daemon-launch.ts";
+import { parseHost } from "./daemon/host.ts";
 import { syncLsConnectionFromEnv } from "./daemon/ls-connection.ts";
-import { readRuntimeInfo } from "./daemon/runtime.ts";
+import { getRuntimeDir, readRuntimeInfo } from "./daemon/runtime.ts";
 import type { WaitMode } from "./types.ts";
 import { formatWorkerTree, type WorkerTreeEntry } from "./workers/worker-tree.ts";
 
 function parseArgs(argv: string[]) {
-  const command = argv[0] ?? "help";
+  let command: string | undefined;
   const ids: string[] = [];
   const positionals: string[] = [];
   const selectedModes: WaitMode[] = [];
@@ -15,12 +16,20 @@ function parseArgs(argv: string[]) {
   let conversationId = "";
   let hasConversationId = false;
   let timeoutSec = 60;
+  let host = process.env.TELRA_HOST;
 
-  for (let i = 1; i < argv.length; i++) {
+  for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     if (!arg) continue;
     const next = argv[i + 1];
-    if (arg === "--any") {
+    if (arg === "--host") {
+      host = next ?? "";
+      i++;
+    } else if (arg.startsWith("--host=")) {
+      host = arg.slice("--host=".length);
+    } else if (command === undefined) {
+      command = arg;
+    } else if (arg === "--any") {
       selectedModes.push("any");
     } else if (arg === "--until-message") {
       selectedModes.push("until_message");
@@ -71,7 +80,8 @@ function parseArgs(argv: string[]) {
 
   const uniqueModes = Array.from(new Set(selectedModes));
   return {
-    command,
+    host: parseHost(host),
+    command: command ?? "help",
     mode: uniqueModes[0] ?? ("any" as WaitMode),
     modeConflict: uniqueModes.length > 1,
     all,
@@ -88,6 +98,7 @@ function usage(): void {
   process.stderr.write(
     [
       "Usage:",
+      "  All commands accept --host antigravity|codex (default: TELRA_HOST or antigravity)",
       "  telra-ctl wait [--any | --until-message | --all-idle] [--ids id1,id2] [--conversation-id ID | --all] [--timeout SEC]",
       "  telra-ctl list [--tree] [--conversation-id ID | --all]",
       "  telra-ctl close <worker_id> [--conversation-id ID | --all]",
@@ -110,6 +121,7 @@ async function main(): Promise<void> {
     ids,
     positionals,
     timeoutSec,
+    host,
   } = parseArgs(process.argv.slice(2));
 
   if (command === "help" || command === "--help" || command === "-h") {
@@ -118,7 +130,7 @@ async function main(): Promise<void> {
   }
 
   if (command === "stop-daemon") {
-    const info = readRuntimeInfo();
+    const info = readRuntimeInfo(getRuntimeDir({ ...process.env, TELRA_HOST: host }), { host });
     if (!info) {
       process.stdout.write(`${JSON.stringify({ ok: true, stopped: false })}\n`);
       return;
@@ -158,7 +170,7 @@ async function main(): Promise<void> {
     }
   }
 
-  const info = await ensureDaemonRunning();
+  const info = await ensureDaemonRunning({ host });
   await syncLsConnectionFromEnv(info);
 
   if (command === "status") {

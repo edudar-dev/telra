@@ -8,6 +8,22 @@ import { spawnScopedPair, startTestDaemon } from "../helpers/daemon-test-utils.t
 import { runCtl, runMcpSession } from "../helpers/worker-test-utils.ts";
 
 describe("daemon + telra-ctl wait", () => {
+  it("refuses to list or stop another host's daemon through a shared runtime override", async () => {
+    const { daemon, runtimeDir, close } = await startTestDaemon();
+    try {
+      for (const command of ["list", "stop-daemon"]) {
+        const result = await runCtl(runtimeDir, ["--host", "codex", command]);
+        assert.notEqual(result.code, 0);
+        assert.match(result.stderr, /antigravity.*codex/i);
+      }
+      const status = await runCtl(runtimeDir, ["status"]);
+      assert.equal(status.code, 0, status.stderr);
+      assert.equal(JSON.parse(status.stdout).pid, daemon.info.pid);
+    } finally {
+      await close();
+    }
+  });
+
   it("exits on worker idle", async () => {
     const { daemon, runtimeDir, close } = await startTestDaemon();
     try {

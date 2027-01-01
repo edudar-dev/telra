@@ -4,6 +4,7 @@
       "command": "node",
       "args": ["${PLUGIN_ROOT}/src/mcp-server.ts"],
       "env": {
+        "TELRA_HOST": "antigravity",
         "TELRA_SIDEBAR_HTML": "${PLUGIN_ROOT}/ui"
       }
     }

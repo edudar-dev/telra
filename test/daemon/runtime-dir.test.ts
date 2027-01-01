@@ -264,7 +264,10 @@ describe("Windows runtime.json owner check", () => {
       replaceFile();
       return "trusted";
     };
-    assert.throws(() => readRuntimeInfo(dir, timeoutMs), /cannot verify who has access/);
+    assert.throws(
+      () => readRuntimeInfo(dir, { ownerCheckTimeoutMs: timeoutMs }),
+      /cannot verify who has access/,
+    );
     assert.equal(checked.length, 1);
   });
 });

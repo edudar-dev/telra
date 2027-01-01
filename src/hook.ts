@@ -120,7 +120,9 @@ export function runHookCli(limits: HookSyncLimits = HOOK_SYNC_LIMITS): void {
         const payload = raw ? (JSON.parse(raw) as HookPayload) : {};
         if (isTelraToolCall(payload)) {
           try {
-            const info = readRuntimeInfo(undefined, limits.ownerCheckTimeoutMs);
+            const info = readRuntimeInfo(undefined, {
+              ownerCheckTimeoutMs: limits.ownerCheckTimeoutMs,
+            });
             if (info) {
               await syncLsConnectionFromEnv(info, limits);
             }
