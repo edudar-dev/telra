@@ -200,7 +200,8 @@ hook injects. When the host names the calling conversation in a call's `_meta`
 The Codex plugin in this checkout uses `_meta.threadId` for both model and sidebar calls.
 It requires that ID on every call. The Telra side panel entry opens the current thread's
 sidebar. A new chat gets a temporary ID until its first message, when Codex reopens the
-sidebar with the saved thread ID. Worker launches in Codex await
+sidebar with the saved thread ID. The sidebar uses `list_workers` because Codex can open a
+tab without declaring the UI extension required by `poll_events`. Worker launches await
 [#348](https://github.com/edudar-dev/telra/issues/348).
 
 - **`spawn_worker`** (`prompt`, `agent?`, `name?`, `cwd?`, `model?`, `thought_level?`,

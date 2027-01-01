@@ -248,7 +248,7 @@ function mergePollResult(data, expectedConvId) {
   if (
     connected &&
     ((data.has_more === true && cursorAdvanced && targetId === state.activeWorkerId) ||
-      (state.activeWorkerId && targetId !== state.activeWorkerId))
+      (state.activeWorkerId && targetId !== state.activeWorkerId && "active_worker_id" in data))
   ) {
     void pollOnce(true);
   }
@@ -338,6 +338,21 @@ function scheduleNextPoll() {
   state.pollTimer = setTimeout(runScheduledPoll, delay);
 }
 
+function fetchWorkers(conversationId) {
+  const scope = conversationId ? { conversation_id: conversationId } : {};
+  // Codex can open the tab without advertising the MCP Apps extension. Until it
+  // supports worker launches (#348), the model-visible list is all the tab needs.
+  if (typeof APP_HOST !== "undefined" && APP_HOST === "codex") {
+    return callServerTool("list_workers", scope);
+  }
+  const workerId = state.activeWorkerId || undefined;
+  return callServerTool("poll_events", {
+    ...scope,
+    ...(workerId ? { worker_id: workerId } : {}),
+    since_seq: workerId ? state.cursorByWorker.get(workerId) || 0 : 0,
+  });
+}
+
 async function pollOnce(force) {
   if (tornDown) return;
   if (state.pollInFlight) {
@@ -348,13 +363,7 @@ async function pollOnce(force) {
   state.pendingRepoll = false;
   const reqConvId = state.conversationId;
   try {
-    const workerId = state.activeWorkerId || undefined;
-    const sinceSeq = workerId ? state.cursorByWorker.get(workerId) || 0 : 0;
-    const res = await callServerTool("poll_events", {
-      ...(reqConvId ? { conversation_id: reqConvId } : {}),
-      ...(workerId ? { worker_id: workerId } : {}),
-      since_seq: sinceSeq,
-    });
+    const res = await fetchWorkers(reqConvId);
     if (tornDown) return;
     const isValidResponse =
       res &&

@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import type { Host } from "./daemon/host.ts";
 import { type BuildInfo, getBuildInfo } from "./version.ts";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -64,6 +65,7 @@ export function stripModuleSyntax(code: string): string {
 
 export interface AssembleSidebarOptions {
   buildInfo?: Partial<BuildInfo>;
+  host?: Host;
 }
 
 export function assembleSidebarHtml(
@@ -88,7 +90,7 @@ export function assembleSidebarHtml(
     buildDate: options.buildInfo?.buildDate ?? defaults.buildDate,
   };
 
-  const wrappedScript = `(() => {\nconst APP_VERSION = ${JSON.stringify(buildInfo.version)};\nconst APP_BUILD_ID = ${JSON.stringify(buildInfo.buildId)};\nconst APP_BUILD_DATE = ${JSON.stringify(buildInfo.buildDate)};\n\n${scriptBody}\n})();`;
+  const wrappedScript = `(() => {\nconst APP_HOST = ${JSON.stringify(options.host ?? "antigravity")};\nconst APP_VERSION = ${JSON.stringify(buildInfo.version)};\nconst APP_BUILD_ID = ${JSON.stringify(buildInfo.buildId)};\nconst APP_BUILD_DATE = ${JSON.stringify(buildInfo.buildDate)};\n\n${scriptBody}\n})();`;
 
   return template.replace("{{STYLES}}", () => styles).replace("{{SCRIPT}}", () => wrappedScript);
 }
@@ -103,10 +105,13 @@ export function assembleSidebarHtml(
  * - Legacy `<dir>/sidebar.html` path when `sidebar.html` is absent but `<dir>/template.html`
  *   exists: dynamically assemble from `<dir>`.
  */
-export function readSidebarHtml(overridePath = process.env.TELRA_SIDEBAR_HTML): string {
+export function readSidebarHtml(
+  overridePath = process.env.TELRA_SIDEBAR_HTML,
+  options: AssembleSidebarOptions = {},
+): string {
   const trimmed = overridePath?.trim();
   if (!trimmed) {
-    return assembleSidebarHtml(DEFAULT_UI_DIR);
+    return assembleSidebarHtml(DEFAULT_UI_DIR, options);
   }
   if (fs.existsSync(trimmed)) {
     const stat = fs.statSync(trimmed);
@@ -115,7 +120,7 @@ export function readSidebarHtml(overridePath = process.env.TELRA_SIDEBAR_HTML): 
       if (!fs.existsSync(path.join(trimmed, "template.html")) && fs.existsSync(legacyFile)) {
         return fs.readFileSync(legacyFile, "utf8");
       }
-      return assembleSidebarHtml(trimmed);
+      return assembleSidebarHtml(trimmed, options);
     }
     return fs.readFileSync(trimmed, "utf8");
   }
@@ -123,7 +128,7 @@ export function readSidebarHtml(overridePath = process.env.TELRA_SIDEBAR_HTML): 
     path.basename(trimmed) === "sidebar.html" &&
     fs.existsSync(path.join(path.dirname(trimmed), "template.html"))
   ) {
-    return assembleSidebarHtml(path.dirname(trimmed));
+    return assembleSidebarHtml(path.dirname(trimmed), options);
   }
   return fs.readFileSync(trimmed, "utf8");
 }

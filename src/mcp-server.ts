@@ -38,11 +38,13 @@ function sendError(id: string | number | null, code: number, message: string): v
   send({ jsonrpc: "2.0", id, error: { code, message } });
 }
 
+const host = parseHost(process.env.TELRA_HOST);
+
 // Snapshot the sidebar HTML once at startup so an in-memory server never mixes
 // its own script wrapper with newer on-disk ui/ assets after a plugin update.
 const sidebarSnapshot: { html: string } | { error: unknown } = (() => {
   try {
-    return { html: readSidebarHtml() };
+    return { html: readSidebarHtml(undefined, { host }) };
   } catch (error) {
     return { error };
   }
@@ -265,7 +267,6 @@ async function handleLine(line: string): Promise<void> {
   }
 }
 
-const host = parseHost(process.env.TELRA_HOST);
 const rl = readline.createInterface({ input: process.stdin, crlfDelay: Infinity });
 rl.on("line", (line) => {
   const trimmed = line.trim();

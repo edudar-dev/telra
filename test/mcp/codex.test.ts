@@ -3,6 +3,7 @@ import { it } from "node:test";
 import { startDaemon } from "../../src/daemon.ts";
 import type { ToolDefinition } from "../../src/mcp/mcp-schema.ts";
 import { spawnScopedPair, startTestDaemon } from "../helpers/daemon-test-utils.ts";
+import { createSidebarHarness } from "../helpers/sidebar-harness.ts";
 import { runMcpSession, UI_CAPABILITIES } from "../helpers/worker-test-utils.ts";
 
 const initialize = {
@@ -11,6 +12,37 @@ const initialize = {
   method: "initialize",
   params: { protocolVersion: "2025-11-25", capabilities: UI_CAPABILITIES },
 };
+
+it("opens the sidebar with the tools Codex advertises without the UI extension", async () => {
+  const replies = await runMcpSession(
+    [
+      { ...initialize, params: { protocolVersion: "2025-11-25" } },
+      { jsonrpc: "2.0", id: 2, method: "tools/list", params: {} },
+      {
+        jsonrpc: "2.0",
+        id: 3,
+        method: "resources/read",
+        params: { uri: "ui://telra/sidebar.html" },
+      },
+    ],
+    { TELRA_HOST: "codex" },
+  );
+  const catalog = replies.find((r) => r.id === 2)?.result as { tools: ToolDefinition[] };
+  const resource = replies.find((r) => r.id === 3)?.result as { contents: { text: string }[] };
+  const sidebar = createSidebarHarness({ html: resource.contents[0]?.text });
+  await sidebar.answerInit({ hostContext: {}, hostCapabilities: {} });
+  const available = catalog.tools.map((tool) => tool.name);
+  assert.ok(!available.includes("poll_events"));
+  const poll = sidebar.toolCalls("list_workers")[0];
+  assert.ok(poll);
+  assert.ok(available.includes(poll.params.name));
+  sidebar.respond(poll.id, { structuredContent: { conversation_id: "draft", workers: [] } });
+  await sidebar.flush();
+  assert.equal(sidebar.toolCalls("list_workers").at(-1)?.params.arguments.conversation_id, "draft");
+  assert.equal(sidebar.toolCalls("poll_events").length, 0);
+  const stream = sidebar.elementsById.get("stream") as { children: { innerHTML: string }[] };
+  assert.match(stream.children[0]?.innerHTML ?? "", /Worker launches are unavailable in Codex/);
+});
 
 it("advertises exactly one Codex thread entrypoint", async () => {
   const replies = await runMcpSession(
