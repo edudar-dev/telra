@@ -1,3 +1,5 @@
+import type { Host } from "./daemon/host.ts";
+
 export const UI_RESOURCE_URI = "ui://telra/sidebar.html";
 export const UI_MIME_TYPE = "text/html;profile=mcp-app";
 export const AUX_PANE_TITLE = "Telra";
@@ -322,6 +324,8 @@ export interface WorkerResultPayload {
 }
 
 export interface RuntimeInfo {
+  /** Older daemons predate host selection and belong to Antigravity. */
+  telraHost?: Host;
   transport: "unix" | "tcp";
   socketPath?: string;
   host?: string;

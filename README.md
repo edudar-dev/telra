@@ -494,7 +494,8 @@ requests are not scanned. Dependabot proposes Actions and npm updates weekly.
   | Codex | `$TMPDIR/telra-<uid>-codex` | `%TEMP%\telra-<user>-codex` | `~/.telra-codex` |
 
   The temporary folder defaults to `/tmp` on macOS/Linux. On Windows, `~` means
-  `%USERPROFILE%`. Use distinct override paths for each host.
+  `%USERPROFILE%`. Use distinct override paths for each host. Telra refuses to connect
+  if an override points to a running daemon for another host.
 - `TELRA_RUNTIME_DIR`: Override the runtime directory. Telra
   refuses a directory another user owns, and a `runtime.json` in it that another user
   owns or that is not a regular file; on Windows, owners are checked only outside your

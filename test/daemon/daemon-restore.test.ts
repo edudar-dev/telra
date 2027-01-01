@@ -55,6 +55,9 @@ describe("the daemon's saved workers", () => {
       const antigravity = await ctl("status");
       const codex = await ctl("--host", "codex", "status");
       assert.notEqual(antigravity.pid, codex.pid);
+      const wrongHost = await runCtl(`${legacyRuntime}-codex`, ["status"], env);
+      assert.notEqual(wrongHost.code, 0);
+      assert.match(wrongHost.stderr, /codex.*antigravity/i);
       assert.deepEqual(
         (await ctl("list", "--all")).workers.map((w: { worker_id: string }) => w.worker_id),
         [id],

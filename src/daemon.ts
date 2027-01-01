@@ -15,6 +15,7 @@ import {
   resolveStateDir,
   stateDirs,
 } from "./daemon/file-worker-store.ts";
+import { type Host, parseHost } from "./daemon/host.ts";
 import { IdleTimer, resolveIdleTimeoutMs } from "./daemon/idle-timer.ts";
 import { type OsNotification, showOsNotification } from "./daemon/os-notification.ts";
 import {
@@ -84,6 +85,7 @@ interface DaemonStartupState {
 }
 
 export async function startDaemon(options: DaemonServerOptions = {}): Promise<RunningDaemon> {
+  const telraHost = parseHost(process.env.TELRA_HOST);
   const runtimeDir = options.runtimeDir ?? getRuntimeDir();
   const stateDir = options.stateDir ?? resolveStateDir(runtimeDir);
   // All at once, which leaves the later checks of each with nothing to start.
@@ -112,7 +114,7 @@ export async function startDaemon(options: DaemonServerOptions = {}): Promise<Ru
   try {
     return await startDaemonWithLock(
       options,
-      { runtimeDir, stateDir },
+      { runtimeDir, stateDir, telraHost },
       daemonLock,
       onProcessExit,
       state,
@@ -146,7 +148,7 @@ export async function startDaemon(options: DaemonServerOptions = {}): Promise<Ru
 
 async function startDaemonWithLock(
   options: DaemonServerOptions,
-  { runtimeDir, stateDir }: { runtimeDir: string; stateDir: string },
+  { runtimeDir, stateDir, telraHost }: { runtimeDir: string; stateDir: string; telraHost: Host },
   daemonLock: FileLockHandle,
   onProcessExit: () => void,
   state: DaemonStartupState,
@@ -247,6 +249,7 @@ async function startDaemonWithLock(
     state.serverListening = true;
     state.boundSocket = true;
     info = {
+      telraHost,
       transport: "unix",
       socketPath,
       token,
@@ -272,6 +275,7 @@ async function startDaemonWithLock(
     const addr = server.address();
     const port = addr && typeof addr === "object" ? addr.port : 0;
     info = {
+      telraHost,
       transport: "tcp",
       host: "127.0.0.1",
       port,

@@ -130,7 +130,7 @@ async function main(): Promise<void> {
   }
 
   if (command === "stop-daemon") {
-    const info = readRuntimeInfo(getRuntimeDir({ ...process.env, TELRA_HOST: host }));
+    const info = readRuntimeInfo(getRuntimeDir({ ...process.env, TELRA_HOST: host }), { host });
     if (!info) {
       process.stdout.write(`${JSON.stringify({ ok: true, stopped: false })}\n`);
       return;

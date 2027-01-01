@@ -17,8 +17,8 @@ import type { RuntimeInfo } from "../types.ts";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const LOCK_POLL_INTERVAL_MS = 80;
 
-async function checkExistingDaemon(runtimeDir: string): Promise<RuntimeInfo | null> {
-  const existing = readRuntimeInfo(runtimeDir);
+async function checkExistingDaemon(runtimeDir: string, host: Host): Promise<RuntimeInfo | null> {
+  const existing = readRuntimeInfo(runtimeDir, { host });
   if (!existing) return null;
   const probe = await probeDaemonHealth(existing);
   if (probe.healthy) {
@@ -26,7 +26,7 @@ async function checkExistingDaemon(runtimeDir: string): Promise<RuntimeInfo | nu
   }
   // A daemon removes runtime.json before it stops listening, so the probe can fail
   // because it was shutting down; that one is gone, not unhealthy.
-  if (readRuntimeInfo(runtimeDir)?.token !== existing.token) {
+  if (readRuntimeInfo(runtimeDir, { host })?.token !== existing.token) {
     return null;
   }
   if (probe.errorCode === "EPERM" || probe.errorCode === "EACCES") {
@@ -49,7 +49,7 @@ export async function ensureDaemonRunning(options?: {
 }): Promise<RuntimeInfo> {
   const host = parseHost(options?.host ?? process.env.TELRA_HOST);
   const runtimeDir = options?.runtimeDir ?? getRuntimeDir({ ...process.env, TELRA_HOST: host });
-  const immediate = await checkExistingDaemon(runtimeDir);
+  const immediate = await checkExistingDaemon(runtimeDir, host);
   if (immediate) return immediate;
 
   ensurePrivateDir(runtimeDir);
@@ -60,7 +60,7 @@ export async function ensureDaemonRunning(options?: {
   while (Date.now() < deadline) {
     const startLock = tryAcquireFileLock(startLockPath);
     if (!startLock) {
-      const info = await checkExistingDaemon(runtimeDir);
+      const info = await checkExistingDaemon(runtimeDir, host);
       if (info) return info;
       await new Promise((r) => setTimeout(r, LOCK_POLL_INTERVAL_MS));
       continue;
@@ -68,14 +68,14 @@ export async function ensureDaemonRunning(options?: {
 
     try {
       // Re-check after acquiring the start lock in case another caller just finished starting.
-      const existing = await checkExistingDaemon(runtimeDir);
+      const existing = await checkExistingDaemon(runtimeDir, host);
       if (existing) return existing;
 
       // If a daemon process already holds daemon.lock (e.g., started directly or by a crashed
       // spawner), wait for it to finish writing runtime.json instead of spawning another one.
       if (isLiveLockHeld(daemonLockPath)) {
         while (Date.now() < deadline) {
-          const info = await checkExistingDaemon(runtimeDir);
+          const info = await checkExistingDaemon(runtimeDir, host);
           if (info) return info;
           if (!isLiveLockHeld(daemonLockPath)) break;
           await new Promise((r) => setTimeout(r, LOCK_POLL_INTERVAL_MS));
@@ -126,7 +126,7 @@ export async function ensureDaemonRunning(options?: {
 
       try {
         while (Date.now() < deadline) {
-          const info = await checkExistingDaemon(runtimeDir);
+          const info = await checkExistingDaemon(runtimeDir, host);
           if (info) return info;
           if (childSpawnError) {
             throw childSpawnError;
