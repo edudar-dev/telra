@@ -1,0 +1,31 @@
+/* Host variables take precedence. These defaults also cover the initial paint. */
+:root[data-host="codex"] {
+  --font: var(--font-sans, -apple-system, BlinkMacSystemFont, system-ui, sans-serif);
+  --mono: var(--font-mono, ui-monospace, "SF Mono", Menlo, Consolas, monospace);
+  --text-xs: var(--font-text-xs-size, 12px);
+  --text-sm: var(--font-text-sm-size, 14px);
+  --text-md: var(--font-text-md-size, 15px);
+  --text-md-lh: var(--font-text-md-line-height, 1.55);
+  --accent: var(--color-ring-primary, var(--color-text-info, var(--text-primary)));
+  --code-fg: var(--color-text-code, var(--text-primary));
+}
+
+:root[data-host="codex"] .empty {
+  font-size: var(--text-sm);
+}
+
+:root[data-host="codex"][data-theme="dark"] {
+  --bg-primary-fallback: #212121;
+  --text-primary-fallback: #f5f5f5;
+  --primary-fallback: #f5f5f5;
+  --primary-fg-fallback: #212121;
+  --file-ref-fg-fallback: #8bbcff;
+}
+
+:root[data-host="codex"][data-theme="light"] {
+  --text-primary-fallback: #0d0d0d;
+  --primary-fallback: #0d0d0d;
+  --primary-fg-fallback: #ffffff;
+  --file-ref-fg-fallback: #1558bd;
+  --success-fallback: #167443;
+}

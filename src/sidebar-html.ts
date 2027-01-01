@@ -20,6 +20,7 @@ export const STYLE_FILES = [
   "styles/base/buttons.css",
   "styles/composer/composer-footer.css",
   "styles/base/about.css",
+  "styles/codex.css",
 ] as const;
 
 export const SCRIPT_FILES = [

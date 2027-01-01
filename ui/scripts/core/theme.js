@@ -1,4 +1,6 @@
 const appliedHostStyleKeys = new Set();
+const codexTheme = typeof APP_HOST !== "undefined" && APP_HOST === "codex";
+if (codexTheme) document.documentElement.setAttribute("data-host", "codex");
 let hostThemeExplicit = false;
 
 export const ANTIGRAVITY_PRESET_SEEDS = {
@@ -225,7 +227,7 @@ export function applyHostContext(ctx) {
     || "com.google.antigravity/theme" in ctx;
 
   if (shouldSyncVars) {
-    const seedVars = resolveThemeSeeds(hostContext, activeMode, strongContrast) || {};
+    const seedVars = codexTheme ? {} : resolveThemeSeeds(hostContext, activeMode, strongContrast) || {};
     const hostVars =
       hostContext.styles && hostContext.styles.variables && typeof hostContext.styles.variables === "object"
         ? hostContext.styles.variables
@@ -272,6 +274,7 @@ export function applyHostContext(ctx) {
     }
   }
 
+  if (codexTheme) return;
   ensureWebFonts(
     hostContext.styles && hostContext.styles.variables && typeof hostContext.styles.variables === "object"
       ? hostContext.styles.variables
