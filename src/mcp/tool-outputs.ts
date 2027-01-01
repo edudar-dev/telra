@@ -16,6 +16,8 @@ import {
   type SpawnWorkerResult,
   type WorkerResultPayload,
   type WorkerSummary,
+  type SessionChoice,
+  type SessionChoices,
   BUS_WAIT_REASONS,
   FOLLOW_UP_MODES,
   POST_MESSAGE_DELIVERIES,
@@ -72,11 +74,19 @@ const COMPACT_WORKER = objectOf<CompactWorkerSummary>(
   ["parent_worker_id"],
 );
 
+const CHOICES = listOf(
+  objectOf<SessionChoice>({ value: STRING, name: STRING, group: STRING }, ["group"]),
+);
+
 const PANE_WORKER = objectOf<WorkerSummary>(
   {
     ...(COMPACT_WORKER.properties as Record<keyof CompactWorkerSummary, OutputSchema>),
     cwd: STRING,
     session_id: STRING,
+    config_options: objectOf<SessionChoices>(
+      { model: CHOICES, thought_level: CHOICES, mode: CHOICES },
+      ["model", "thought_level", "mode"],
+    ),
     in_flight_prompts: INTEGER,
     unread_main_messages: INTEGER,
     context_usage: objectOf<ContextUsage>({ used: INTEGER, size: INTEGER }),
@@ -85,7 +95,7 @@ const PANE_WORKER = objectOf<WorkerSummary>(
     created_at: STRING,
     updated_at: STRING,
   },
-  ["parent_worker_id", "context_usage", "error"],
+  ["parent_worker_id", "context_usage", "error", "config_options"],
 );
 
 const CONVERSATION = objectOf<ConversationSummary>({

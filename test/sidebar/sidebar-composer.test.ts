@@ -1,3 +1,4 @@
+import { AGENT_CHOICES } from "../e2e/fixtures.ts";
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { createSidebarHarness } from "../helpers/sidebar-harness.ts";
@@ -18,6 +19,7 @@ describe("sidebar model picker and composer", () => {
               worker_id: "w-1",
               name: "worker-1",
               status: "idle",
+              config_options: AGENT_CHOICES,
               model: "gemini-carbon",
               thought_level: "high",
               mode: "auto",
@@ -43,13 +45,14 @@ describe("sidebar model picker and composer", () => {
       innerHTML: string;
     };
     const modelPopover = harness.elementsById.get("modelPopover") as {
-      children: Array<{ innerHTML?: string }>;
+      children: Array<{ children: Array<{ innerHTML?: string }> }>;
     };
 
     const triggerHtml = String(modelPickerLabel.innerHTML);
-    const popoverRowHtmls = modelPopover.children
+    const popoverRowHtmls = modelPopover.children[0]?.children
       .map((c) => String(c.innerHTML || ""))
       .filter((h) => h.includes("sparkle-icon"));
+    assert.ok(popoverRowHtmls);
     assert.equal(popoverRowHtmls.length, 4, "expected 4 model rows with sparkle icons");
 
     const allSnippets = [triggerHtml, ...popoverRowHtmls];
@@ -97,6 +100,7 @@ describe("sidebar model picker and composer", () => {
               worker_id: "w-1",
               name: "worker-1",
               status: "idle",
+              config_options: AGENT_CHOICES,
               model: "gemini-carbon",
               thought_level: "high",
               mode: "auto",
@@ -134,8 +138,11 @@ describe("sidebar model picker and composer", () => {
     }
     assert.equal(modelPopover.classList.contains("open"), true);
 
-    const modelRows = modelPopover.children.filter((c) => c.innerHTML.includes("sparkle-icon"));
+    const modelRows = modelPopover.children[0]?.children.filter((c) =>
+      c.innerHTML.includes("sparkle-icon"),
+    );
     const flyout = modelPopover.children.find((c) => c.classList.contains("effort-flyout"));
+    assert.ok(modelRows);
     assert.equal(modelRows.length, 4);
     assert.ok(flyout, "expected effort-flyout container");
 
@@ -197,7 +204,7 @@ describe("sidebar model picker and composer", () => {
     for (const fn of modelPickerBtn.listeners.get("click") ?? []) {
       fn({ stopPropagation: () => {} });
     }
-    const kbRows = modelPopover.children.filter((c) =>
+    const kbRows = modelPopover.children[0]?.children.filter((c) =>
       c.innerHTML.includes("sparkle-icon"),
     ) as Array<{
       innerHTML: string;

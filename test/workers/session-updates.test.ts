@@ -56,6 +56,41 @@ function createCallbacks(events: WorkerEvent[]) {
   };
 }
 
+it("replaces picker choices on a session update and keeps the enforced mode", () => {
+  const worker = createWorkerFixture();
+  worker.choices = { model: [{ value: "old", name: "Old" }] };
+  applySessionUpdate(
+    worker,
+    {
+      sessionUpdate: "config_option_update",
+      configOptions: [
+        {
+          id: "mode",
+          type: "select",
+          currentValue: "auto",
+          options: [
+            { value: "auto", name: "Automatic" },
+            { value: "unranked", name: "Unknown" },
+          ],
+        },
+        {
+          id: "thought_level",
+          type: "select",
+          currentValue: "low",
+          options: [{ group: "m", name: "Model", options: [{ value: "low", name: "Quick" }] }],
+        },
+      ],
+    },
+    createCallbacks([]),
+  );
+  assert.deepEqual(worker.choices, {
+    mode: [{ value: "auto", name: "Automatic" }],
+    thought_level: [{ value: "low", name: "Quick", group: "m" }],
+  });
+  assert.equal(worker.thoughtLevel, "low");
+  assert.equal(worker.mode, "accept-edits");
+});
+
 describe("applySessionUpdate tool title preservation", () => {
   it("preserves existing title in toolStates, tool_summary, and events when tool_call_update omits title and name", () => {
     const worker = createWorkerFixture();

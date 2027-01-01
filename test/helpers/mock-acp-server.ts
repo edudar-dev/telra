@@ -162,7 +162,22 @@ rl.on("line", async (line) => {
     send({
       jsonrpc: "2.0",
       id,
-      result: { sessionId },
+      result: {
+        sessionId,
+        ...(process.argv.includes("--choices") && {
+          configOptions: [
+            {
+              id: "model",
+              type: "select",
+              currentValue: "baseline",
+              options: [
+                { value: "baseline", name: "Baseline" },
+                { value: "fast", name: "Fast" },
+              ],
+            },
+          ],
+        }),
+      },
     });
     return;
   }
@@ -190,7 +205,26 @@ rl.on("line", async (line) => {
     send({
       jsonrpc: "2.0",
       id,
-      result: { ok: true, configOrder: session.configOrder },
+      result: {
+        ok: true,
+        configOrder: session.configOrder,
+        ...(value === "fast" && {
+          configOptions: [
+            {
+              id: "model",
+              type: "select",
+              currentValue: "fast",
+              options: [{ value: "fast", name: "Fast" }],
+            },
+            {
+              id: "thought_level",
+              type: "select",
+              currentValue: "short",
+              options: [{ value: "short", name: "Brief" }],
+            },
+          ],
+        }),
+      },
     });
     return;
   }

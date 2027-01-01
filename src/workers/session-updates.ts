@@ -1,3 +1,4 @@
+import { readChoices } from "../acp/session-choices.ts";
 import type { WorkerEvent } from "../types.ts";
 import type { WorkerRecord } from "./worker-record.ts";
 
@@ -12,6 +13,11 @@ export function applySessionUpdate(
   callbacks: SessionUpdateCallbacks,
 ): void {
   const updateType = String(update.sessionUpdate ?? update.type ?? "");
+
+  if (updateType === "config_option_update") {
+    Object.assign(worker, readChoices(update));
+    return;
+  }
 
   if (updateType === "usage_update") {
     const used = update.used;

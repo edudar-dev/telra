@@ -50,6 +50,7 @@ export function toWorkerSummary(
     name: worker.name,
     cwd: worker.cwd,
     session_id: worker.sessionId,
+    ...(worker.choices && { config_options: worker.choices }),
     model: worker.model,
     thought_level: worker.thoughtLevel,
     mode: worker.mode,

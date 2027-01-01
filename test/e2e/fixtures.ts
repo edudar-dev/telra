@@ -1,3 +1,5 @@
+import type { SessionChoices } from "../../src/types.ts";
+
 export const FIXED_NOW = "2026-12-27T12:00:00.000Z";
 export const FIXED_NOW_MS = Date.parse(FIXED_NOW);
 
@@ -6,6 +8,7 @@ function isoOffset(secondsAgo: number): string {
 }
 
 export interface MockWorker {
+  config_options?: SessionChoices;
   worker_id: string;
   parent_worker_id?: string;
   depth?: number;
@@ -97,7 +100,29 @@ export interface MockPollPayload {
   diagnostics?: MockDiagnostics;
 }
 
+export const AGENT_CHOICES: SessionChoices = {
+  model: ["Neon", "Carbon", "Helium", "Hydrogen"].map((name) => ({
+    value: `gemini-${name.toLowerCase()}`,
+    name: `Gemini ${name}`,
+  })),
+  thought_level: ["gemini-neon", "gemini-carbon", "gemini-helium", "gemini-hydrogen"].flatMap(
+    (group) => [
+      { group, value: "low", name: "Low" },
+      { group, value: "medium", name: "Medium" },
+      { group, value: "high", name: "High" },
+      ...(group === "gemini-carbon" ? [] : [{ group, value: "xhigh", name: "Extra High" }]),
+    ],
+  ),
+  mode: [
+    { value: "default", name: "Request Review" },
+    { value: "accept-edits", name: "Accept Edits" },
+    { value: "auto", name: "Auto" },
+    { value: "always-proceed", name: "Turbo" },
+  ],
+};
+
 export const WORKER_AUTH: MockWorker = {
+  config_options: AGENT_CHOICES,
   worker_id: "w-auth-1",
   name: "auth-auditor",
   status: "idle",
@@ -109,6 +134,7 @@ export const WORKER_AUTH: MockWorker = {
 };
 
 export const WORKER_UI: MockWorker = {
+  config_options: AGENT_CHOICES,
   worker_id: "w-ui-2",
   name: "ui-polisher",
   status: "running",
@@ -119,6 +145,7 @@ export const WORKER_UI: MockWorker = {
 };
 
 export const WORKER_DB: MockWorker = {
+  config_options: AGENT_CHOICES,
   worker_id: "w-db-3",
   name: "db-migrator",
   status: "needs_permission",
@@ -129,6 +156,7 @@ export const WORKER_DB: MockWorker = {
 };
 
 export const WORKER_ERR: MockWorker = {
+  config_options: AGENT_CHOICES,
   worker_id: "w-err-4",
   name: "ci-fixer",
   status: "error",

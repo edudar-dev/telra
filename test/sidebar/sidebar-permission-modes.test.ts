@@ -1,3 +1,4 @@
+import { AGENT_CHOICES } from "../e2e/fixtures.ts";
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { assembleSidebarHtml } from "../../src/sidebar-html.ts";
@@ -34,6 +35,7 @@ describe("sidebar permission modes", () => {
               model: "gemini-neon",
               thought_level: "medium",
               mode: "auto",
+              config_options: AGENT_CHOICES,
               last_seq: 1,
             },
           ],
@@ -101,6 +103,7 @@ describe("sidebar permission modes", () => {
               model: "gemini-neon",
               thought_level: "medium",
               mode: "auto",
+              config_options: AGENT_CHOICES,
               last_seq: 1,
             },
           ],

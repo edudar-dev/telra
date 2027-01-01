@@ -5,7 +5,8 @@ function returnFocus(popover, button) {
 
 // The items of a menu itself, not of a submenu nested in it.
 function menuItems(menu) {
-  return Array.from(menu.children || []).filter((el) =>
+  const rows = menu.querySelector?.(".model-rows") ?? menu;
+  return Array.from(rows.children || []).filter((el) =>
     el.getAttribute?.("role")?.startsWith("menuitem"),
   );
 }

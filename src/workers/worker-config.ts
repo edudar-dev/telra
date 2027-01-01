@@ -1,5 +1,6 @@
 // A worker's model, thought level and mode: checking a mode, and applying the three in order.
 
+import { readChoices } from "../acp/session-choices.ts";
 import type { AcpClient } from "../acp/acp-client.ts";
 import { AcpTimeoutError } from "../acp/acp-messages.ts";
 import { createSpawnCancelledError } from "./spawn-cancellation.ts";
@@ -65,7 +66,7 @@ export async function applyOrderedConfig(
       throw createSpawnCancelledError(signal);
     }
     try {
-      await agentProfile.setConfigOption(
+      const response = await agentProfile.setConfigOption(
         acp,
         {
           sessionId: worker.sessionId,
@@ -87,6 +88,7 @@ export async function applyOrderedConfig(
         if (isMorePermissive(worker.mode, value)) worker.permissionRules = [];
         worker.mode = value;
       }
+      Object.assign(worker, readChoices(response));
       activity.appendEvent(worker, {
         type: "config_updated",
         config_key: key,

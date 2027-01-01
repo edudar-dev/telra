@@ -267,6 +267,8 @@ export class WorkerManager extends EventEmitter {
     if (!worker) return;
 
     const update = (params.update ?? params) as Record<string, unknown>;
+    if (update.sessionUpdate === "config_option_update")
+      this.persistence?.workerChanged(worker.workerId);
     applySessionUpdate(worker, update, {
       markPendingSteersApplied: (w) => this.activity.markPendingSteersApplied(w),
       appendEvent: (w, ev) => this.activity.appendEvent(w, ev),

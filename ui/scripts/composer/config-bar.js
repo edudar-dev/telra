@@ -14,23 +14,25 @@ function renderPermPopover(worker) {
   }
   els.permPopover.classList.add("open");
   els.permPickerBtn.setAttribute("aria-expanded", "true");
-  const currentMode = worker.mode || "auto";
+  const currentMode = worker.mode;
+  const modes = permissionModes(worker);
+  const key = JSON.stringify([currentMode, modes]);
   // Rebuilding on every poll would drop keyboard focus.
-  if (state.lastPermPopoverKey === currentMode) return;
-  state.lastPermPopoverKey = currentMode;
+  if (state.lastPermPopoverKey === key) return;
+  state.lastPermPopoverKey = key;
   const hadFocus = els.permPopover.contains?.(document.activeElement);
   els.permPopover.innerHTML = popoverHeader("Local Permissions");
-  for (const opt of PERMISSION_MODES) {
+  for (const opt of modes) {
     const isSelected = currentMode === opt.mode;
     const row = document.createElement("button");
     row.type = "button";
     row.className = "perm-opt" + (isSelected ? " selected" : "");
     row.innerHTML = `
       <span class="perm-opt-left">
-        ${opt.icon}
+        ${opt.icon ?? ""}
         <span class="perm-opt-text">
           <span class="perm-opt-title">${escapeHtml(opt.label)}</span>
-          <span class="perm-opt-desc">${escapeHtml(opt.desc)}</span>
+          <span class="perm-opt-desc">${escapeHtml(opt.desc ?? "")}</span>
         </span>
       </span>
       <span class="perm-opt-check">${isSelected ? CHECK_SVG : ""}</span>
@@ -97,8 +99,13 @@ function renderConfigBar(worker) {
     return;
   }
   els.configBar.style.display = "flex";
-  const meta = findModelMeta(worker.model);
-  const effortLabel = formatEffort(worker.thought_level || meta.defaultEffort);
+  const models = sessionModels(worker);
+  const meta = models.find((m) => m.id === worker.model) ?? { name: worker.model || "Model" };
+  const efforts = modelEfforts(worker, worker.model);
+  const effortLabel = efforts.find((e) => e.value === worker.thought_level)?.name ?? "";
+  const modelLabel = [meta.name, effortLabel].filter(Boolean).join(" ");
+  els.modelPickerBtn.disabled = !models.length && !efforts.length;
+  if (els.modelPickerBtn.disabled) closePicker();
   const modelNameHtml = meta.name.startsWith("Gemini ")
     ? `<span class="model-vendor">Gemini </span>${escapeHtml(meta.name.slice("Gemini ".length))}`
     : escapeHtml(meta.name);
@@ -106,10 +113,13 @@ function renderConfigBar(worker) {
   els.modelPickerLabel.style.display = "inline-flex";
   els.modelPickerLabel.style.alignItems = "center";
   els.modelPickerLabel.style.gap = "6px";
-  els.modelPickerBtn.setAttribute("aria-label", `${meta.name} ${effortLabel}`);
-  els.modelPickerBtn.title = `${meta.name} ${effortLabel}`;
-  const permMeta = findPermMeta(worker.mode || "auto");
-  els.permPickerLabel.innerHTML = `${permMeta.smIcon}<span class="perm-label-text">${escapeHtml(permMeta.label)}</span>`;
+  els.modelPickerBtn.setAttribute("aria-label", modelLabel);
+  els.modelPickerBtn.title = modelLabel;
+  const modes = permissionModes(worker);
+  const permMeta = modes.find((p) => p.mode === worker.mode) ?? { label: "Local Permissions" };
+  els.permPickerBtn.style.display = modes.length ? "" : "none";
+  if (!modes.length) closePermPicker();
+  els.permPickerLabel.innerHTML = `${permMeta.smIcon ?? ""}<span class="perm-label-text">${escapeHtml(permMeta.label)}</span>`;
   els.permPickerLabel.style.display = "inline-flex";
   els.permPickerLabel.style.alignItems = "center";
   els.permPickerLabel.style.gap = "5px";

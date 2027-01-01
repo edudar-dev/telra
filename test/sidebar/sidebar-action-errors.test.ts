@@ -1,3 +1,4 @@
+import { AGENT_CHOICES } from "../e2e/fixtures.ts";
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { createSidebarHarness } from "../helpers/sidebar-harness.ts";
@@ -113,6 +114,7 @@ describe("sidebar failed composer and worker actions", () => {
           name: "implementer",
           status: "needs_permission",
           mode: "auto",
+          config_options: AGENT_CHOICES,
           last_seq: 2,
         },
       ],

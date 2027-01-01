@@ -121,6 +121,9 @@ plugin to mark a conversation, so watch for the notification or the sidebar.
 
 Inline permission request, model and thinking-effort picker, and the About dialog.
 
+Each worker's pickers use the names and choices its agent reports for that session. If the
+agent omits the current model from its choices, the sidebar displays the model ID.
+
 ## Architecture
 
 1. **Local Worker Daemon (`src/daemon.ts`):** Auto-started on demand, listening on a
