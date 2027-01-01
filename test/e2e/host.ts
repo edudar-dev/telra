@@ -10,13 +10,11 @@ import {
 // Pinned so screenshots do not depend on the package version or on the commit being tagged.
 export const SIDEBAR_VERSION = "0.1.0-dev";
 
-const SIDEBAR_HTML = assembleSidebarHtml(undefined, {
-  buildInfo: {
-    version: SIDEBAR_VERSION,
-    buildId: "f0b953c",
-    buildDate: "2026-12-27T11:30:00.000Z",
-  },
-});
+const buildInfo = {
+  version: SIDEBAR_VERSION,
+  buildId: "f0b953c",
+  buildDate: "2026-12-27T11:30:00.000Z",
+};
 
 export const HOST_URL = "http://telra.test/host";
 export const SIDEBAR_URL = "http://telra.test/sidebar.html";
@@ -35,6 +33,7 @@ export interface ToolCallResponse {
 }
 
 export interface MountSidebarOptions {
+  host?: "codex" | "antigravity";
   hostCapabilities?: Record<string, unknown>;
   hostContext?: Record<string, unknown>;
   /** How the host answers `ui/initialize`; anything but "ok" never reaches polling. */
@@ -139,7 +138,7 @@ function buildHostHtml(
       if (msg.method === "tools/call" && msg.id !== undefined) {
         const name = msg.params && msg.params.name;
         const args = (msg.params && msg.params.arguments) || {};
-        const isPoll = name === "poll_events";
+        const isPoll = name === "poll_events" || name === "list_workers";
         if (isPoll) window.__pendingPolls += 1;
         try {
           const result = await window.__bridgeToolCall(name, args);
@@ -235,7 +234,7 @@ export async function mountSidebar(
       await route.fulfill({
         status: 200,
         contentType: "text/html; charset=utf-8",
-        body: SIDEBAR_HTML,
+        body: assembleSidebarHtml(undefined, { buildInfo, host: options.host }),
       });
       return;
     }
@@ -263,7 +262,7 @@ export async function mountSidebar(
         const overridden = await customToolHandler(name, args);
         if (overridden !== undefined) return overridden;
       }
-      if (name === "poll_events") {
+      if (name === "poll_events" || name === "list_workers") {
         const payload = typeof pollHandler === "function" ? pollHandler(args) : pollHandler;
         return { structuredContent: payload as unknown as Record<string, unknown> };
       }

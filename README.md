@@ -201,6 +201,8 @@ The Codex plugin in this checkout uses `_meta.threadId` for both model and sideb
 It requires that ID on every call. The plugin registers a Telra side panel entry for the
 current thread. A new chat has a temporary ID until its first message. The sidebar uses
 `list_workers` because Codex can omit the UI extension required by `poll_events`.
+The Codex sidebar uses host theme variables when supplied and falls back to system fonts
+and a neutral light or dark palette. It follows theme changes while the tab is open.
 Worker launches and desktop verification of opening and reopening the tab with the saved
 thread ID await [#348](https://github.com/edudar-dev/telra/issues/348).
 
