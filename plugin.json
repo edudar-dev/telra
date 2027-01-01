@@ -1,7 +1,7 @@
 {
   "name": "telra",
   "displayName": "Telra",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Spawn agy acp worker sessions with exact model, thought_level, and mode settings, and monitor, approve permissions, and steer running workers mid-turn in a persistent aux_pane sidebar.",
   "logo": "assets/logo.svg",
   "author": {
