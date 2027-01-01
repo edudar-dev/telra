@@ -62,7 +62,7 @@
 }
 
 :root[data-host="codex"] .stream {
-  gap: 12px;
+  --stream-gap: 12px;
   padding-block: 18px;
 }
 
@@ -105,7 +105,6 @@
 }
 
 :root[data-host="codex"] .perm-choice[aria-checked="true"] {
-  border-color: var(--border-primary);
   background: var(--bg-secondary);
 }
 
@@ -125,6 +124,11 @@
 
 :root[data-host="codex"] .composer:focus-within {
   border-color: var(--ring-primary);
+}
+
+:root[data-host="codex"] .composer:has(textarea:focus-visible) {
+  outline: 2px solid var(--text-primary);
+  outline-offset: 2px;
 }
 
 :root[data-host="codex"] .composer-icon-btn {

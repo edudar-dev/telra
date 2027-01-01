@@ -52,6 +52,7 @@ test("Codex follows host tokens and theme changes in the same tab", async ({ pag
 
 const worker = {
   ...WORKER_AUTH,
+  mode: "default" as const,
   name: "auth",
   model: "gpt-5",
   config_options: {
@@ -120,24 +121,26 @@ for (const theme of ["light", "dark"]) {
   });
 }
 
+const approval = {
+  host: "codex" as const,
+  hostContext: {
+    theme: "dark",
+    contrast: "high",
+    conversationId: "conv-test-1",
+    styles: visualStyles,
+  },
+  initialPoll: makePollPayload({
+    workers: [{ ...WORKER_DB, model: "gpt-5", config_options: worker.config_options }],
+    active_worker_id: WORKER_DB.worker_id,
+    events: PERMISSION_EVENTS,
+    pending_permissions: PENDING_PERMISSIONS,
+    next_seq: 7,
+  }),
+};
+
 test("Codex approval in a narrow, high contrast panel", async ({ page }) => {
   await page.setViewportSize({ width: 300, height: 800 });
-  const harness = await mountSidebar(page, {
-    host: "codex",
-    hostContext: {
-      theme: "dark",
-      contrast: "high",
-      conversationId: "conv-test-1",
-      styles: visualStyles,
-    },
-    initialPoll: makePollPayload({
-      workers: [{ ...WORKER_DB, model: "gpt-5", config_options: worker.config_options }],
-      active_worker_id: WORKER_DB.worker_id,
-      events: PERMISSION_EVENTS,
-      pending_permissions: PENDING_PERMISSIONS,
-      next_seq: 7,
-    }),
-  });
+  const harness = await mountSidebar(page, approval);
   const frame = harness.frame;
   await expect(frame.locator(".perm-card")).toBeVisible();
   await expect(frame.locator(".msg-card.user")).toBeInViewport({ ratio: 1 });
@@ -152,5 +155,66 @@ test("Codex approval in a narrow, high contrast panel", async ({ page }) => {
     );
   expect(overflow).toEqual([]);
   await expect(page).toHaveScreenshot("codex-approval-contrast.png");
+  harness.assertHealthy();
+});
+
+test("forced colors distinguish the selected choice after focus moves", async ({ page }) => {
+  await page.emulateMedia({ forcedColors: "active" });
+  const harness = await mountSidebar(page, approval);
+  const choices = harness.frame.locator(".perm-choice");
+  for (const index of [1, 0]) {
+    await choices.nth(index).focus();
+    await page.keyboard.press("Space");
+    await harness.frame.locator(".perm-submit-btn").focus();
+    await expect(choices.nth(index)).toHaveAttribute("aria-checked", "true");
+    const borders = await choices.evaluateAll((elements) =>
+      elements.map((el) => getComputedStyle(el).borderColor),
+    );
+    expect(borders[0]).not.toEqual(borders[1]);
+  }
+  harness.assertHealthy();
+});
+
+for (const source of ["host", "browser"]) {
+  test(`composer focus stays visible with ${source} contrast`, async ({ page }) => {
+    if (source === "browser") await page.emulateMedia({ contrast: "more" });
+    const harness = await mountSidebar(page, {
+      host: "codex",
+      hostContext: { theme: "dark", contrast: source === "host" ? "high" : "normal" },
+      initialPoll: makePollPayload({ workers: [worker], active_worker_id: worker.worker_id }),
+    });
+    const composer = harness.frame.locator(".composer");
+    await expect(composer).toHaveCSS("outline-style", "none");
+    await harness.frame.locator("#promptInput").focus();
+    await expect(composer).toHaveCSS("outline-style", "solid");
+    harness.assertHealthy();
+  });
+}
+
+test("the last frame of an approval notice closes the entire stream gap", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  const pending = PENDING_PERMISSIONS[0];
+  if (!pending) throw new Error("Missing approval fixture");
+  const harness = await mountSidebar(page, {
+    ...approval,
+    initialPoll: {
+      ...approval.initialPoll,
+      pending_permissions: [pending, { ...pending, request_id: "second", tool_call_id: "second" }],
+    },
+  });
+  await harness.frame.locator(".perm-submit-btn").first().click();
+  const notice = harness.frame.locator(".perm-notice");
+  await expect(notice).toBeVisible();
+  const remaining = await notice.evaluate((el) => {
+    const animation = el.getAnimations()[0];
+    if (!animation?.effect || !el.parentElement) throw new Error("Missing notice animation");
+    animation.pause();
+    animation.currentTime = animation.effect.getComputedTiming().endTime ?? null;
+    return (
+      parseFloat(getComputedStyle(el).marginTop) +
+      parseFloat(getComputedStyle(el.parentElement).rowGap)
+    );
+  });
+  expect(remaining).toBe(0);
   harness.assertHealthy();
 });

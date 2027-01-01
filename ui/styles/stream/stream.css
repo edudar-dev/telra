@@ -9,7 +9,8 @@
   padding: 12px 14px 16px;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  --stream-gap: 6px;
+  gap: var(--stream-gap);
 }
 
 :root[data-conversation-width] .stream {
