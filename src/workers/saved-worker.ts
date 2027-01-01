@@ -15,6 +15,7 @@ export function savedWorkerOf(worker: WorkerRecord): SavedWorker {
     sessionId: worker.sessionId,
     ...(worker.busServerName ? { busServerName: worker.busServerName } : {}),
     model: worker.model,
+    ...(worker.choices && { choices: worker.choices }),
     thoughtLevel: worker.thoughtLevel,
     mode: worker.mode,
     status: worker.status,

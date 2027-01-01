@@ -4,6 +4,7 @@ import type {
   ContextUsage,
   MainInboxMessage,
   PermissionOption,
+  SessionChoices,
   WorkerEvent,
   WorkerStatus,
 } from "../types.ts";
@@ -29,6 +30,7 @@ export interface SavedWorker {
   sessionId: string;
   busServerName?: string;
   model: string;
+  choices?: SessionChoices;
   thoughtLevel: string;
   mode: string;
   status: WorkerStatus;

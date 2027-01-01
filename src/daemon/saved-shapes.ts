@@ -1,5 +1,6 @@
 // Checking what was read from disk, which an older or newer build may have written.
 
+import { agentProfile } from "../acp/agent-profile.ts";
 import type { WorkerEvent } from "../types.ts";
 import type { SavedInbox, SavedWorker } from "../workers/worker-store.ts";
 
@@ -17,10 +18,30 @@ function hasArrays(value: Fields, keys: readonly string[]): boolean {
   return keys.every((key) => Array.isArray(value[key]));
 }
 
+function validChoices(value: unknown): boolean {
+  return (
+    isObject(value) &&
+    agentProfile.configOrder.every((key) => {
+      const options = value[key];
+      return (
+        options === undefined ||
+        (Array.isArray(options) &&
+          options.every(
+            (option) =>
+              isObject(option) &&
+              hasTypes(option, "string", ["value", "name"]) &&
+              (option.group === undefined || typeof option.group === "string"),
+          ))
+      );
+    })
+  );
+}
+
 /** Throws unless `value` has every field a worker is restored from. */
 export function checkedWorker(value: unknown): SavedWorker {
   const valid =
     isObject(value) &&
+    (value.choices === undefined || validChoices(value.choices)) &&
     hasTypes(value, "string", [
       "workerId",
       "conversationId",
