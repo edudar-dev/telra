@@ -45,7 +45,7 @@ export function planSpawn(limits: SpawnLimits, input: SpawnWorkerInput): SpawnPl
   let conversationId = normalizeConversationId(input.conversation_id);
   const requestedMode = validateWorkerMode(input.mode);
   let cwd = input.cwd?.trim() || process.cwd();
-  let effectiveMode: WorkerMode = requestedMode ?? agentProfile.defaultMode;
+  let effectiveMode: WorkerMode = requestedMode ?? agentProfile().defaultMode;
 
   const rawAgent = typeof input.agent === "string" ? input.agent.trim() : "";
   const role = rawAgent ? loadAgentRole(rawAgent, limits.agentsDir) : null;

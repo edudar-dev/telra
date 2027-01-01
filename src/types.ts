@@ -379,7 +379,7 @@ export function extractOrderedConfigEntries(
   input: WorkerConfigInput,
 ): Array<[ConfigOptionKey, string]> {
   const ordered: Array<[ConfigOptionKey, string]> = [];
-  for (const key of agentProfile.configOrder) {
+  for (const key of agentProfile().configOrder) {
     const val = input[key];
     if (typeof val === "string" && val.trim().length > 0) {
       ordered.push([key, val.trim()]);

@@ -4,13 +4,15 @@
 import fs from "node:fs";
 import path from "node:path";
 import { agentProfile } from "../acp/agent-profile.ts";
-import { WorkerError, type WorkerMode } from "../types.ts";
+import { WorkerError } from "../types.ts";
 import type { WorkerRecord } from "./worker-record.ts";
 
 export function getModePermissiveness(mode: string): number | undefined {
-  return Object.hasOwn(agentProfile.modeRanks, mode)
-    ? agentProfile.modeRanks[mode as WorkerMode]
-    : undefined;
+  const profile = agentProfile();
+  const ranks: Record<string, number> = profile.modeRanks;
+  if (Object.hasOwn(ranks, mode)) return ranks[mode];
+  // An unfamiliar Codex preset can never grant a child more than read-only access.
+  return profile.defaultMode === "read-only" ? ranks["read-only"] : undefined;
 }
 
 /** Answers yes when either mode is unknown, so that callers refuse. */

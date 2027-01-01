@@ -56,7 +56,7 @@ export const TELRA_BUS_TOOLS: ToolDefinition[] = [
       properties: {
         agent: {
           type: "string",
-          description: `Optional agent role name resolved from <TELRA_AGENTS_DIR|~/${agentProfile.roleDirectory}>/<agent>.md (frontmatter stripped and prepended to the initial prompt).`,
+          description: `Optional agent role name resolved from <TELRA_AGENTS_DIR|~/${agentProfile().roleDirectory}>/<agent>.md (frontmatter stripped and prepended to the initial prompt).`,
         },
         name: {
           type: "string",
@@ -80,7 +80,7 @@ export const TELRA_BUS_TOOLS: ToolDefinition[] = [
         },
         mode: {
           type: "string",
-          enum: [...agentProfile.modes],
+          enum: [...agentProfile().modes],
           description:
             "Execution mode (applied third). Defaults to the caller's mode and cannot be more permissive than the caller's mode.",
         },

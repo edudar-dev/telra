@@ -1,4 +1,6 @@
 import fs from "node:fs";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
 import path from "node:path";
 import { agentProfile } from "./agent-profile.ts";
 
@@ -104,10 +106,35 @@ export function agentEnvironment(
   env: NodeJS.ProcessEnv,
   platform: NodeJS.Platform = process.platform,
 ): NodeJS.ProcessEnv {
+  const { daemonOnlyVariables } = agentProfile();
   return Object.fromEntries(
     Object.entries(env).filter(
-      ([name]) =>
-        !agentProfile.daemonOnlyVariables.has(platform === "win32" ? name.toUpperCase() : name),
+      ([name]) => !daemonOnlyVariables.has(platform === "win32" ? name.toUpperCase() : name),
     ),
   );
+}
+
+const LOGIN_STATUS_TIMEOUT_MS = 10_000;
+
+/** The adapter embeds Codex core. Check the installed CLI and its login without
+ * reading credentials or starting an interactive sign-in. */
+export async function checkCodexLogin(env: NodeJS.ProcessEnv, cwd?: string) {
+  const target = resolveSpawnCommand("codex", ["login", "status"], { env });
+  try {
+    await promisify(execFile)(target.command, target.args, {
+      env,
+      cwd,
+      timeout: LOGIN_STATUS_TIMEOUT_MS,
+      windowsHide: true,
+      windowsVerbatimArguments: target.windowsVerbatimArguments,
+    });
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code === "ENOENT") {
+      throw new Error("Install the Codex CLI and put codex on PATH to run Codex workers.");
+    }
+    throw new Error(
+      "Cannot verify Codex login. Run codex login status and sign in with codex login.",
+    );
+  }
 }

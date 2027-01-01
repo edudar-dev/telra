@@ -11,8 +11,8 @@ import {
   type JsonRpcResponse,
 } from "./acp-messages.ts";
 import { agentProfile } from "./agent-profile.ts";
+import { agentEnvironment, checkCodexLogin, resolveSpawnCommand } from "./agent-process.ts";
 import { parseHost } from "../daemon/host.ts";
-import { agentEnvironment, resolveSpawnCommand } from "./agent-process.ts";
 import { DEFAULT_ACP_REQUEST_TIMEOUT_MS } from "../types.ts";
 import { VERSION } from "../version.ts";
 
@@ -80,12 +80,14 @@ export class AcpClient {
     }
 
     this.closed = false;
-    const { command, args } = agentProfile.command(
-      parseHost(process.env.TELRA_HOST),
-      this.options,
-      process.env,
-    );
+    const host = parseHost(process.env.TELRA_HOST);
+    const { command, args } = agentProfile(host).command(this.options, process.env);
     const env = agentEnvironment(this.options.env ?? process.env);
+    const checkCodex = host === "codex" && !this.options.command;
+    if (checkCodex) {
+      await checkCodexLogin(env, this.options.cwd);
+      if (this.closed) throw new Error("ACP client closed");
+    }
     const target = resolveSpawnCommand(command, args, { env });
     const proc = spawn(target.command, target.args, {
       stdio: ["pipe", "pipe", "pipe"],
@@ -123,7 +125,15 @@ export class AcpClient {
     });
 
     proc.on("error", (err) => {
-      this.rejectPendingForProcess(proc, err);
+      const missingAdapter = checkCodex && (err as NodeJS.ErrnoException).code === "ENOENT";
+      this.rejectPendingForProcess(
+        proc,
+        missingAdapter
+          ? new Error(
+              "Install @zed-industries/codex-acp and put codex-acp on PATH to run Codex workers.",
+            )
+          : err,
+      );
       if (this.proc === proc && proc.pid === undefined) {
         this.initialized = false;
         this.startPromise = null;

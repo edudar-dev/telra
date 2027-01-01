@@ -1,5 +1,5 @@
 // The worker CLI's conventions. Host integration and ACP transport live separately.
-import type { Host } from "../daemon/host.ts";
+import { type Host, parseHost } from "../daemon/host.ts";
 import type { AcpClient } from "./acp-client.ts";
 import type { AcpClientOptions, AcpRequestOptions } from "./acp-messages.ts";
 
@@ -7,9 +7,9 @@ export const CONFIG_OPTION_ORDER = ["model", "thought_level", "mode"] as const;
 export type ConfigOptionKey = (typeof CONFIG_OPTION_ORDER)[number];
 
 export const VALID_MODES = ["default", "accept-edits", "auto", "always-proceed", "plan"] as const;
-export type WorkerMode = (typeof VALID_MODES)[number];
+export type WorkerMode = (typeof VALID_MODES)[number] | "read-only" | "full-access";
 
-const MODE_PERMISSIVENESS: Record<WorkerMode, number> = {
+const MODE_PERMISSIVENESS = {
   plan: 0,
   default: 1,
   "accept-edits": 2,
@@ -28,17 +28,19 @@ const DAEMON_ONLY_VARIABLES = new Set([
   "ANTIGRAVITY_CONVERSATION_ID",
 ]);
 
-export const agentProfile = {
+const antigravity = {
   roleDirectory: ".gemini/config/agents",
   daemonOnlyVariables: DAEMON_ONLY_VARIABLES,
   defaultMode: DEFAULT_WORKER_MODE,
   modeRanks: MODE_PERMISSIVENESS,
   modes: VALID_MODES,
   configOrder: CONFIG_OPTION_ORDER,
+  configId(key: ConfigOptionKey): string {
+    return key;
+  },
 
   /** Resolve the worker executable and arguments for the daemon's host. */
-  command(host: Host, options: AcpClientOptions, env: NodeJS.ProcessEnv) {
-    if (host !== "antigravity") throw new Error(`No worker profile for ${host}`);
+  command(options: AcpClientOptions, env: NodeJS.ProcessEnv) {
     const command = options.command ?? env.AGY_ACP_BIN ?? "agy";
     if (options.args) return { command, args: [...options.args] };
     const args = ["acp"];
@@ -47,14 +49,14 @@ export const agentProfile = {
     return { command, args };
   },
 
-  /** The CLI uses the same option IDs as Telra's public configuration keys. */
+  /** Translate Telra's public key to the selected CLI's option ID. */
   setConfigOption(
     acp: AcpClient,
     params: { sessionId: string; key: ConfigOptionKey; value: string },
     options?: AcpRequestOptions,
   ) {
     return acp.setConfigOption(
-      { sessionId: params.sessionId, configId: params.key, value: params.value },
+      { sessionId: params.sessionId, configId: this.configId(params.key), value: params.value },
       options,
     );
   },
@@ -76,5 +78,46 @@ export const agentProfile = {
       return { kind: "command" as const, command: input.CommandLine, cwd: input.Cwd };
     }
     return undefined;
+  },
+};
+
+/** Select the worker CLI for this host. */
+export function agentProfile(host: Host = parseHost(process.env.TELRA_HOST)) {
+  return host === "codex" ? codex : antigravity;
+}
+
+const codex = {
+  ...antigravity,
+  roleDirectory: ".telra/agents",
+  daemonOnlyVariables: new Set([
+    ...DAEMON_ONLY_VARIABLES,
+    "CODEX_THREAD_ID",
+    "CODEX_SESSION_ID",
+    "CODEX_TOOL_CALL_ID",
+    "CODEX_MCP_PARENT_PID",
+    "CODEX_MCP_PARENT_BINDING",
+    "CODEX_APP_TOOLS_PIPE_PATH",
+    "CODEX_INTERNAL_ORIGINATOR_OVERRIDE",
+    "TELRA_RUNTIME_DIR",
+    "TELRA_STATE_DIR",
+    "TELRA_HOST",
+  ]),
+  modes: ["read-only", "auto", "full-access"] as const,
+  modeRanks: { "read-only": 0, auto: 1, "full-access": 2 },
+  defaultMode: "read-only" as const,
+
+  configId(key: ConfigOptionKey) {
+    return key === "thought_level" ? "reasoning_effort" : key;
+  },
+
+  command(options: AcpClientOptions) {
+    // Disable plugin discovery and nested native agents. The worker's own bus
+    // is supplied separately in session/new and session/resume.
+    return {
+      command: options.command ?? "codex-acp",
+      args: options.args
+        ? [...options.args]
+        : ["-c", "features.plugins=false", "-c", "features.multi_agent=false"],
+    };
   },
 };
