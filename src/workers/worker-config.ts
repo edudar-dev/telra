@@ -10,7 +10,8 @@ import {
   type WorkerMode,
 } from "../types.ts";
 import type { WorkerActivity } from "./worker-activity.ts";
-import { getModePermissiveness, isMorePermissive, MODE_PERMISSIVENESS } from "./worker-limits.ts";
+import { agentProfile, MODE_PERMISSIVENESS } from "../acp/agent-profile.ts";
+import { getModePermissiveness, isMorePermissive } from "./worker-limits.ts";
 import type { WorkerRecord } from "./worker-record.ts";
 import type { WorkerRegistry } from "./worker-registry.ts";
 
@@ -64,10 +65,11 @@ export async function applyOrderedConfig(
       throw createSpawnCancelledError(signal);
     }
     try {
-      await acp.setConfigOption(
+      await agentProfile.setConfigOption(
+        acp,
         {
           sessionId: worker.sessionId,
-          configId: key,
+          key,
           value,
         },
         signal ? { signal } : undefined,

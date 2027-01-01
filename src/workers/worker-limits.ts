@@ -3,16 +3,10 @@
 
 import fs from "node:fs";
 import path from "node:path";
+import { MODE_PERMISSIVENESS } from "../acp/agent-profile.ts";
 import { WorkerError, type WorkerMode } from "../types.ts";
 import type { WorkerRecord } from "./worker-record.ts";
 
-export const MODE_PERMISSIVENESS: Record<WorkerMode, number> = {
-  plan: 0,
-  default: 1,
-  "accept-edits": 2,
-  auto: 3,
-  "always-proceed": 4,
-};
 
 export function getModePermissiveness(mode: string): number | undefined {
   return Object.hasOwn(MODE_PERMISSIVENESS, mode)

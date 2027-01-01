@@ -1,5 +1,6 @@
 // What a requested spawn may be: its parent, depth, mode and directory. Starts no process.
 
+import { DEFAULT_WORKER_MODE } from "../acp/agent-profile.ts";
 import { loadAgentRole } from "./agent-roles.ts";
 import {
   DEFAULT_MAX_SPAWN_DEPTH,
@@ -44,7 +45,7 @@ export function planSpawn(limits: SpawnLimits, input: SpawnWorkerInput): SpawnPl
   let conversationId = normalizeConversationId(input.conversation_id);
   const requestedMode = validateWorkerMode(input.mode);
   let cwd = input.cwd?.trim() || process.cwd();
-  let effectiveMode: WorkerMode = requestedMode ?? "auto";
+  let effectiveMode: WorkerMode = requestedMode ?? DEFAULT_WORKER_MODE;
 
   const rawAgent = typeof input.agent === "string" ? input.agent.trim() : "";
   const role = rawAgent ? loadAgentRole(rawAgent, limits.agentsDir) : null;
