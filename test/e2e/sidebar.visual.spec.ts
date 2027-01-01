@@ -18,7 +18,7 @@ import { mountSidebar } from "./host.ts";
 test.describe("Telra sidebar visuals", () => {
   for (const { initialize, message } of [
     { initialize: "pending", message: "Connecting…" },
-    { initialize: "error", message: "Couldn't connect to Antigravity" },
+    { initialize: "error", message: "Couldn't connect to the app" },
   ] as const) {
     test(`initialization ${initialize}`, async ({ page }) => {
       const harness = await mountSidebar(page, {

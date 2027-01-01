@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "workers": {
+      "command": "./bin/telra-mcp",
+      "cwd": ".",
+      "env": { "TELRA_HOST": "codex" }
+    }
+  }
+}

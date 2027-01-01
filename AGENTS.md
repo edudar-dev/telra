@@ -30,7 +30,8 @@ and instructs end users' Antigravity sessions.
 - **Self-contained sidebar**: `ui/` has no bundler or dependencies, and each assembled
   `<script>` must parse with `new Function`. To see `ui/` edits in Antigravity, restart
   `telra_workers`; it snapshots the assets at startup.
-- **One version** across `package.json`, `package-lock.json` and `plugin.json`.
+- **One version** across `package.json`, `package-lock.json`, `plugin.json` and
+  `.codex-plugin/plugin.json`.
 
 ## Protocol and security invariants
 

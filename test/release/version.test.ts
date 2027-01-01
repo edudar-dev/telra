@@ -27,6 +27,8 @@ function makeRoot(versions: { pkg: string; plugin: string; lock: string }): stri
     fs.writeFileSync(path.join(dir, name), JSON.stringify(value));
   write("package.json", { version: versions.pkg });
   write("plugin.json", { version: versions.plugin });
+  fs.mkdirSync(path.join(dir, ".codex-plugin"));
+  write(".codex-plugin/plugin.json", { version: versions.plugin });
   write("package-lock.json", {
     version: versions.lock,
     packages: { "": { version: versions.lock } },
@@ -361,7 +363,8 @@ describe("release version", () => {
   it("reports each file and tag that disagrees", () => {
     const root = makeRoot({ pkg: "1.2.3", plugin: "1.2.2", lock: "1.2.1" });
     const mismatches = findVersionMismatches(root, "v1.3.0");
-    assert.equal(mismatches.length, 4);
+    assert.equal(mismatches.length, 5);
+    assert.match(mismatches.join("\n"), /\.codex-plugin\/plugin\.json.*1\.2\.2/);
     assert.match(mismatches.join("\n"), /plugin\.json.*1\.2\.2/);
     assert.match(mismatches.join("\n"), /package-lock\.json.*1\.2\.1/);
     assert.match(mismatches.join("\n"), /v1\.3\.0/);

@@ -1,4 +1,5 @@
 import { agentProfile } from "../acp/agent-profile.ts";
+import type { Host } from "../daemon/host.ts";
 import type { ClientAccess } from "./client-access.ts";
 import { indexToolsByName, type JsonSchemaProperty, type ToolDefinition } from "./mcp-schema.ts";
 import {
@@ -48,15 +49,14 @@ export const SIDEBAR_RESOURCE_META = {
 
 export const CONVERSATION_ID_PROP: JsonSchemaProperty = {
   type: "string",
-  description:
-    "Main agent conversation/session ID that owns this worker. Auto-injected by the Telra PreToolUse hook when omitted.",
+  description: "Conversation ID for this worker. The calling conversation takes precedence.",
 };
 
 export const TOOLS: ToolDefinition[] = [
   {
     name: "spawn_worker",
     title: "Spawn Worker",
-    description: `Spawn an isolated ${agentProfile.name} worker session tied to the current conversation with optional agent role loading and exact model, thought_level (effort), and mode settings. Non-blocking; returns { worker_id, name, conversation_id, session_id, status, warnings } and opens/refreshes the Telra aux_pane sidebar. In the prompt, ask the worker to send its final handoff and blockers with post_message(recipient="main") (preferred) or @main outside code blocks and backticks: either wakes a running telra-ctl wait, or else an open Telra sidebar forwards it to the main chat.`,
+    description: `Spawn an isolated worker session tied to the current conversation with optional agent role loading and exact model, thought_level (effort), and mode settings. Non-blocking; returns { worker_id, name, conversation_id, session_id, status, warnings } and opens/refreshes the Telra sidebar. In the prompt, ask the worker to send its final handoff and blockers with post_message(recipient="main") (preferred) or @main outside code blocks and backticks: either wakes a running telra-ctl wait, or else an open Telra sidebar forwards it to the main chat.`,
     annotations: DRIVES_AGENT,
     outputSchema: SPAWN_OR_PANE_OUTPUT,
     inputSchema: {
@@ -172,7 +172,7 @@ export const TOOLS: ToolDefinition[] = [
     name: "open_workers_pane",
     title: "Telra",
     description:
-      "Open or focus the persistent Telra aux_pane sidebar for the current conversation without spawning a worker.",
+      "Open or focus the Telra sidebar for the current conversation without spawning a worker.",
     annotations: {
       readOnlyHint: false,
       destructiveHint: false,
@@ -352,16 +352,29 @@ export const TOOLS: ToolDefinition[] = [
   },
 ];
 
-const MODEL_TOOLS = TOOLS.filter((tool) => tool._meta !== APP_ONLY_META);
+const CODEX_TOOLS = TOOLS.map((tool) => {
+  if (tool.name === "open_workers_pane") {
+    return {
+      ...tool,
+      _meta: { ui: PANE_META.ui, "openai/ui": { entrypoints: [{ type: "thread" }] } },
+    };
+  }
+  if (tool.name === "spawn_worker") {
+    return { ...tool, description: "Worker launches are unavailable in Codex.", _meta: undefined };
+  }
+  return tool;
+});
 
 export const TOOLS_BY_NAME = indexToolsByName(TOOLS);
 
-export function toolsFor(access: ClientAccess): ToolDefinition[] {
+/** Select the host's pane entrypoints without changing tool visibility. */
+export function toolsFor(access: ClientAccess, host: Host = "antigravity"): ToolDefinition[] {
+  const tools = host === "codex" ? CODEX_TOOLS : TOOLS;
   switch (access) {
     case "sidebar-host":
-      return TOOLS;
+      return tools;
     case "plain":
-      return MODEL_TOOLS;
+      return tools.filter((tool) => tool._meta !== APP_ONLY_META);
     case "worker":
       return [];
   }
