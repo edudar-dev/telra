@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { it } from "node:test";
+import config from "../../.codex-plugin/mcp.json" with { type: "json" };
 import { startDaemon } from "../../src/daemon.ts";
 import type { ToolDefinition } from "../../src/mcp/mcp-schema.ts";
 import { spawnScopedPair, startTestDaemon } from "../helpers/daemon-test-utils.ts";
 import { createSidebarHarness } from "../helpers/sidebar-harness.ts";
-import { runMcpSession, UI_CAPABILITIES } from "../helpers/worker-test-utils.ts";
+import { isolatedMcpEnv, runMcpSession, UI_CAPABILITIES } from "../helpers/worker-test-utils.ts";
 
 const initialize = {
   jsonrpc: "2.0",
@@ -12,6 +14,28 @@ const initialize = {
   method: "initialize",
   params: { protocolVersion: "2025-11-25", capabilities: UI_CAPABILITIES },
 };
+
+it("launches the configured Codex server directly on every platform", (t) => {
+  const server = config.mcpServers.workers;
+  // Windows cannot launch an extensionless shebang script.
+  assert.equal(server.command, "node");
+  const { env, removeRuntimeDir } = isolatedMcpEnv(server.env);
+  t.after(removeRuntimeDir);
+  const requests = [initialize, { jsonrpc: "2.0", id: 2, method: "tools/list", params: {} }];
+  const output = execFileSync(server.command, server.args, {
+    cwd: server.cwd,
+    env,
+    input: `${requests.map((request) => JSON.stringify(request)).join("\n")}\n`,
+    encoding: "utf8",
+    timeout: 10_000,
+  });
+  const replies = output
+    .trim()
+    .split("\n")
+    .map((line) => JSON.parse(line));
+  const tools: ToolDefinition[] = replies.find((reply) => reply.id === 2)?.result.tools;
+  assert.ok(tools.some((tool) => tool._meta?.["openai/ui"]));
+});
 
 it("opens the sidebar with the tools Codex advertises without the UI extension", async () => {
   const replies = await runMcpSession(

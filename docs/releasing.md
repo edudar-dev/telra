@@ -30,7 +30,8 @@ All channels need the repository to be public.
 ## Procedure
 
 1. On a branch, bump the version and merge the pull request. This updates `package.json`
-   and `package-lock.json`; set the same version in `plugin.json`:
+   and `package-lock.json`. Set the same version in `plugin.json` and
+   `.codex-plugin/plugin.json`:
 
    ```bash
    npm version <version> --no-git-tag-version
