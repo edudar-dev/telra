@@ -1,3 +1,4 @@
+import { AGENT_CHOICES } from "../e2e/fixtures.ts";
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { createSidebarHarness } from "../helpers/sidebar-harness.ts";
@@ -51,6 +52,7 @@ describe("sidebar context window popover", () => {
         worker_id: "w-1",
         name: "worker-1",
         status: "running",
+        config_options: AGENT_CHOICES,
         model: "gemini-neon",
         thought_level: "medium",
         mode: "auto",
@@ -85,6 +87,7 @@ describe("sidebar context window popover", () => {
         worker_id: "w-1",
         name: "worker-1",
         status: "running",
+        config_options: AGENT_CHOICES,
         model: "gemini-neon",
         thought_level: "medium",
         mode: "auto",
@@ -124,6 +127,7 @@ describe("sidebar context window popover", () => {
         worker_id: "w-1",
         name: "worker-1",
         status: "running",
+        config_options: AGENT_CHOICES,
         model: "gemini-neon",
         thought_level: "medium",
         mode: "auto",

@@ -1,3 +1,4 @@
+import { AGENT_CHOICES } from "../e2e/fixtures.ts";
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { createSidebarHarness } from "../helpers/sidebar-harness.ts";
@@ -18,6 +19,7 @@ describe("sidebar model picker and composer", () => {
               worker_id: "w-1",
               name: "worker-1",
               status: "idle",
+              config_options: AGENT_CHOICES,
               model: "gemini-carbon",
               thought_level: "high",
               mode: "auto",
@@ -97,6 +99,7 @@ describe("sidebar model picker and composer", () => {
               worker_id: "w-1",
               name: "worker-1",
               status: "idle",
+              config_options: AGENT_CHOICES,
               model: "gemini-carbon",
               thought_level: "high",
               mode: "auto",

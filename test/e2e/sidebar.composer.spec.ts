@@ -11,6 +11,68 @@ import {
 import { mountSidebar } from "./host.ts";
 
 test.describe("Telra sidebar composer and pickers", () => {
+  test("uses only the worker's advertised choices and preserves unknown model IDs", async ({
+    page,
+  }) => {
+    const worker = {
+      ...WORKER_AUTH,
+      model: "other/neon",
+      config_options: {
+        model: [{ value: "fast", name: "Quick <run>" }],
+        mode: [{ value: "default", name: "Ask first" }],
+      },
+    };
+    const harness = await mountSidebar(page, {
+      initialPoll: makePollPayload({ workers: [worker], active_worker_id: worker.worker_id }),
+    });
+    const { frame } = harness;
+    const trigger = frame.locator("#modelPickerBtn");
+    await expect(trigger).toHaveAccessibleName("other/neon");
+    await trigger.click();
+    const menu = frame.locator("#modelPopover");
+    await expect(menu.getByRole("menuitemradio")).toHaveText(["Quick <run>"]);
+    await menu.getByRole("menuitemradio").hover();
+    await expect(menu.locator(".effort-flyout.open")).toHaveCount(0);
+    await menu.getByRole("menuitemradio").click();
+    await frame.locator("#permPickerBtn").click();
+    await expect(frame.locator("#permPopover .perm-opt-title")).toHaveText(["Ask first"]);
+    await expect.poll(async () => (await harness.getToolCalls("set_worker_config")).length).toBe(1);
+    const [call] = await harness.getToolCalls("set_worker_config");
+    expect(call?.args.model).toBe("fast");
+    expect(call?.args).not.toHaveProperty("thought_level");
+    harness.assertHealthy();
+  });
+
+  test("offers thinking effort alone when the agent has no model or mode picker", async ({
+    page,
+  }) => {
+    const worker = {
+      ...WORKER_AUTH,
+      model: "fixed",
+      thought_level: "light",
+      config_options: {
+        thought_level: [
+          { value: "light", name: "Brief" },
+          { value: "full", name: "Thorough" },
+        ],
+      },
+    };
+    const harness = await mountSidebar(page, {
+      initialPoll: makePollPayload({ workers: [worker], active_worker_id: worker.worker_id }),
+    });
+    const { frame } = harness;
+    await expect(frame.locator("#permPickerBtn")).toBeHidden();
+    const trigger = frame.locator("#modelPickerBtn");
+    await expect(trigger).toHaveAccessibleName("fixed Brief");
+    await trigger.click();
+    await frame.getByRole("menuitemradio", { name: "Thorough" }).click();
+    await expect.poll(async () => (await harness.getToolCalls("set_worker_config")).length).toBe(1);
+    const [call] = await harness.getToolCalls("set_worker_config");
+    expect(call?.args.thought_level).toBe("full");
+    expect(call?.args).not.toHaveProperty("model");
+    harness.assertHealthy();
+  });
+
   test("supports steer and interrupt shortcut without footer summary buttons", async ({ page }) => {
     const harness = await mountSidebar(page, {
       initialPoll: makePollPayload({
