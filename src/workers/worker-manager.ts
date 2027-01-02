@@ -1,6 +1,7 @@
 import { EventEmitter } from "node:events";
 import { AcpClient } from "../acp/acp-client.ts";
 import { createBusHandlers } from "../bus/bus-handlers.ts";
+import { recordMcpCall, correlateApproval } from "../acp/codex-approval.ts";
 import { busToolOfPermission } from "../bus/bus-permission.ts";
 import { LoopbackMcpServer } from "../bus/loopback-mcp.ts";
 import { MainInbox } from "./main-inbox.ts";
@@ -119,6 +120,7 @@ export class WorkerManager extends EventEmitter {
           if (worker.status === "closed") continue;
           // Its session went with the process, so the next turn has to resume it.
           worker.detached = true;
+          worker.mcpCalls.clear();
           this.permissions.cancelAll(worker);
           if (worker.status !== "idle") {
             worker.error = `ACP process exited (code=${code}, signal=${signal})`;
@@ -267,6 +269,7 @@ export class WorkerManager extends EventEmitter {
     if (!worker) return;
 
     const update = (params.update ?? params) as Record<string, unknown>;
+    recordMcpCall(worker, update);
     if (update.sessionUpdate === "config_option_update")
       this.persistence?.workerChanged(worker.workerId);
     applySessionUpdate(worker, update, {
@@ -285,17 +288,18 @@ export class WorkerManager extends EventEmitter {
       return { outcome: { outcome: "cancelled" } };
     }
 
+    const request = correlateApproval(worker, params);
     // telra_bus enforces what each worker may do itself, so asking the user adds nothing.
     const busTool = worker.busServerName
-      ? busToolOfPermission(params, worker.busServerName)
+      ? busToolOfPermission(request, worker.busServerName)
       : undefined;
     const approval = busTool
-      ? this.permissions.approve(worker, requestId, params, `telra_bus/${busTool}`)
+      ? this.permissions.approve(worker, requestId, request, `telra_bus/${busTool}`)
       : undefined;
     return (
       approval ??
-      this.permissions.approveByRule(worker, requestId, params) ??
-      this.permissions.request(worker, requestId, params)
+      this.permissions.approveByRule(worker, requestId, request) ??
+      this.permissions.request(worker, requestId, request)
     );
   }
 

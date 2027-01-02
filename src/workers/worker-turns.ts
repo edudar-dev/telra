@@ -50,6 +50,9 @@ export function resolveAllWaiters(worker: WorkerRecord): void {
 
 export class WorkerTurns {
   private deps: WorkerTurnsDeps;
+  // A steer may outlive the prompt it was meant to join. Keep the actual prompt
+  // result until the last steer settles, even if its answer has already arrived.
+  private codexPrompts = new WeakMap<WorkerRecord, Promise<AcpPromptResult>>();
 
   constructor(deps: WorkerTurnsDeps) {
     this.deps = deps;
@@ -91,19 +94,9 @@ export class WorkerTurns {
         const stopReason = typeof res?.stopReason === "string" ? res.stopReason : "end_turn";
         worker.inFlightPrompts = Math.max(0, worker.inFlightPrompts - 1);
         if (worker.inFlightPrompts === 0) {
-          const completedTurnText = worker.currentTurnText;
-          const messagedThisTurn = new Set(worker.messagedRecipientsThisTurn);
-          worker.messagedRecipientsThisTurn.clear();
-          if (completedTurnText.trim().length > 0) {
-            worker.assistantChunks.push(completedTurnText);
-          }
-          worker.currentTurnText = "";
+          this.codexPrompts.delete(worker);
           resolveAllWaiters(worker);
-          report.turnCompleted(worker, {
-            text: completedTurnText,
-            messagedRecipients: messagedThisTurn,
-            stopReason,
-          });
+          this.completeTurn(worker, stopReason);
         }
         activity.recomputeStatus(worker);
         report.promptSettled(worker.workerId, promptId, stopReason, worker.inFlightPrompts);
@@ -121,6 +114,8 @@ export class WorkerTurns {
           text: message,
         });
         if (worker.inFlightPrompts === 0) {
+          this.codexPrompts.delete(worker);
+          worker.mcpCalls.clear();
           worker.messagedRecipientsThisTurn.clear();
           if (worker.currentTurnText.trim().length > 0) {
             worker.assistantChunks.push(worker.currentTurnText);
@@ -135,6 +130,16 @@ export class WorkerTurns {
       });
   }
 
+  private completeTurn(worker: WorkerRecord, stopReason: string) {
+    worker.mcpCalls.clear();
+    const text = worker.currentTurnText;
+    const messagedRecipients = new Set(worker.messagedRecipientsThisTurn);
+    worker.messagedRecipientsThisTurn.clear();
+    if (text.trim()) worker.assistantChunks.push(text);
+    worker.currentTurnText = "";
+    this.deps.report.turnCompleted(worker, { text, messagedRecipients, stopReason });
+  }
+
   /** Prompts at once when the session is attached, which steering's ordering relies on. */
   private send(
     worker: WorkerRecord,
@@ -143,15 +148,40 @@ export class WorkerTurns {
   ): Promise<AcpPromptResult> {
     const { acp } = this.deps;
     const params = { sessionId: worker.sessionId, text };
-    const prompt = () => (steer ? steer(acp, params) : acp.prompt(params));
+    const cancellations = worker.cancellations;
+    const canPrompt = () =>
+      this.deps.registry.isActive(worker) && worker.cancellations === cancellations;
+    const beginFallback = async () => {
+      if (!canPrompt()) return { stopReason: "cancelled" };
+      const previous = this.codexPrompts.get(worker);
+      const next = Promise.resolve(previous).then((result) => {
+        if (!canPrompt()) return { stopReason: "cancelled" };
+        if (result) this.completeTurn(worker, result.stopReason ?? "end_turn");
+        return acp.prompt(params);
+      });
+      this.codexPrompts.set(worker, next);
+      return next;
+    };
+    const prompt = () => {
+      if (steer) {
+        const original = this.codexPrompts.get(worker);
+        return steer(acp, params, beginFallback).then((result) => {
+          if (result.outcome !== "injected") return result;
+          // Acknowledging the injection says nothing about the turn's outcome.
+          // A replacement prompt may have started after an interrupt timed out.
+          const turn = canPrompt() ? this.codexPrompts.get(worker) : original;
+          return turn ?? result;
+        });
+      }
+      const turn = acp.prompt(params);
+      if (agentProfile().defaultMode === "read-only") this.codexPrompts.set(worker, turn);
+      return turn;
+    };
     if (!worker.detached) return prompt();
 
-    const cancellations = worker.cancellations;
     return this.deps
       .resume(worker)
-      .then(() =>
-        worker.cancellations === cancellations ? prompt() : { stopReason: "cancelled" },
-      );
+      .then(() => (canPrompt() ? prompt() : { stopReason: "cancelled" }));
   }
 
   /** Records `prompt` as the user's and dispatches it, or `sentText` in its place. */
@@ -239,6 +269,7 @@ export class WorkerTurns {
         });
       });
       worker.cancellations = (worker.cancellations ?? 0) + 1;
+      worker.mcpCalls.clear();
       acp.cancel(worker.sessionId);
       this.deps.report.turnCancelled(worker);
       await settled;

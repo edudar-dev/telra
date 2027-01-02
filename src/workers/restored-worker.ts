@@ -1,5 +1,6 @@
 // Turning what was stored of a worker back into a record, and ending what a restart cut off.
 
+import { agentProfile } from "../acp/agent-profile.ts";
 import type { WorkerEvent } from "../types.ts";
 import type { PendingPermissions } from "./pending-permissions.ts";
 import type { PeerMessages } from "./peer-messages.ts";
@@ -24,6 +25,14 @@ function replayStatusChanges(events: WorkerEvent[]): void {
 export function workerFromSaved(saved: SavedWorker, events: WorkerEvent[]): WorkerRecord {
   replayStatusChanges(events);
   const { pendingPermissions, toolStates, modifiedFiles, ...fields } = saved;
+  const profile = agentProfile();
+  if (profile.defaultMode === "read-only" && !Object.hasOwn(profile.modeRanks, fields.mode)) {
+    fields.warnings = [
+      ...fields.warnings,
+      `Codex mode "${fields.mode}" is unavailable. Restored this worker as read-only.`,
+    ];
+    fields.mode = profile.defaultMode;
+  }
   return {
     ...fields,
     // Events can be newer than the worker if a save stopped between the two.
@@ -38,6 +47,7 @@ export function workerFromSaved(saved: SavedWorker, events: WorkerEvent[]): Work
       pendingPermissions.map((p) => [String(p.requestId), { ...p, resolve: () => {} }]),
     ),
     permissionRules: [],
+    mcpCalls: new Map(),
     toolStates: new Map(toolStates),
     modifiedFiles: new Set(modifiedFiles),
     messagedRecipientsThisTurn: new Set(),

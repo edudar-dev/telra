@@ -68,6 +68,8 @@ export interface WorkerRecord {
   pendingPermissions: Map<string, PendingPermissionInternal>;
   /** What the user trusted this worker with. Never saved or passed to another worker. */
   permissionRules: PermissionRule[];
+  /** Awaiting Codex tool approvals. Never saved or shared across sessions. */
+  mcpCalls: Map<string, { server: string; tool: string }>;
   toolStates: Map<string, { title: string; status: string }>;
   modifiedFiles: Set<string>;
   assistantChunks: string[];

@@ -26,6 +26,7 @@ function createWorkerFixture(): WorkerRecord {
     pendingSteerSeqs: [],
     pendingPermissions: new Map(),
     permissionRules: [],
+    mcpCalls: new Map(),
     toolStates: new Map(),
     modifiedFiles: new Set(),
     assistantChunks: [],

@@ -106,17 +106,18 @@ export function agentEnvironment(
   env: NodeJS.ProcessEnv,
   platform: NodeJS.Platform = process.platform,
 ): NodeJS.ProcessEnv {
-  const { daemonOnlyVariables } = agentProfile();
-  return Object.fromEntries(
+  const { daemonOnlyVariables, environment } = agentProfile();
+  const inherited = Object.fromEntries(
     Object.entries(env).filter(
       ([name]) => !daemonOnlyVariables.has(platform === "win32" ? name.toUpperCase() : name),
     ),
   );
+  return { ...inherited, ...environment };
 }
 
 const LOGIN_STATUS_TIMEOUT_MS = 10_000;
 
-/** The adapter embeds Codex core. Check the installed CLI and its login without
+/** The adapter runs the installed Codex CLI. Check the installed CLI and its login without
  * reading credentials or starting an interactive sign-in. */
 export async function checkCodexLogin(env: NodeJS.ProcessEnv, cwd?: string) {
   const target = resolveSpawnCommand("codex", ["login", "status"], { env });

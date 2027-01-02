@@ -203,11 +203,11 @@ current thread. A new chat has a temporary ID until its first message. The sideb
 back to `list_workers` when Codex omits the UI extension required by `poll_events`.
 The Codex sidebar uses host theme variables when supplied and falls back to system fonts
 and a neutral light or dark palette. It follows theme changes while the tab is open.
-Codex workers require the `codex` CLI and `codex-acp` from `@zed-industries/codex-acp` on
-the desktop app's PATH. Sign in with `codex login`. The adapter embeds Codex core, disables
-plugin discovery for workers and receives each worker's own bus over ACP. Codex requires
+Codex workers require the `codex` CLI and `codex-acp` from `@agentclientprotocol/codex-acp@2.18.0` on
+the desktop app's PATH. Sign in with `codex login`. The adapter runs the installed CLI with
+plugins and native subagents disabled and receives each worker's own bus over ACP. Codex requires
 a prompt and defaults to `read-only`. Its presets in increasing order of access are
-`read-only`, `auto` and `full-access`. Unknown presets rank as read-only.
+`read-only`, `workspace-write`, `agent` and `agent-full-access`. Unknown presets rank as read-only.
 
 - **`spawn_worker`** (`prompt`, `agent?`, `name?`, `cwd?`, `model?`, `thought_level?`,
   `mode?`): starts a worker and returns its `worker_id`, `name`, `session_id`, `status`

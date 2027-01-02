@@ -12,6 +12,38 @@ import { createManager, waitForStatus } from "../helpers/worker-test-utils.ts";
 import { once } from "node:events";
 import { MemoryWorkerStore } from "../helpers/memory-worker-store.ts";
 
+it("restores legacy Codex modes as read-only before a follow-up", async (t) => {
+  process.env.TELRA_HOST = "codex";
+  t.after(() => {
+    delete process.env.TELRA_HOST;
+  });
+  const store = new MemoryWorkerStore();
+  const before = createManager({ store });
+  const legacy = new Map<string, string>();
+  for (const mode of ["auto", "full-access"]) {
+    const { worker_id: id } = await before.spawnWorker({ prompt: mode });
+    await waitForStatus(before, id, "idle");
+    legacy.set(id, mode);
+  }
+  await before.shutdown();
+  for (const [id, mode] of legacy) {
+    const saved = store.workers.get(id);
+    assert.ok(saved);
+    saved.mode = mode;
+  }
+  const manager = createManager({ store });
+  t.after(() => manager.shutdown());
+  await manager.start();
+  for (const [workerId, mode] of legacy) {
+    await manager.followUpWorker(workerId, "again");
+    await waitForStatus(manager, workerId, "idle");
+    const result = manager.getWorkerResult(workerId);
+    assert.equal(result.mode, "read-only");
+    assert.ok(result.warnings.some((warning) => warning.includes(mode)));
+    assert.equal(result.error, undefined);
+  }
+});
+
 it("releases a Codex session acquired while its restored worker closes", async (t) => {
   process.env.TELRA_HOST = "codex";
   t.after(() => {
@@ -94,7 +126,7 @@ it("keeps a replacement prompt running when the cancelled prompt settles late", 
   assert.equal(manager.getWorkerResult(id).status, "running");
 });
 
-it("settles a Codex steer when only the original prompt receives the turn result", async (t) => {
+it("injects a Codex steer without creating a second prompt", async (t) => {
   process.env.TELRA_HOST = "codex";
   t.after(() => {
     delete process.env.TELRA_HOST;
@@ -106,7 +138,9 @@ it("settles a Codex steer when only the original prompt receives the turn result
     lines.on("line", line => {
       const {id, method, params} = JSON.parse(line);
       if (method === "session/prompt") {
-        if (!turn) { turn = id; return; }
+        turn = id;
+      } else if (method === "_session/steering") {
+        reply(id, {outcome:"injected"});
         const update = {sessionUpdate:"agent_message_chunk", content:{type:"text", text:params.prompt[0].text}};
         console.log(JSON.stringify({jsonrpc:"2.0", method:"session/update", params:{sessionId:"s", update}}));
         reply(turn, {stopReason:"end_turn"});
@@ -123,6 +157,86 @@ it("settles a Codex steer when only the original prompt receives the turn result
   assert.equal(manager.listWorkers().find((w) => w.worker_id === id)?.status, "closed");
 });
 
+it("keeps cancelled and failed Codex output out of main regardless of steer reply order", async (t) => {
+  process.env.TELRA_HOST = "codex";
+  t.after(() => {
+    delete process.env.TELRA_HOST;
+  });
+  const script = `
+    const lines = require("node:readline").createInterface({input: process.stdin});
+    let turn;
+    const send = msg => console.log(JSON.stringify({jsonrpc:"2.0", ...msg}));
+    lines.on("line", line => {
+      const {id, method, params} = JSON.parse(line);
+      if (method === "session/prompt") {
+        turn = id;
+        const update = {sessionUpdate:"agent_message_chunk", content:{type:"text", text:"@main partial"}};
+        send({method:"session/update", params:{sessionId:"s", update}});
+      } else if (method === "_session/steering") {
+        const ack = {id, result:{outcome:"injected"}};
+        const failure = params.prompt[0].text === "failed";
+        const end = failure ? {id:turn, error:{code:-32603,message:"failed"}} :
+          {id:turn,result:{stopReason:"cancelled"}};
+        if (params.prompt[0].text === "early") { send(ack); send(end); }
+        else { send(end); send(ack); }
+      } else send({id, result:{sessionId:"s"}});
+    });
+  `;
+  const manager = createManager({ acpArgs: ["-e", script] });
+  t.after(() => manager.shutdown());
+  for (const order of ["early", "late", "failed"]) {
+    const { worker_id: id } = await manager.spawnWorker({ prompt: "first" });
+    await manager.steerWorker(id, order);
+    await waitForStatus(manager, id, order === "failed" ? "error" : "idle");
+    assert.deepEqual(manager.getMainMessages(), []);
+  }
+});
+
+it("keeps answers distinct when two Codex steers reach an idle session", async (t) => {
+  process.env.TELRA_HOST = "codex";
+  t.after(() => {
+    delete process.env.TELRA_HOST;
+  });
+  const script = `
+    const lines = require("node:readline").createInterface({input: process.stdin});
+    let first;
+    let steering = 0;
+    const send = msg => console.log(JSON.stringify({jsonrpc:"2.0", ...msg}));
+    lines.on("line", line => {
+      const {id, method, params} = JSON.parse(line);
+      if (method === "session/prompt") {
+        const update = {sessionUpdate:"agent_message_chunk", content:{type:"text", text:params.prompt[0].text}};
+        send({method:"session/update", params:{sessionId:"s", update}});
+        if (!first) first = id;
+        else send({id, result:{stopReason:"end_turn"}});
+      } else if (method === "_session/steering") {
+        if (!steering++) send({id:first, result:{stopReason:"end_turn"}});
+        send({id, result:{outcome:"promptRequired"}});
+      } else send({id, result:{sessionId:"s"}});
+    });
+  `;
+  const manager = createManager({ acpArgs: ["-e", script] });
+  t.after(() => manager.shutdown());
+  const { worker_id: id } = await manager.spawnWorker({ prompt: "@main first" });
+  const states: string[] = [];
+  manager.on("worker_status", (_, state) => states.push(state));
+  await Promise.all([manager.steerWorker(id, "second"), manager.steerWorker(id, "third")]);
+  await waitForStatus(manager, id, "idle");
+  assert.deepEqual(
+    states.filter((state) => state === "idle"),
+    ["idle"],
+  );
+  assert.equal(manager.getWorkerResult(id).final_message, "third");
+  assert.equal(
+    manager.getWorkerResult(id, undefined, undefined, true).final_message,
+    "@main first\n\nsecond\n\nthird",
+  );
+  assert.deepEqual(
+    manager.getMainMessages().map((m) => m.body),
+    ["@main first"],
+  );
+});
+
 it("denies a less restricted Codex child before starting another session", async (t) => {
   process.env.TELRA_HOST = "codex";
   t.after(() => {
@@ -137,7 +251,7 @@ it("denies a less restricted Codex child before starting another session", async
     manager.spawnWorker({
       prompt: "child",
       parent_worker_id: parent.worker_id,
-      mode: "auto",
+      mode: "workspace-write",
     }),
     /exceeds parent mode/,
   );
@@ -161,8 +275,7 @@ it("launches sandboxed sessions by default and honors explicit launch overrides"
 it("starts Codex with only client-supplied MCP servers and no plugins", () => {
   const { command, args } = agentProfile("codex").command({}, { AGY_ACP_BIN: "agy" });
   assert.equal(command, "codex-acp");
-  assert.ok(args.includes("features.plugins=false"));
-  assert.ok(args.includes("features.multi_agent=false"));
+  assert.deepEqual(args, []);
 });
 
 it("explains missing Codex prerequisites before starting a session", async (t) => {
@@ -170,7 +283,8 @@ it("explains missing Codex prerequisites before starting a session", async (t) =
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "telra-codex-"));
   t.after(() => {
     delete process.env.TELRA_HOST;
-    fs.rmSync(dir, { recursive: true, force: true });
+    // Windows can briefly hold the batch file open after the child exits.
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
   });
   const env = { PATH: dir, HOME: dir, CODEX_HOME: dir, ComSpec: process.env.ComSpec };
   const client = new AcpClient({ env, cwd: dir });
@@ -193,6 +307,22 @@ it("explains missing Codex prerequisites before starting a session", async (t) =
     assert.rejects(first, /ACP client closed/),
     assert.rejects(second, /install.*codex-acp/i),
   ]);
+  const adapter = path.join(dir, windows ? "codex-acp.cmd" : "codex-acp");
+  const reply = JSON.stringify({
+    jsonrpc: "2.0",
+    id: 1,
+    result: { agentInfo: { name: "@zed-industries/codex-acp", version: "0.16.0" } },
+  });
+  // Keep stdin open until the initialize request arrives, even on a fast runner.
+  const script = windows
+    ? `@set /p request=\r\n@echo ${reply}\r\n`
+    : `#!/bin/sh\nread -r request\necho '${reply}'\n`;
+  fs.writeFileSync(adapter, script, {
+    mode: 0o700,
+  });
+  const incompatible = new AcpClient({ env });
+  t.after(() => incompatible.close());
+  await assert.rejects(incompatible.ensureStarted(), /@agentclientprotocol\/codex-acp@2.18.0/);
 });
 
 it("keeps the Codex home but strips host bindings and Telra state from workers", (t) => {
@@ -203,13 +333,20 @@ it("keeps the Codex home but strips host bindings and Telra state from workers",
   assert.deepEqual(
     agentEnvironment({
       CODEX_HOME: "home",
+      CODEX_PATH: "other",
+      CODEX_CONFIG: "{}",
       CODEX_THREAD_ID: "thread",
       CODEX_MCP_PARENT_BINDING: "binding",
       CODEX_APP_TOOLS_PIPE_PATH: "pipe",
       TELRA_RUNTIME_DIR: "runtime",
       TELRA_STATE_DIR: "state",
     }),
-    { CODEX_HOME: "home" },
+    {
+      CODEX_HOME: "home",
+      CODEX_PATH: "codex",
+      INITIAL_AGENT_MODE: "read-only",
+      CODEX_CONFIG: JSON.stringify({ features: { plugins: false, multi_agent: false } }),
+    },
   );
 });
 
@@ -222,7 +359,9 @@ it("uses Codex's effort ID and preset labels, and ranks unknown presets as read-
   assert.equal(profile.configId("thought_level"), "reasoning_effort");
   const modes = [
     { value: "read-only", name: "Read Only" },
-    { value: "auto", name: "Default" },
+    { value: "workspace-write", name: "Workspace access" },
+    { value: "agent", name: "Auto review" },
+    { value: "agent-full-access", name: "Full access" },
   ];
   const result = readChoices({
     configOptions: [
@@ -233,5 +372,9 @@ it("uses Codex's effort ID and preset labels, and ranks unknown presets as read-
   assert.equal(result.thoughtLevel, "low");
   assert.deepEqual(result.choices?.mode, modes);
   assert.equal(getModePermissiveness("future"), getModePermissiveness("read-only"));
-  assert.ok(Number(getModePermissiveness("auto")) > Number(getModePermissiveness("future")));
+  assert.deepEqual(
+    modes.map(({ value }) => getModePermissiveness(value)),
+    [0, 1, 2, 3],
+  );
+  assert.equal(getModePermissiveness("auto"), 0);
 });

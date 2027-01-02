@@ -1,13 +1,15 @@
 // The worker CLI's conventions. Host integration and ACP transport live separately.
 import { type Host, parseHost } from "../daemon/host.ts";
+import { codexPermissionCall } from "./codex-approval.ts";
 import type { AcpClient } from "./acp-client.ts";
-import type { AcpClientOptions, AcpRequestOptions } from "./acp-messages.ts";
+import type { AcpClientOptions, AcpPromptResult, AcpRequestOptions } from "./acp-messages.ts";
 
 export const CONFIG_OPTION_ORDER = ["model", "thought_level", "mode"] as const;
 export type ConfigOptionKey = (typeof CONFIG_OPTION_ORDER)[number];
 
 export const VALID_MODES = ["default", "accept-edits", "auto", "always-proceed", "plan"] as const;
-export type WorkerMode = (typeof VALID_MODES)[number] | "read-only" | "full-access";
+const CODEX_MODES = ["read-only", "workspace-write", "agent", "agent-full-access"] as const;
+export type WorkerMode = (typeof VALID_MODES)[number] | (typeof CODEX_MODES)[number];
 
 const MODE_PERMISSIVENESS = {
   plan: 0,
@@ -30,6 +32,7 @@ const DAEMON_ONLY_VARIABLES = new Set([
 
 const antigravity = {
   roleDirectory: ".gemini/config/agents",
+  environment: {},
   daemonOnlyVariables: DAEMON_ONLY_VARIABLES,
   defaultMode: DEFAULT_WORKER_MODE,
   modeRanks: MODE_PERMISSIVENESS,
@@ -89,6 +92,11 @@ export function agentProfile(host: Host = parseHost(process.env.TELRA_HOST)) {
 const codex = {
   ...antigravity,
   roleDirectory: ".telra/agents",
+  environment: {
+    CODEX_PATH: "codex",
+    INITIAL_AGENT_MODE: "read-only",
+    CODEX_CONFIG: JSON.stringify({ features: { plugins: false, multi_agent: false } }),
+  },
   daemonOnlyVariables: new Set([
     ...DAEMON_ONLY_VARIABLES,
     "CODEX_THREAD_ID",
@@ -102,58 +110,25 @@ const codex = {
     "TELRA_STATE_DIR",
     "TELRA_HOST",
   ]),
-  modes: ["read-only", "auto", "full-access"] as const,
-  modeRanks: { "read-only": 0, auto: 1, "full-access": 2 },
+  modes: CODEX_MODES,
+  modeRanks: { "read-only": 0, "workspace-write": 1, agent: 2, "agent-full-access": 3 },
   defaultMode: "read-only" as const,
 
-  steer(acp: AcpClient, params: { sessionId: string; text: string }) {
-    return acp.steerCodex(params);
+  steer(
+    acp: AcpClient,
+    params: { sessionId: string; text: string },
+    beginFallback: () => Promise<AcpPromptResult>,
+  ) {
+    return acp.steerCodex(params, beginFallback);
   },
 
   configId(key: ConfigOptionKey) {
     return key === "thought_level" ? "reasoning_effort" : key;
   },
 
-  permissionCall(params: Record<string, unknown>) {
-    // codex-acp 0.16 sends an elicitation event. Only the server is a routing
-    // field. Its generated question supplies the tool name for the bus allowlist.
-    const call = params.toolCall as
-      | {
-          toolCallId?: unknown;
-          rawInput?: {
-            server_name?: unknown;
-            id?: unknown;
-            request?: {
-              mode?: unknown;
-              _meta?: { codex_approval_kind?: unknown };
-              message?: unknown;
-            };
-          };
-        }
-      | undefined;
-    const input = call?.rawInput;
-    const request = input?.request;
-    if (
-      typeof call?.toolCallId !== "string" ||
-      input?.id !== `mcp_tool_call_approval_${call.toolCallId}` ||
-      request?.mode !== "form" ||
-      request._meta?.codex_approval_kind !== "mcp_tool_call" ||
-      typeof request.message !== "string"
-    )
-      return undefined;
-    const match = /^Allow the (\w+) MCP server to run tool "(\w+)"\?$/.exec(request.message);
-    if (!match || match[1] !== input.server_name) return undefined;
-    return { kind: "tool" as const, server: input.server_name, tool: match[2] };
-  },
+  permissionCall: codexPermissionCall,
 
   command(options: AcpClientOptions) {
-    // Disable plugin discovery and nested native agents. The worker's own bus
-    // is supplied separately in session/new and session/resume.
-    return {
-      command: options.command ?? "codex-acp",
-      args: options.args
-        ? [...options.args]
-        : ["-c", "features.plugins=false", "-c", "features.multi_agent=false"],
-    };
+    return { command: options.command ?? "codex-acp", args: [...(options.args ?? [])] };
   },
 };
