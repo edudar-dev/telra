@@ -8,6 +8,57 @@ import { agentProfile } from "../../src/acp/agent-profile.ts";
 import { agentEnvironment } from "../../src/acp/agent-process.ts";
 import { readChoices } from "../../src/acp/session-choices.ts";
 import { getModePermissiveness } from "../../src/workers/worker-limits.ts";
+import { createManager, waitForStatus } from "../helpers/worker-test-utils.ts";
+
+it("settles a Codex steer when only the original prompt receives the turn result", async (t) => {
+  process.env.TELRA_HOST = "codex";
+  t.after(() => {
+    delete process.env.TELRA_HOST;
+  });
+  const script = `
+    const lines = require("node:readline").createInterface({input: process.stdin});
+    let turn;
+    const reply = (id, result) => console.log(JSON.stringify({jsonrpc:"2.0", id, result}));
+    lines.on("line", line => {
+      const {id, method, params} = JSON.parse(line);
+      if (method === "session/prompt") {
+        if (!turn) { turn = id; return; }
+        const update = {sessionUpdate:"agent_message_chunk", content:{type:"text", text:params.prompt[0].text}};
+        console.log(JSON.stringify({jsonrpc:"2.0", method:"session/update", params:{sessionId:"s", update}}));
+        reply(turn, {stopReason:"end_turn"});
+      } else reply(id, {sessionId:"s"});
+    });
+  `;
+  const manager = createManager({ acpArgs: ["-e", script] });
+  t.after(() => manager.shutdown());
+  const { worker_id: id } = await manager.spawnWorker({ prompt: "first" });
+  await manager.steerWorker(id, "second");
+  await waitForStatus(manager, id, "idle");
+  assert.equal(manager.getWorkerResult(id).final_message, "second");
+  await manager.closeWorker(id);
+  assert.equal(manager.listWorkers().find((w) => w.worker_id === id)?.status, "closed");
+});
+
+it("denies a less restricted Codex child before starting another session", async (t) => {
+  process.env.TELRA_HOST = "codex";
+  t.after(() => {
+    delete process.env.TELRA_HOST;
+  });
+  const manager = createManager();
+  t.after(() => manager.shutdown());
+  const parent = await manager.spawnWorker({ prompt: "parent", conversation_id: "thread" });
+  await waitForStatus(manager, parent.worker_id, "idle");
+  assert.equal(manager.getWorkerResult(parent.worker_id).mode, "read-only");
+  await assert.rejects(
+    manager.spawnWorker({
+      prompt: "child",
+      parent_worker_id: parent.worker_id,
+      mode: "auto",
+    }),
+    /exceeds parent mode/,
+  );
+  assert.equal(manager.listWorkers("thread").length, 1);
+});
 
 it("launches sandboxed sessions by default and honors explicit launch overrides", () => {
   assert.deepEqual(agentProfile("antigravity").command({}, {}), {

@@ -43,11 +43,6 @@ function renderEmptyStream() {
   if (state.lastStreamKey === emptyKey) return;
   state.lastStreamKey = emptyKey;
 
-  if (typeof APP_HOST !== "undefined" && APP_HOST === "codex") {
-    showInStream(createEmptyMessage(emptyKey, "Worker launches are unavailable in Codex."));
-    return;
-  }
-
   if (!state.conversationId) {
     const wrap = createEmptyMessage(
       "__empty_waiting__",

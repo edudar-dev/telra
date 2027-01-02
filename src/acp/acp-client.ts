@@ -27,6 +27,7 @@ export class AcpClient {
   private proc: ChildProcessWithoutNullStreams | null = null;
   private rl: readline.Interface | null = null;
   private nextId = 1;
+  private codexTurns = new Map<string, Promise<AcpPromptResult>>();
   private pending = new Map<
     string | number,
     {
@@ -458,15 +459,46 @@ export class AcpClient {
     );
   }
 
-  prompt(params: { sessionId: string; text: string }): Promise<AcpPromptResult> {
-    return this.request<AcpPromptResult>("session/prompt", {
-      sessionId: params.sessionId,
-      prompt: [{ type: "text", text: params.text }],
-    });
+  async prompt(params: { sessionId: string; text: string }): Promise<AcpPromptResult> {
+    const { sessionId, text } = params;
+    const input = { sessionId, prompt: [{ type: "text", text }] };
+    if (parseHost(process.env.TELRA_HOST) !== "codex") {
+      return this.request<AcpPromptResult>("session/prompt", input);
+    }
+    const turn = this.codexTurns.get(sessionId);
+    if (turn !== undefined) {
+      // codex-acp can absorb a steer into the current turn, replying only to
+      // its original prompt. Release the unanswered request on that result.
+      const controller = new AbortController();
+      const steer = this.request<AcpPromptResult>("session/prompt", input, {
+        signal: controller.signal,
+      });
+      try {
+        return await Promise.race([turn, steer]);
+      } finally {
+        controller.abort();
+      }
+    }
+    const prompt = this.request<AcpPromptResult>("session/prompt", input);
+    this.codexTurns.set(sessionId, prompt);
+    try {
+      return await prompt;
+    } finally {
+      this.codexTurns.delete(sessionId);
+    }
   }
 
   cancel(sessionId: string): void {
     this.notify("session/cancel", { sessionId });
+  }
+
+  /** Release Codex's thread and its MCP connections while the daemon stays up. */
+  closeSession(sessionId: string): void {
+    if (parseHost(process.env.TELRA_HOST) !== "codex" || !this.isAlive) return;
+    void this.request("session/close", { sessionId }, this.withDefaultTimeout()).catch((error) => {
+      // Revocation and closure are local even if the agent has already gone away.
+      this.options.onStderr?.(`Could not close Codex session: ${error}`);
+    });
   }
 
   async close(): Promise<void> {

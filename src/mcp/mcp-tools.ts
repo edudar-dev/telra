@@ -81,7 +81,7 @@ export const TOOLS: ToolDefinition[] = [
         },
         mode: {
           type: "string",
-          enum: [...agentProfile().modes],
+          enum: [...agentProfile("antigravity").modes],
           description: "Execution mode (applied third).",
         },
       },
@@ -320,7 +320,7 @@ export const TOOLS: ToolDefinition[] = [
         },
         mode: {
           type: "string",
-          enum: [...agentProfile().modes],
+          enum: [...agentProfile("antigravity").modes],
           description: "Execution mode (applied third).",
         },
       },
@@ -353,6 +353,13 @@ export const TOOLS: ToolDefinition[] = [
 ];
 
 const CODEX_TOOLS = TOOLS.map((tool) => {
+  if (tool.name === "spawn_worker" || tool.name === "set_worker_config") {
+    const properties = {
+      ...tool.inputSchema.properties,
+      mode: { type: "string" as const, enum: [...agentProfile("codex").modes] },
+    };
+    tool = { ...tool, inputSchema: { ...tool.inputSchema, properties } };
+  }
   if (tool.name === "open_workers_pane") {
     return {
       ...tool,
@@ -360,7 +367,13 @@ const CODEX_TOOLS = TOOLS.map((tool) => {
     };
   }
   if (tool.name === "spawn_worker") {
-    return { ...tool, description: "Worker launches are unavailable in Codex.", _meta: undefined };
+    return {
+      ...tool,
+      description:
+        'Start a Codex worker in this thread. Ask it to send its handoff via post_message(recipient="main"). Use open_workers_pane to watch it. Defaults to read-only.',
+      inputSchema: { ...tool.inputSchema, required: ["prompt"] },
+      _meta: undefined,
+    };
   }
   return tool;
 });

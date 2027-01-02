@@ -4,7 +4,7 @@ import { daemonHttpRequest } from "../daemon/daemon-client.ts";
 import { ensureCurrentDaemonRunning } from "../daemon/daemon-replacement.ts";
 import { boundWorkerResultPayload } from "../workers/event-limits.ts";
 import { validateToolArguments } from "./mcp-schema.ts";
-import { TOOLS_BY_NAME } from "./mcp-tools.ts";
+import { toolsFor } from "./mcp-tools.ts";
 import {
   DEFAULT_ACP_REQUEST_TIMEOUT_MS,
   MAX_TOOL_RESULT_BYTES,
@@ -105,7 +105,7 @@ export async function handleToolCall(
   client: { access: ClientAccess; host: Host },
 ) {
   const { access, host } = client;
-  const tool = TOOLS_BY_NAME.get(name);
+  const tool = toolsFor(access, host).find((candidate) => candidate.name === name);
   if (!tool) {
     return toolError({ error: { code: "UNKNOWN_TOOL", message: `Unknown tool: ${name}` } });
   }
@@ -121,11 +121,7 @@ export async function handleToolCall(
   }
   const args = validation.args;
 
-  if (host === "codex" && name === "spawn_worker") {
-    return toolError({
-      error: { code: "UNSUPPORTED_HOST", message: "Codex workers are not available yet." },
-    });
-  }
+  const paneAccess = host === "codex" ? "plain" : access;
   // A stale sidebar argument or an unrelated environment variable must never select
   // another chat. Without a thread, the daemon would expose its conversation picker.
   const conversationId =
@@ -149,7 +145,7 @@ export async function handleToolCall(
       if (res.status >= 400) {
         return toolError(res.data);
       }
-      return paneResult(res.data, access);
+      return paneResult(res.data, paneAccess);
     }
 
     case "spawn_worker": {
@@ -164,7 +160,7 @@ export async function handleToolCall(
         if (res.status >= 400) {
           return toolError(res.data);
         }
-        return paneResult(res.data, access);
+        return paneResult(res.data, paneAccess);
       }
       const externalSpawnArgs: Record<string, unknown> = { ...scopedArgs };
       delete externalSpawnArgs.parent_worker_id;
@@ -189,7 +185,7 @@ export async function handleToolCall(
         content: [{ type: "text", text: JSON.stringify(res.data) }],
         structuredContent: {
           ...res.data,
-          ...(snapshot.status < 400 ? paneResult(snapshot.data, access).structuredContent : {}),
+          ...(snapshot.status < 400 ? paneResult(snapshot.data, paneAccess).structuredContent : {}),
           conversation_id: effectiveConv || null,
         },
       };
@@ -259,6 +255,11 @@ export async function handleToolCall(
           mcp_version: VERSION,
         },
       };
+      if (host === "codex") {
+        delete structuredContent.available_conversations;
+        delete structuredContent.focus_conversation_id;
+        delete structuredContent.focus_seq;
+      }
       return {
         content: [
           {

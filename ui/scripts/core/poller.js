@@ -338,19 +338,29 @@ function scheduleNextPoll() {
   state.pollTimer = setTimeout(runScheduledPoll, delay);
 }
 
-function fetchWorkers(conversationId) {
+let codexListOnly = false;
+
+async function fetchWorkers(conversationId) {
   const scope = conversationId ? { conversation_id: conversationId } : {};
-  // Codex can open the tab without advertising the MCP Apps extension. Until it
-  // supports worker launches (#348), the model-visible list is all the tab needs.
-  if (typeof APP_HOST !== "undefined" && APP_HOST === "codex") {
-    return callServerTool("list_workers", scope);
-  }
+  if (codexListOnly) return callServerTool("list_workers", scope);
   const workerId = state.activeWorkerId || undefined;
-  return callServerTool("poll_events", {
+  const args = {
     ...scope,
     ...(workerId ? { worker_id: workerId } : {}),
     since_seq: workerId ? state.cursorByWorker.get(workerId) || 0 : 0,
-  });
+  };
+  if (typeof APP_HOST === "undefined" || APP_HOST !== "codex") {
+    return callServerTool("poll_events", args);
+  }
+  // A Codex host can open a tab without advertising the UI extension. Keep
+  // the thread-scoped worker list available when it omits app-only tools.
+  try {
+    return await callServerTool("poll_events", args);
+  } catch (error) {
+    if (!/Unknown tool: poll_events/i.test(error.message)) throw error;
+    codexListOnly = true;
+    return callServerTool("list_workers", scope);
+  }
 }
 
 async function pollOnce(force) {

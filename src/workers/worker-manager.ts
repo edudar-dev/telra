@@ -429,6 +429,7 @@ export class WorkerManager extends EventEmitter {
     if (worker.inFlightPrompts > 0) {
       this.acp.cancel(worker.sessionId);
     }
+    if (!worker.detached) this.acp.closeSession(worker.sessionId);
     this.loopbackMcp?.unregisterWorker(worker.workerId);
     this.registry.releaseSession(worker);
     worker.peerQueue.length = 0;

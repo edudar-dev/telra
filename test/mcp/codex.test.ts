@@ -5,6 +5,7 @@ import config from "../../.codex-plugin/mcp.json" with { type: "json" };
 import { startDaemon } from "../../src/daemon.ts";
 import type { ToolDefinition } from "../../src/mcp/mcp-schema.ts";
 import { spawnScopedPair, startTestDaemon } from "../helpers/daemon-test-utils.ts";
+import { MOCK_ACP } from "../helpers/worker-test-utils.ts";
 import { createSidebarHarness } from "../helpers/sidebar-harness.ts";
 import { isolatedMcpEnv, runMcpSession, UI_CAPABILITIES } from "../helpers/worker-test-utils.ts";
 
@@ -57,15 +58,23 @@ it("opens the sidebar with the tools Codex advertises without the UI extension",
   await sidebar.answerInit({ hostContext: {}, hostCapabilities: {} });
   const available = catalog.tools.map((tool) => tool.name);
   assert.ok(!available.includes("poll_events"));
+  const first = sidebar.toolCalls("poll_events")[0];
+  assert.ok(first);
+  sidebar.sendFromHost({
+    jsonrpc: "2.0",
+    id: first.id,
+    error: { code: -32602, message: "Unknown tool: poll_events" },
+  });
+  await sidebar.flush();
   const poll = sidebar.toolCalls("list_workers")[0];
   assert.ok(poll);
   assert.ok(available.includes(poll.params.name));
   sidebar.respond(poll.id, { structuredContent: { conversation_id: "draft", workers: [] } });
   await sidebar.flush();
   assert.equal(sidebar.toolCalls("list_workers").at(-1)?.params.arguments.conversation_id, "draft");
-  assert.equal(sidebar.toolCalls("poll_events").length, 0);
+  assert.equal(sidebar.toolCalls("poll_events").length, 1);
   const stream = sidebar.elementsById.get("stream") as { children: { innerHTML: string }[] };
-  assert.match(stream.children[0]?.innerHTML ?? "", /Worker launches are unavailable in Codex/);
+  assert.match(stream.children[0]?.innerHTML ?? "", /spawn_worker/);
 });
 
 it("advertises exactly one Codex thread entrypoint", async () => {
@@ -89,10 +98,8 @@ it("advertises exactly one Codex thread entrypoint", async () => {
   assert.doesNotMatch(JSON.stringify(tools), /antigravity|agy acp|aux_pane/i);
 });
 
-it("uses the calling thread for the pane, model and sidebar and refuses worker launches", async (t) => {
-  // Seed the isolated store with the mock agent before selecting the host that refuses launches.
+it("uses the calling thread for the pane, launches and sidebar", async (t) => {
   const fixture = await startTestDaemon();
-  t.after(fixture.close);
   const { wConvA, wConvB } = await spawnScopedPair(fixture.daemon.manager);
   await fixture.daemon.close();
   process.env.TELRA_HOST = "codex";
@@ -100,8 +107,15 @@ it("uses the calling thread for the pane, model and sidebar and refuses worker l
     delete process.env.TELRA_HOST;
   });
   const { runtimeDir } = fixture;
-  const daemon = await startDaemon({ runtimeDir });
-  t.after(daemon.close);
+  const daemon = await startDaemon({
+    runtimeDir,
+    acpCommand: process.execPath,
+    acpArgs: [MOCK_ACP],
+  });
+  t.after(async () => {
+    await daemon.close();
+    await fixture.close();
+  });
   const call = (id: number, name: string, threadId: string, args = {}) => ({
     jsonrpc: "2.0",
     id,
@@ -119,7 +133,12 @@ it("uses the calling thread for the pane, model and sidebar and refuses worker l
         worker_id: wConvA.worker_id,
       }),
       call(6, "list_workers", " ", { conversation_id: wConvA.conversation_id }),
-      call(7, "spawn_worker", wConvA.conversation_id, { prompt: "hello" }),
+      call(7, "spawn_worker", "new", {
+        prompt: "hello",
+        mode: "read-only",
+        conversation_id: wConvA.conversation_id,
+      }),
+      call(8, "spawn_worker", "other", { prompt: "hello", mode: "plan" }),
     ],
     { TELRA_HOST: "codex", TELRA_RUNTIME_DIR: runtimeDir, ANTIGRAVITY_CONVERSATION_ID: "other" },
   );
@@ -144,7 +163,9 @@ it("uses the calling thread for the pane, model and sidebar and refuses worker l
     );
   }
   assert.equal(result(6).isError, true);
-  assert.equal(result(7).isError, true);
-  assert.match(result(7).content[0]?.text ?? "", /Codex workers are not available/i);
-  assert.equal(result(7).structuredContent, undefined);
+  assert.equal(result(7).structuredContent?.conversation_id, "new");
+  assert.equal(daemon.manager.listWorkers("new")[0]?.mode, "read-only");
+  assert.equal(result(8).isError, true);
+  assert.equal(result(8).structuredContent, undefined);
+  assert.equal(daemon.manager.listWorkers("other").length, 0);
 });

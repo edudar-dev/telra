@@ -27,6 +27,7 @@ export interface SpawnDeps {
 
 function rollbackSpawnedWorker(deps: SpawnDeps, worker: WorkerRecord): void {
   deps.loopbackMcp()?.unregisterWorker(worker.workerId);
+  deps.acp.closeSession(worker.sessionId);
   worker.peerQueue.length = 0;
   worker.inFlightPrompts = 0;
   resolveAllWaiters(worker);

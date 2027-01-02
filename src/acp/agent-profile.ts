@@ -110,6 +110,38 @@ const codex = {
     return key === "thought_level" ? "reasoning_effort" : key;
   },
 
+  permissionCall(params: Record<string, unknown>) {
+    // codex-acp 0.16 sends an elicitation event. Only the server is a routing
+    // field. Its generated question supplies the tool name for the bus allowlist.
+    const call = params.toolCall as
+      | {
+          toolCallId?: unknown;
+          rawInput?: {
+            server_name?: unknown;
+            id?: unknown;
+            request?: {
+              mode?: unknown;
+              _meta?: { codex_approval_kind?: unknown };
+              message?: unknown;
+            };
+          };
+        }
+      | undefined;
+    const input = call?.rawInput;
+    const request = input?.request;
+    if (
+      typeof call?.toolCallId !== "string" ||
+      input?.id !== `mcp_tool_call_approval_${call.toolCallId}` ||
+      request?.mode !== "form" ||
+      request._meta?.codex_approval_kind !== "mcp_tool_call" ||
+      typeof request.message !== "string"
+    )
+      return undefined;
+    const match = /^Allow the (\w+) MCP server to run tool "(\w+)"\?$/.exec(request.message);
+    if (!match || match[1] !== input.server_name) return undefined;
+    return { kind: "tool" as const, server: input.server_name, tool: match[2] };
+  },
+
   command(options: AcpClientOptions) {
     // Disable plugin discovery and nested native agents. The worker's own bus
     // is supplied separately in session/new and session/resume.
