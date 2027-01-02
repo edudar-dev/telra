@@ -17,6 +17,17 @@ import type { RuntimeInfo } from "../types.ts";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const LOCK_POLL_INTERVAL_MS = 80;
 
+/** Launch Codex outside the replaceable plugin cache and keep its default workspace private. */
+function codexWorkspace(runtimeDir: string): string {
+  const workspace = path.join(runtimeDir, "workspace");
+  const entry = fs.lstatSync(workspace, { throwIfNoEntry: false });
+  if (entry && !entry.isDirectory()) {
+    throw new Error(`Refusing to use ${workspace} as the Codex workspace: expected a directory.`);
+  }
+  ensurePrivateDir(workspace);
+  return fs.realpathSync.native(workspace);
+}
+
 async function checkExistingDaemon(runtimeDir: string, host: Host): Promise<RuntimeInfo | null> {
   const existing = readRuntimeInfo(runtimeDir, { host });
   if (!existing) return null;
@@ -84,6 +95,22 @@ export async function ensureDaemonRunning(options?: {
       }
 
       const daemonScript = path.join(__dirname, "..", "daemon.ts");
+      const env: NodeJS.ProcessEnv = {
+        ...process.env,
+        TELRA_HOST: host,
+        TELRA_RUNTIME_DIR: runtimeDir,
+      };
+      let cwd: string | undefined;
+      if (host === "codex") {
+        cwd = codexWorkspace(runtimeDir);
+        env.PWD = cwd;
+        // Keep relative overrides anchored to the launch directory, outside the workspace.
+        env.TELRA_RUNTIME_DIR = path.resolve(runtimeDir);
+        const stateDir = env.TELRA_STATE_DIR?.trim();
+        if (stateDir) env.TELRA_STATE_DIR = path.resolve(stateDir);
+        const agentsDir = env.TELRA_AGENTS_DIR?.trim();
+        if (agentsDir) env.TELRA_AGENTS_DIR = path.resolve(agentsDir);
+      }
       const logPath = path.join(runtimeDir, "daemon.log");
       const logFd = fs.openSync(logPath, "a", 0o600);
 
@@ -95,14 +122,11 @@ export async function ensureDaemonRunning(options?: {
       let child: ReturnType<typeof spawn>;
       try {
         child = spawn(process.execPath, [daemonScript], {
+          cwd,
           detached: true,
           windowsHide: true,
           stdio: ["ignore", logFd, logFd],
-          env: {
-            ...process.env,
-            TELRA_HOST: host,
-            TELRA_RUNTIME_DIR: runtimeDir,
-          },
+          env,
         });
       } finally {
         try {

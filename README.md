@@ -208,6 +208,9 @@ the desktop app's PATH. Sign in with `codex login`. The adapter runs the install
 plugins and native subagents disabled and receives each worker's own bus over ACP. Codex requires
 a prompt and defaults to `read-only`. Its presets in increasing order of access are
 `read-only`, `workspace-write`, `agent` and `agent-full-access`. Unknown presets rank as read-only.
+The plugin starts its daemon and checks Codex login in a private `workspace` under the
+runtime directory so replacing the plugin cache leaves a valid working directory. Workers
+use that workspace by default. Pass the project's absolute path as `cwd` to work there.
 
 - **`spawn_worker`** (`prompt`, `agent?`, `name?`, `cwd?`, `model?`, `thought_level?`,
   `mode?`): starts a worker and returns its `worker_id`, `name`, `session_id`, `status`

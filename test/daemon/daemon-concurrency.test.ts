@@ -118,6 +118,113 @@ async function stopDaemonSafely(runtimeDir: string, children: ChildProcess[] = [
 }
 
 describe("daemon startup concurrency and locking", () => {
+  it("keeps Codex login and workers running after the plugin directory disappears", {
+    skip: process.platform === "win32" && "Windows locks the current directory",
+  }, async () => {
+    const runtimeDir = makeRuntimeDir();
+    const plugin = path.join(runtimeDir, "plugin");
+    const workspace = path.join(runtimeDir, "workspace");
+    const original = process.cwd();
+    const { PATH, CODEX_HOME } = process.env;
+    try {
+      process.env.TELRA_HOST = "codex";
+      process.env.PATH = runtimeDir;
+      process.env.CODEX_HOME = runtimeDir;
+      fs.mkdirSync(plugin);
+      fs.writeFileSync(
+        path.join(runtimeDir, "codex"),
+        `#!${process.execPath}
+if (process.argv.slice(2).join(" ") !== "login status" || !process.cwd()) process.exit(1);
+`,
+        { mode: 0o700 },
+      );
+      fs.writeFileSync(
+        path.join(runtimeDir, "codex-acp"),
+        `#!${process.execPath}
+import readline from "node:readline";
+const agentInfo = { name: "@agentclientprotocol/codex-acp", version: "2.18.0" };
+for await (const line of readline.createInterface({ input: process.stdin })) {
+  const { id, method, params } = JSON.parse(line);
+  const result = method === "initialize" ? { agentInfo } :
+    method === "session/new" ? { sessionId: params.cwd } : { stopReason: "end_turn" };
+  console.log(JSON.stringify({ jsonrpc: "2.0", id, result }));
+}
+`,
+        { mode: 0o700 },
+      );
+      process.chdir(plugin);
+      fs.rmdirSync(plugin);
+      const info = await ensureDaemonRunning({ runtimeDir });
+      process.chdir(original);
+      for (const cwd of [undefined, original]) {
+        const result = await daemonHttpRequest<{ session_id: string }>(
+          info,
+          "POST",
+          "/workers/spawn",
+          { prompt: "hello", conversation_id: "thread", cwd },
+        );
+        assert.ok(result.data.session_id, JSON.stringify(result.data));
+        assert.equal(result.data.session_id, cwd ?? fs.realpathSync(workspace));
+      }
+      assert.equal(fs.statSync(workspace).mode & 0o777, 0o700);
+    } finally {
+      process.chdir(original);
+      await stopDaemonSafely(runtimeDir);
+      if (PATH === undefined) delete process.env.PATH;
+      else process.env.PATH = PATH;
+      delete process.env.TELRA_HOST;
+      if (CODEX_HOME === undefined) delete process.env.CODEX_HOME;
+      else process.env.CODEX_HOME = CODEX_HOME;
+    }
+  });
+
+  it("refuses a linked Codex workspace", async () => {
+    const runtimeDir = makeRuntimeDir();
+    process.env.TELRA_HOST = "codex";
+    try {
+      const outside = fs.mkdtempSync(path.join(os.tmpdir(), "telra-outside-"));
+      try {
+        fs.symlinkSync(outside, path.join(runtimeDir, "workspace"), "junction");
+        await assert.rejects(ensureDaemonRunning({ runtimeDir }), /workspace/);
+      } finally {
+        fs.rmdirSync(outside);
+      }
+    } finally {
+      await stopDaemonSafely(runtimeDir);
+      delete process.env.TELRA_HOST;
+    }
+  });
+
+  it("resolves relative Codex roles from the launch directory", async () => {
+    const runtimeDir = makeRuntimeDir();
+    const original = process.cwd();
+    const { TELRA_AGENTS_DIR, PATH } = process.env;
+    try {
+      process.env.TELRA_HOST = "codex";
+      process.env.TELRA_AGENTS_DIR = "roles";
+      process.env.PATH = runtimeDir;
+      process.chdir(runtimeDir);
+      fs.mkdirSync("roles");
+      fs.writeFileSync("roles/editor.md", "Edit the prompt.");
+      const info = await ensureDaemonRunning({ runtimeDir });
+      const result = await daemonHttpRequest(info, "POST", "/workers/spawn", {
+        prompt: "hello",
+        conversation_id: "thread",
+        agent: "editor",
+      });
+      // The daemon must load the role before checking the deliberately absent CLI.
+      assert.match(JSON.stringify(result.data), /install.*Codex CLI/i);
+    } finally {
+      process.chdir(original);
+      await stopDaemonSafely(runtimeDir);
+      delete process.env.TELRA_HOST;
+      if (PATH === undefined) delete process.env.PATH;
+      else process.env.PATH = PATH;
+      if (TELRA_AGENTS_DIR === undefined) delete process.env.TELRA_AGENTS_DIR;
+      else process.env.TELRA_AGENTS_DIR = TELRA_AGENTS_DIR;
+    }
+  });
+
   it("leaves a single daemon when ensureDaemonRunning is called concurrently", async () => {
     const runtimeDir = makeRuntimeDir();
     try {
