@@ -51,6 +51,13 @@ it("explains missing Codex prerequisites before starting a session", async (t) =
   await assert.rejects(client.ensureStarted(), /codex login/i);
   writeCli(0);
   await assert.rejects(client.ensureStarted(), /install.*codex-acp/i);
+  const first = client.ensureStarted();
+  await client.close();
+  const second = client.ensureStarted();
+  await Promise.all([
+    assert.rejects(first, /ACP client closed/),
+    assert.rejects(second, /install.*codex-acp/i),
+  ]);
 });
 
 it("keeps the Codex home but strips host bindings and Telra state from workers", (t) => {
