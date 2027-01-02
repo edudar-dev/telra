@@ -37,7 +37,7 @@ it("explains missing Codex prerequisites before starting a session", async (t) =
     delete process.env.TELRA_HOST;
     fs.rmSync(dir, { recursive: true, force: true });
   });
-  const env = { PATH: dir, HOME: dir, CODEX_HOME: dir };
+  const env = { PATH: dir, HOME: dir, CODEX_HOME: dir, ComSpec: process.env.ComSpec };
   const client = new AcpClient({ env, cwd: dir });
   t.after(() => client.close());
   await assert.rejects(client.ensureStarted(), /install.*codex CLI/i);
