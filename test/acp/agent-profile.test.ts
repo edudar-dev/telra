@@ -157,6 +157,40 @@ it("injects a Codex steer without creating a second prompt", async (t) => {
   assert.equal(manager.listWorkers().find((w) => w.worker_id === id)?.status, "closed");
 });
 
+it("keeps answers distinct when a Codex steer reaches an idle session", async (t) => {
+  process.env.TELRA_HOST = "codex";
+  t.after(() => {
+    delete process.env.TELRA_HOST;
+  });
+  const script = `
+    const lines = require("node:readline").createInterface({input: process.stdin});
+    let first;
+    const send = msg => console.log(JSON.stringify({jsonrpc:"2.0", ...msg}));
+    lines.on("line", line => {
+      const {id, method, params} = JSON.parse(line);
+      if (method === "session/prompt") {
+        const update = {sessionUpdate:"agent_message_chunk", content:{type:"text", text:params.prompt[0].text}};
+        send({method:"session/update", params:{sessionId:"s", update}});
+        if (!first) first = id;
+        else send({id, result:{stopReason:"end_turn"}});
+      } else if (method === "_session/steering") {
+        send({id:first, result:{stopReason:"end_turn"}});
+        send({id, result:{outcome:"promptRequired"}});
+      } else send({id, result:{sessionId:"s"}});
+    });
+  `;
+  const manager = createManager({ acpArgs: ["-e", script] });
+  t.after(() => manager.shutdown());
+  const { worker_id: id } = await manager.spawnWorker({ prompt: "first" });
+  await manager.steerWorker(id, "second");
+  await waitForStatus(manager, id, "idle");
+  assert.equal(manager.getWorkerResult(id).final_message, "second");
+  assert.equal(
+    manager.getWorkerResult(id, undefined, undefined, true).final_message,
+    "first\n\nsecond",
+  );
+});
+
 it("denies a less restricted Codex child before starting another session", async (t) => {
   process.env.TELRA_HOST = "codex";
   t.after(() => {

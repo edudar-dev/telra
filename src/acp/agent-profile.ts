@@ -114,8 +114,8 @@ const codex = {
   modeRanks: { "read-only": 0, "workspace-write": 1, agent: 2, "agent-full-access": 3 },
   defaultMode: "read-only" as const,
 
-  steer(acp: AcpClient, params: { sessionId: string; text: string }, canPrompt: () => boolean) {
-    return acp.steerCodex(params, canPrompt);
+  steer(acp: AcpClient, params: { sessionId: string; text: string }, beginFallback: () => boolean) {
+    return acp.steerCodex(params, beginFallback);
   },
 
   configId(key: ConfigOptionKey) {

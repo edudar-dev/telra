@@ -148,7 +148,17 @@ export class WorkerTurns {
     const cancellations = worker.cancellations;
     const canPrompt = () =>
       this.deps.registry.isActive(worker) && worker.cancellations === cancellations;
-    const prompt = () => (steer ? steer(acp, params, canPrompt) : acp.prompt(params));
+    const beginFallback = () => {
+      if (!canPrompt()) return false;
+      // Codex finished the previous turn while the steer was in flight.
+      // Preserve its answer without publishing an intermediate idle state.
+      if (worker.currentTurnText.trim()) worker.assistantChunks.push(worker.currentTurnText);
+      worker.currentTurnText = "";
+      worker.messagedRecipientsThisTurn.clear();
+      worker.mcpCalls.clear();
+      return true;
+    };
+    const prompt = () => (steer ? steer(acp, params, beginFallback) : acp.prompt(params));
     if (!worker.detached) return prompt();
 
     return this.deps
