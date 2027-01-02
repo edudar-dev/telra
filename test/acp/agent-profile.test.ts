@@ -200,7 +200,11 @@ it("explains missing Codex prerequisites before starting a session", async (t) =
     id: 1,
     result: { agentInfo: { name: "@zed-industries/codex-acp", version: "0.16.0" } },
   });
-  fs.writeFileSync(adapter, windows ? `@echo ${reply}\r\n` : `#!/bin/sh\necho '${reply}'\n`, {
+  // Keep stdin open until the initialize request arrives, even on a fast runner.
+  const script = windows
+    ? `@set /p request=\r\n@echo ${reply}\r\n`
+    : `#!/bin/sh\nread -r request\necho '${reply}'\n`;
+  fs.writeFileSync(adapter, script, {
     mode: 0o700,
   });
   const incompatible = new AcpClient({ env, cwd: dir });
