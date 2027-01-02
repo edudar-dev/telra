@@ -92,7 +92,7 @@ function renderWarningsBar(worker) {
 
 function renderConfigBar(worker) {
   renderWarningsBar(worker);
-  if (!worker) {
+  if (!worker || codexListOnly) {
     els.configBar.style.display = "none";
     closePicker();
     closePermPicker();

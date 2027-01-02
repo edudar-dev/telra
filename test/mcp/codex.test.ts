@@ -75,6 +75,22 @@ it("opens the sidebar with the tools Codex advertises without the UI extension",
   assert.equal(sidebar.toolCalls("poll_events").length, 1);
   const stream = sidebar.elementsById.get("stream") as { children: { innerHTML: string }[] };
   assert.match(stream.children[0]?.innerHTML ?? "", /spawn_worker/);
+  const next = sidebar.toolCalls("list_workers").at(-1);
+  assert.ok(next);
+  const worker = {
+    worker_id: "w",
+    name: "worker",
+    status: "needs_permission",
+    pending_permissions: 1,
+  };
+  sidebar.respond(next.id, { structuredContent: { conversation_id: "draft", workers: [worker] } });
+  await sidebar.flush();
+  assert.match(stream.children[0]?.innerHTML ?? "", /approval/i);
+  for (const id of ["promptInput", "steerBtn", "interruptBtn"]) {
+    assert.equal(sidebar.elementsById.get(id)?.disabled, true);
+  }
+  const bar = sidebar.elementsById.get("configBar") as { style: { display: string } };
+  assert.equal(bar.style.display, "none");
 });
 
 it("advertises exactly one Codex thread entrypoint", async () => {

@@ -46,6 +46,14 @@ function showInStream(node) {
 }
 
 function renderStream(worker) {
+  if (worker && codexListOnly) {
+    const key = "__codex_list_only__";
+    if (state.lastStreamKey !== key) {
+      state.lastStreamKey = key;
+      showInStream(createEmptyMessage(key, "This Codex host supports the worker list only. Streaming, steering and approvals require the MCP Apps UI extension."));
+    }
+    return;
+  }
   if (!worker) {
     if (isConversationPickerVisible(worker)) renderConversationPicker();
     else renderEmptyStream();
