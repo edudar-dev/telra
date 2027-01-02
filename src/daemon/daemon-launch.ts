@@ -104,10 +104,12 @@ export async function ensureDaemonRunning(options?: {
       if (host === "codex") {
         cwd = codexWorkspace(runtimeDir);
         env.PWD = cwd;
-        // Resolve overrides before changing directories so state stays outside the workspace.
+        // Keep relative overrides anchored to the launch directory, outside the workspace.
         env.TELRA_RUNTIME_DIR = path.resolve(runtimeDir);
         const stateDir = env.TELRA_STATE_DIR?.trim();
         if (stateDir) env.TELRA_STATE_DIR = path.resolve(stateDir);
+        const agentsDir = env.TELRA_AGENTS_DIR?.trim();
+        if (agentsDir) env.TELRA_AGENTS_DIR = path.resolve(agentsDir);
       }
       const logPath = path.join(runtimeDir, "daemon.log");
       const logFd = fs.openSync(logPath, "a", 0o600);

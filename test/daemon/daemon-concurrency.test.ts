@@ -195,6 +195,36 @@ for await (const line of readline.createInterface({ input: process.stdin })) {
     }
   });
 
+  it("resolves relative Codex roles from the launch directory", async () => {
+    const runtimeDir = makeRuntimeDir();
+    const original = process.cwd();
+    const { TELRA_AGENTS_DIR, PATH } = process.env;
+    try {
+      process.env.TELRA_HOST = "codex";
+      process.env.TELRA_AGENTS_DIR = "roles";
+      process.env.PATH = runtimeDir;
+      process.chdir(runtimeDir);
+      fs.mkdirSync("roles");
+      fs.writeFileSync("roles/editor.md", "Edit the prompt.");
+      const info = await ensureDaemonRunning({ runtimeDir });
+      const result = await daemonHttpRequest(info, "POST", "/workers/spawn", {
+        prompt: "hello",
+        conversation_id: "thread",
+        agent: "editor",
+      });
+      // The daemon must load the role before checking the deliberately absent CLI.
+      assert.match(JSON.stringify(result.data), /install.*Codex CLI/i);
+    } finally {
+      process.chdir(original);
+      await stopDaemonSafely(runtimeDir);
+      delete process.env.TELRA_HOST;
+      if (PATH === undefined) delete process.env.PATH;
+      else process.env.PATH = PATH;
+      if (TELRA_AGENTS_DIR === undefined) delete process.env.TELRA_AGENTS_DIR;
+      else process.env.TELRA_AGENTS_DIR = TELRA_AGENTS_DIR;
+    }
+  });
+
   it("leaves a single daemon when ensureDaemonRunning is called concurrently", async () => {
     const runtimeDir = makeRuntimeDir();
     try {
