@@ -171,7 +171,8 @@ it("explains missing Codex prerequisites before starting a session", async (t) =
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "telra-codex-"));
   t.after(() => {
     delete process.env.TELRA_HOST;
-    fs.rmSync(dir, { recursive: true, force: true });
+    // Windows can briefly hold the batch file open after the child exits.
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
   });
   const env = { PATH: dir, HOME: dir, CODEX_HOME: dir, ComSpec: process.env.ComSpec };
   const client = new AcpClient({ env, cwd: dir });
@@ -207,7 +208,7 @@ it("explains missing Codex prerequisites before starting a session", async (t) =
   fs.writeFileSync(adapter, script, {
     mode: 0o700,
   });
-  const incompatible = new AcpClient({ env, cwd: dir });
+  const incompatible = new AcpClient({ env });
   t.after(() => incompatible.close());
   await assert.rejects(incompatible.ensureStarted(), /@agentclientprotocol\/codex-acp@2.18.0/);
 });
