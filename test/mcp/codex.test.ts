@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { it } from "node:test";
 import config from "../../.codex-plugin/mcp.json" with { type: "json" };
 import { startDaemon } from "../../src/daemon.ts";
@@ -119,6 +120,14 @@ it("advertises exactly one Codex thread entrypoint", async () => {
   );
   const pane = tools.find((tool) => tool.name === "open_workers_pane");
   assert.equal(pane?.title, "Telra");
+  const logo = readFileSync(new URL("../../assets/logo.svg", import.meta.url));
+  assert.deepEqual(pane?.icons, [
+    {
+      src: `data:image/svg+xml;base64,${logo.toString("base64")}`,
+      mimeType: "image/svg+xml",
+      sizes: ["any"],
+    },
+  ]);
   assert.deepEqual(pane?._meta, {
     ui: { resourceUri: "ui://telra/sidebar.html" },
     "openai/ui": { entrypoints: [{ type: "thread" }] },

@@ -45,6 +45,8 @@ export interface ToolAnnotations {
 
 export interface ToolDefinition {
   name: string;
+  /** MCP tool icons shared by light and dark themes. */
+  icons?: readonly { src: string; mimeType: string; sizes: readonly string[] }[];
   title?: string;
   description: string;
   inputSchema: ToolInputSchema;

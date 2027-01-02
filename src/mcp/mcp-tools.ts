@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { agentProfile } from "../acp/agent-profile.ts";
 import type { Host } from "../daemon/host.ts";
 import type { ClientAccess } from "./client-access.ts";
@@ -352,7 +353,7 @@ export const TOOLS: ToolDefinition[] = [
   },
 ];
 
-const CODEX_TOOLS = TOOLS.map((tool) => {
+function codexTool(tool: ToolDefinition): ToolDefinition {
   if (tool.name === "spawn_worker" || tool.name === "set_worker_config") {
     const properties = {
       ...tool.inputSchema.properties,
@@ -361,8 +362,16 @@ const CODEX_TOOLS = TOOLS.map((tool) => {
     tool = { ...tool, inputSchema: { ...tool.inputSchema, properties } };
   }
   if (tool.name === "open_workers_pane") {
+    const logo = readFileSync(new URL("../../assets/logo.svg", import.meta.url));
     return {
       ...tool,
+      icons: [
+        {
+          src: `data:image/svg+xml;base64,${logo.toString("base64")}`,
+          mimeType: "image/svg+xml",
+          sizes: ["any"],
+        },
+      ],
       _meta: { ui: PANE_META.ui, "openai/ui": { entrypoints: [{ type: "thread" }] } },
     };
   }
@@ -376,13 +385,20 @@ const CODEX_TOOLS = TOOLS.map((tool) => {
     };
   }
   return tool;
-});
+}
+
+// Only Codex needs the packaged logo. Read it once when building its catalog.
+let codexTools: ToolDefinition[] | undefined;
 
 export const TOOLS_BY_NAME = indexToolsByName(TOOLS);
 
 /** Select the host's pane entrypoints without changing tool visibility. */
 export function toolsFor(access: ClientAccess, host: Host = "antigravity"): ToolDefinition[] {
-  const tools = host === "codex" ? CODEX_TOOLS : TOOLS;
+  let tools = TOOLS;
+  if (host === "codex") {
+    codexTools ??= TOOLS.map(codexTool);
+    tools = codexTools;
+  }
   switch (access) {
     case "sidebar-host":
       return tools;

@@ -95,6 +95,7 @@ describe("MCP server metadata & visibility split", () => {
     }
 
     for (const paneTool of ["spawn_worker", "open_workers_pane"]) {
+      assert.equal(Object.hasOwn(byName.get(paneTool) ?? {}, "icons"), false);
       const meta = byName.get(paneTool)?._meta;
       assert.equal(meta?.ui?.resourceUri, "ui://telra/sidebar.html");
       const entrypoints = meta?.["com.google.antigravity/ui"]?.entrypoints ?? [];
