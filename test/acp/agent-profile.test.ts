@@ -12,6 +12,38 @@ import { createManager, waitForStatus } from "../helpers/worker-test-utils.ts";
 import { once } from "node:events";
 import { MemoryWorkerStore } from "../helpers/memory-worker-store.ts";
 
+it("restores legacy Codex modes as read-only before a follow-up", async (t) => {
+  process.env.TELRA_HOST = "codex";
+  t.after(() => {
+    delete process.env.TELRA_HOST;
+  });
+  const store = new MemoryWorkerStore();
+  const before = createManager({ store });
+  const legacy = new Map<string, string>();
+  for (const mode of ["auto", "full-access"]) {
+    const { worker_id: id } = await before.spawnWorker({ prompt: mode });
+    await waitForStatus(before, id, "idle");
+    legacy.set(id, mode);
+  }
+  await before.shutdown();
+  for (const [id, mode] of legacy) {
+    const saved = store.workers.get(id);
+    assert.ok(saved);
+    saved.mode = mode;
+  }
+  const manager = createManager({ store });
+  t.after(() => manager.shutdown());
+  await manager.start();
+  for (const [workerId, mode] of legacy) {
+    await manager.followUpWorker(workerId, "again");
+    await waitForStatus(manager, workerId, "idle");
+    const result = manager.getWorkerResult(workerId);
+    assert.equal(result.mode, "read-only");
+    assert.ok(result.warnings.some((warning) => warning.includes(mode)));
+    assert.equal(result.error, undefined);
+  }
+});
+
 it("releases a Codex session acquired while its restored worker closes", async (t) => {
   process.env.TELRA_HOST = "codex";
   t.after(() => {
