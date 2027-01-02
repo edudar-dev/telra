@@ -11,7 +11,7 @@ export function resolveAgentsDir(overrideDir?: string): string {
   if (configured) {
     return path.resolve(configured);
   }
-  return path.join(os.homedir(), agentProfile.roleDirectory);
+  return path.join(os.homedir(), agentProfile().roleDirectory);
 }
 
 export function stripYamlFrontmatter(raw: string): string {

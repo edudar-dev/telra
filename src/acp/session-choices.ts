@@ -36,12 +36,13 @@ export function readChoices(response: unknown): {
   const current: { model?: string; thoughtLevel?: string } = {};
   for (const option of response.configOptions) {
     if (!option || typeof option !== "object" || option.type !== "select") continue;
-    const key = agentProfile.configOrder.find((key) => key === option.id);
+    const profile = agentProfile();
+    const key = profile.configOrder.find((key) => profile.configId(key) === option.id);
     if (!key || !Array.isArray(option.options)) continue;
     const values = choicesFrom(option.options);
     choices[key] =
       key === "mode"
-        ? values.filter(({ value }) => Object.hasOwn(agentProfile.modeRanks, value))
+        ? values.filter(({ value }) => Object.hasOwn(profile.modeRanks, value))
         : values;
     if (typeof option.currentValue !== "string") continue;
     if (key === "model") current.model = option.currentValue;

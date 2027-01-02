@@ -21,7 +21,7 @@ function hasArrays(value: Fields, keys: readonly string[]): boolean {
 function validChoices(value: unknown): boolean {
   return (
     isObject(value) &&
-    agentProfile.configOrder.every((key) => {
+    agentProfile().configOrder.every((key) => {
       const options = value[key];
       return (
         options === undefined ||

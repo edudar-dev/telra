@@ -65,7 +65,7 @@ export const TOOLS: ToolDefinition[] = [
         conversation_id: CONVERSATION_ID_PROP,
         agent: {
           type: "string",
-          description: `Optional agent role name resolved from <TELRA_AGENTS_DIR|~/${agentProfile.roleDirectory}>/<agent>.md (frontmatter stripped and prepended to the initial prompt).`,
+          description: `Optional agent role name resolved from <TELRA_AGENTS_DIR|~/${agentProfile().roleDirectory}>/<agent>.md (frontmatter stripped and prepended to the initial prompt).`,
         },
         name: {
           type: "string",
@@ -81,7 +81,7 @@ export const TOOLS: ToolDefinition[] = [
         },
         mode: {
           type: "string",
-          enum: [...agentProfile.modes],
+          enum: [...agentProfile().modes],
           description: "Execution mode (applied third).",
         },
       },
@@ -320,7 +320,7 @@ export const TOOLS: ToolDefinition[] = [
         },
         mode: {
           type: "string",
-          enum: [...agentProfile.modes],
+          enum: [...agentProfile().modes],
           description: "Execution mode (applied third).",
         },
       },

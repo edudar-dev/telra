@@ -63,7 +63,7 @@ export class WorkerTurns {
     options?: {
       isPeerDelivery?: boolean;
       autoMentionHopCount?: number;
-      steer?: typeof agentProfile.steer;
+      steer?: ReturnType<typeof agentProfile>["steer"];
     },
   ): void {
     const { acp, registry, activity, report } = this.deps;
@@ -139,7 +139,7 @@ export class WorkerTurns {
   private send(
     worker: WorkerRecord,
     text: string,
-    steer?: typeof agentProfile.steer,
+    steer?: ReturnType<typeof agentProfile>["steer"],
   ): Promise<AcpPromptResult> {
     const { acp } = this.deps;
     const params = { sessionId: worker.sessionId, text };
@@ -208,7 +208,7 @@ export class WorkerTurns {
     });
     worker.pendingSteerSeqs.push(steerEvent.seq);
 
-    this.dispatch(worker, prompt, promptId, { steer: agentProfile.steer });
+    this.dispatch(worker, prompt, promptId, { steer: agentProfile().steer });
 
     return {
       worker_id: worker.workerId,

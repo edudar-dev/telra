@@ -23,7 +23,7 @@ export function busToolOfPermission(
   params: Record<string, unknown>,
   serverName: string,
 ): string | undefined {
-  const call = agentProfile.permissionCall(params);
+  const call = agentProfile().permissionCall(params);
   if (call?.kind !== "tool" || call.server !== serverName) return undefined;
   const tool = call.tool;
   return typeof tool === "string" && TELRA_BUS_TOOLS_BY_NAME.has(tool) ? tool : undefined;

@@ -501,8 +501,8 @@ requests are not scanned. Dependabot proposes Actions and npm updates weekly.
 - `TELRA_HOST`: The plugin selects its host. Each host runs its own daemon and keeps its
   own saved workers. `telra-ctl` accepts `--host antigravity` or `--host codex` before
   or after the command, overriding the environment. The default is `antigravity`.
-  Only Antigravity currently has a worker profile. The Codex daemon can run, but
-  rejects worker launches until its profile is available.
+  The Codex daemon uses `codex-acp` and a signed-in `codex` CLI. The Codex MCP server
+  still refuses launches until the thread-scoped launch path is enabled.
 
   | Host | Runtime (macOS/Linux) | Runtime (Windows) | Saved workers |
   | --- | --- | --- | --- |

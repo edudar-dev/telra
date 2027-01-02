@@ -11,8 +11,8 @@ import {
   type JsonRpcResponse,
 } from "./acp-messages.ts";
 import { agentProfile } from "./agent-profile.ts";
+import { agentEnvironment, checkCodexLogin, resolveSpawnCommand } from "./agent-process.ts";
 import { parseHost } from "../daemon/host.ts";
-import { agentEnvironment, resolveSpawnCommand } from "./agent-process.ts";
 import { DEFAULT_ACP_REQUEST_TIMEOUT_MS } from "../types.ts";
 import { VERSION } from "../version.ts";
 
@@ -40,6 +40,7 @@ export class AcpClient {
   private startPromise: Promise<void> | null = null;
   private options: AcpClientOptions;
   private closed = false;
+  private startGeneration = 0;
 
   constructor(options: AcpClientOptions = {}) {
     this.options = options;
@@ -80,12 +81,15 @@ export class AcpClient {
     }
 
     this.closed = false;
-    const { command, args } = agentProfile.command(
-      parseHost(process.env.TELRA_HOST),
-      this.options,
-      process.env,
-    );
+    const host = parseHost(process.env.TELRA_HOST);
+    const { command, args } = agentProfile(host).command(this.options, process.env);
     const env = agentEnvironment(this.options.env ?? process.env);
+    const checkCodex = host === "codex" && !this.options.command;
+    if (checkCodex) {
+      const generation = this.startGeneration;
+      await checkCodexLogin(env, this.options.cwd);
+      if (generation !== this.startGeneration) throw new Error("ACP client closed");
+    }
     const target = resolveSpawnCommand(command, args, { env });
     const proc = spawn(target.command, target.args, {
       stdio: ["pipe", "pipe", "pipe"],
@@ -123,7 +127,15 @@ export class AcpClient {
     });
 
     proc.on("error", (err) => {
-      this.rejectPendingForProcess(proc, err);
+      const missingAdapter = checkCodex && (err as NodeJS.ErrnoException).code === "ENOENT";
+      this.rejectPendingForProcess(
+        proc,
+        missingAdapter
+          ? new Error(
+              "Install @zed-industries/codex-acp and put codex-acp on PATH to run Codex workers.",
+            )
+          : err,
+      );
       if (this.proc === proc && proc.pid === undefined) {
         this.initialized = false;
         this.startPromise = null;
@@ -460,6 +472,7 @@ export class AcpClient {
   }
 
   async close(): Promise<void> {
+    this.startGeneration += 1;
     this.closed = true;
     const proc = this.proc;
     this.proc = null;

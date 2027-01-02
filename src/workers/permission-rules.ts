@@ -54,7 +54,7 @@ function isName(value: unknown): value is string {
 
 /** What a permission request is for, when a rule can be made of it. */
 export function permissionTarget(params: Record<string, unknown>): PermissionTarget | undefined {
-  const call = agentProfile.permissionCall(params);
+  const call = agentProfile().permissionCall(params);
   if (!call) return undefined;
   if (call.kind === "tool") {
     const { server, tool } = call;
