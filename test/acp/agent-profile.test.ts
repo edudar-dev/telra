@@ -9,6 +9,34 @@ import { agentEnvironment } from "../../src/acp/agent-process.ts";
 import { readChoices } from "../../src/acp/session-choices.ts";
 import { getModePermissiveness } from "../../src/workers/worker-limits.ts";
 import { createManager, waitForStatus } from "../helpers/worker-test-utils.ts";
+import { once } from "node:events";
+
+it("keeps a replacement prompt running when the cancelled prompt settles late", async (t) => {
+  process.env.TELRA_HOST = "codex";
+  t.after(() => {
+    delete process.env.TELRA_HOST;
+  });
+  const script = `
+    const lines = require("node:readline").createInterface({input: process.stdin});
+    let turn;
+    lines.on("line", line => {
+      const {id, method} = JSON.parse(line);
+      const reply = (id, result) => console.log(JSON.stringify({jsonrpc:"2.0", id, result}));
+      if (method === "session/prompt") {
+        if (turn) reply(turn, {stopReason:"cancelled"});
+        turn = id;
+      } else if (method !== "session/cancel") reply(id, {sessionId:"s"});
+    });
+  `;
+  const manager = createManager({ acpArgs: ["-e", script], cancelSettleTimeoutMs: 1 });
+  t.after(() => manager.shutdown());
+  const { worker_id: id } = await manager.spawnWorker({ prompt: "first" });
+  const settled = once(manager, "prompt_settled");
+  await manager.interruptWorker(id, "replacement");
+  await settled;
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  assert.equal(manager.getWorkerResult(id).status, "running");
+});
 
 it("settles a Codex steer when only the original prompt receives the turn result", async (t) => {
   process.env.TELRA_HOST = "codex";

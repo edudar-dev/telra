@@ -106,6 +106,10 @@ const codex = {
   modeRanks: { "read-only": 0, auto: 1, "full-access": 2 },
   defaultMode: "read-only" as const,
 
+  steer(acp: AcpClient, params: { sessionId: string; text: string }) {
+    return acp.steerCodex(params);
+  },
+
   configId(key: ConfigOptionKey) {
     return key === "thought_level" ? "reasoning_effort" : key;
   },

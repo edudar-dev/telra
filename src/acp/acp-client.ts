@@ -467,26 +467,28 @@ export class AcpClient {
     if (parseHost(process.env.TELRA_HOST) !== "codex") {
       return this.request<AcpPromptResult>("session/prompt", input);
     }
-    const turn = this.codexTurns.get(sessionId);
-    if (turn !== undefined) {
-      // codex-acp can absorb a steer into the current turn, replying only to
-      // its original prompt. Release the unanswered request on that result.
-      const controller = new AbortController();
-      const steer = this.request<AcpPromptResult>("session/prompt", input, {
-        signal: controller.signal,
-      });
-      try {
-        return await Promise.race([turn, steer]);
-      } finally {
-        controller.abort();
-      }
-    }
     const prompt = this.request<AcpPromptResult>("session/prompt", input);
     this.codexTurns.set(sessionId, prompt);
     try {
       return await prompt;
     } finally {
-      this.codexTurns.delete(sessionId);
+      if (this.codexTurns.get(sessionId) === prompt) this.codexTurns.delete(sessionId);
+    }
+  }
+
+  /** codex-acp can absorb an explicit steer and reply only to the original prompt. */
+  async steerCodex({ sessionId, text }: { sessionId: string; text: string }) {
+    const turn = this.codexTurns.get(sessionId);
+    if (turn === undefined) return this.prompt({ sessionId, text });
+    const controller = new AbortController();
+    const input = { sessionId, prompt: [{ type: "text", text }] };
+    const steer = this.request<AcpPromptResult>("session/prompt", input, {
+      signal: controller.signal,
+    });
+    try {
+      return await Promise.race([turn, steer]);
+    } finally {
+      controller.abort();
     }
   }
 
