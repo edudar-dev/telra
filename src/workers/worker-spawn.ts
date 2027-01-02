@@ -152,6 +152,7 @@ export async function runSpawn(
     pendingSteerSeqs: [],
     pendingPermissions: new Map(),
     permissionRules: [],
+    mcpCalls: new Map(),
     toolStates: new Map(),
     modifiedFiles: new Set(),
     assistantChunks: [],

@@ -94,7 +94,7 @@ it("keeps a replacement prompt running when the cancelled prompt settles late", 
   assert.equal(manager.getWorkerResult(id).status, "running");
 });
 
-it("settles a Codex steer when only the original prompt receives the turn result", async (t) => {
+it("injects a Codex steer without creating a second prompt", async (t) => {
   process.env.TELRA_HOST = "codex";
   t.after(() => {
     delete process.env.TELRA_HOST;
@@ -106,7 +106,9 @@ it("settles a Codex steer when only the original prompt receives the turn result
     lines.on("line", line => {
       const {id, method, params} = JSON.parse(line);
       if (method === "session/prompt") {
-        if (!turn) { turn = id; return; }
+        turn = id;
+      } else if (method === "_session/steering") {
+        reply(id, {outcome:"injected"});
         const update = {sessionUpdate:"agent_message_chunk", content:{type:"text", text:params.prompt[0].text}};
         console.log(JSON.stringify({jsonrpc:"2.0", method:"session/update", params:{sessionId:"s", update}}));
         reply(turn, {stopReason:"end_turn"});
@@ -137,7 +139,7 @@ it("denies a less restricted Codex child before starting another session", async
     manager.spawnWorker({
       prompt: "child",
       parent_worker_id: parent.worker_id,
-      mode: "auto",
+      mode: "workspace-write",
     }),
     /exceeds parent mode/,
   );
@@ -161,8 +163,7 @@ it("launches sandboxed sessions by default and honors explicit launch overrides"
 it("starts Codex with only client-supplied MCP servers and no plugins", () => {
   const { command, args } = agentProfile("codex").command({}, { AGY_ACP_BIN: "agy" });
   assert.equal(command, "codex-acp");
-  assert.ok(args.includes("features.plugins=false"));
-  assert.ok(args.includes("features.multi_agent=false"));
+  assert.deepEqual(args, []);
 });
 
 it("explains missing Codex prerequisites before starting a session", async (t) => {
@@ -193,6 +194,18 @@ it("explains missing Codex prerequisites before starting a session", async (t) =
     assert.rejects(first, /ACP client closed/),
     assert.rejects(second, /install.*codex-acp/i),
   ]);
+  const adapter = path.join(dir, windows ? "codex-acp.cmd" : "codex-acp");
+  const reply = JSON.stringify({
+    jsonrpc: "2.0",
+    id: 1,
+    result: { agentInfo: { name: "@zed-industries/codex-acp", version: "0.16.0" } },
+  });
+  fs.writeFileSync(adapter, windows ? `@echo ${reply}\r\n` : `#!/bin/sh\necho '${reply}'\n`, {
+    mode: 0o700,
+  });
+  const incompatible = new AcpClient({ env, cwd: dir });
+  t.after(() => incompatible.close());
+  await assert.rejects(incompatible.ensureStarted(), /@agentclientprotocol\/codex-acp@2.18.0/);
 });
 
 it("keeps the Codex home but strips host bindings and Telra state from workers", (t) => {
@@ -203,13 +216,20 @@ it("keeps the Codex home but strips host bindings and Telra state from workers",
   assert.deepEqual(
     agentEnvironment({
       CODEX_HOME: "home",
+      CODEX_PATH: "other",
+      CODEX_CONFIG: "{}",
       CODEX_THREAD_ID: "thread",
       CODEX_MCP_PARENT_BINDING: "binding",
       CODEX_APP_TOOLS_PIPE_PATH: "pipe",
       TELRA_RUNTIME_DIR: "runtime",
       TELRA_STATE_DIR: "state",
     }),
-    { CODEX_HOME: "home" },
+    {
+      CODEX_HOME: "home",
+      CODEX_PATH: "codex",
+      INITIAL_AGENT_MODE: "read-only",
+      CODEX_CONFIG: JSON.stringify({ features: { plugins: false, multi_agent: false } }),
+    },
   );
 });
 
@@ -222,7 +242,9 @@ it("uses Codex's effort ID and preset labels, and ranks unknown presets as read-
   assert.equal(profile.configId("thought_level"), "reasoning_effort");
   const modes = [
     { value: "read-only", name: "Read Only" },
-    { value: "auto", name: "Default" },
+    { value: "workspace-write", name: "Workspace access" },
+    { value: "agent", name: "Auto review" },
+    { value: "agent-full-access", name: "Full access" },
   ];
   const result = readChoices({
     configOptions: [
@@ -233,5 +255,9 @@ it("uses Codex's effort ID and preset labels, and ranks unknown presets as read-
   assert.equal(result.thoughtLevel, "low");
   assert.deepEqual(result.choices?.mode, modes);
   assert.equal(getModePermissiveness("future"), getModePermissiveness("read-only"));
-  assert.ok(Number(getModePermissiveness("auto")) > Number(getModePermissiveness("future")));
+  assert.deepEqual(
+    modes.map(({ value }) => getModePermissiveness(value)),
+    [0, 1, 2, 3],
+  );
+  assert.equal(getModePermissiveness("auto"), 0);
 });

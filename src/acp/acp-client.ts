@@ -16,6 +16,10 @@ import { parseHost } from "../daemon/host.ts";
 import { DEFAULT_ACP_REQUEST_TIMEOUT_MS } from "../types.ts";
 import { VERSION } from "../version.ts";
 
+const CODEX_ADAPTER = "@agentclientprotocol/codex-acp";
+const CODEX_ADAPTER_VERSION = "2.18.0";
+const CODEX_INSTALL = `Install ${CODEX_ADAPTER}@${CODEX_ADAPTER_VERSION} and put its codex-acp on PATH to run Codex workers.`;
+
 function toAbortError(signal: AbortSignal, method: string): Error {
   const reason: unknown = signal.reason;
   if (reason instanceof Error) return reason;
@@ -27,7 +31,6 @@ export class AcpClient {
   private proc: ChildProcessWithoutNullStreams | null = null;
   private rl: readline.Interface | null = null;
   private nextId = 1;
-  private codexTurns = new Map<string, Promise<AcpPromptResult>>();
   private pending = new Map<
     string | number,
     {
@@ -129,14 +132,7 @@ export class AcpClient {
 
     proc.on("error", (err) => {
       const missingAdapter = checkCodex && (err as NodeJS.ErrnoException).code === "ENOENT";
-      this.rejectPendingForProcess(
-        proc,
-        missingAdapter
-          ? new Error(
-              "Install @zed-industries/codex-acp and put codex-acp on PATH to run Codex workers.",
-            )
-          : err,
-      );
+      this.rejectPendingForProcess(proc, missingAdapter ? new Error(CODEX_INSTALL) : err);
       if (this.proc === proc && proc.pid === undefined) {
         this.initialized = false;
         this.startPromise = null;
@@ -379,7 +375,7 @@ export class AcpClient {
   async initialize(options?: AcpRequestOptions): Promise<unknown> {
     const proc = this.proc;
     try {
-      const result = await this.request(
+      const result = await this.request<{ agentInfo?: { name?: string; version?: string } }>(
         "initialize",
         {
           protocolVersion: 1,
@@ -392,6 +388,15 @@ export class AcpClient {
         this.withDefaultTimeout(options),
       );
       if (proc !== null && this.proc === proc) {
+        if (
+          parseHost(process.env.TELRA_HOST) === "codex" &&
+          !this.options.command &&
+          (result?.agentInfo?.name !== CODEX_ADAPTER ||
+            result.agentInfo.version !== CODEX_ADAPTER_VERSION)
+        ) {
+          this.terminateProcess(proc);
+          throw new Error(`Incompatible Codex adapter. ${CODEX_INSTALL}`);
+        }
         this.initialized = true;
       }
       return result;
@@ -464,32 +469,28 @@ export class AcpClient {
   async prompt(params: { sessionId: string; text: string }): Promise<AcpPromptResult> {
     const { sessionId, text } = params;
     const input = { sessionId, prompt: [{ type: "text", text }] };
-    if (parseHost(process.env.TELRA_HOST) !== "codex") {
-      return this.request<AcpPromptResult>("session/prompt", input);
-    }
-    const prompt = this.request<AcpPromptResult>("session/prompt", input);
-    this.codexTurns.set(sessionId, prompt);
-    try {
-      return await prompt;
-    } finally {
-      if (this.codexTurns.get(sessionId) === prompt) this.codexTurns.delete(sessionId);
-    }
+    return this.request<AcpPromptResult>("session/prompt", input);
   }
 
-  /** codex-acp can absorb an explicit steer and reply only to the original prompt. */
-  async steerCodex({ sessionId, text }: { sessionId: string; text: string }) {
-    const turn = this.codexTurns.get(sessionId);
-    if (turn === undefined) return this.prompt({ sessionId, text });
-    const controller = new AbortController();
-    const input = { sessionId, prompt: [{ type: "text", text }] };
-    const steer = this.request<AcpPromptResult>("session/prompt", input, {
-      signal: controller.signal,
-    });
-    try {
-      return await Promise.race([turn, steer]);
-    } finally {
-      controller.abort();
-    }
+  /** An injected steer shares the running prompt. Only Telra owns an idle fallback. */
+  async steerCodex(
+    { sessionId, text }: { sessionId: string; text: string },
+    canPrompt: () => boolean,
+  ) {
+    const proc = this.proc;
+    const result = await this.request<{ outcome: string }>(
+      "_session/steering",
+      {
+        sessionId,
+        prompt: [{ type: "text", text }],
+        _meta: { steering: { idleBehavior: "promptRequired" } },
+      },
+      this.withDefaultTimeout(),
+    );
+    if (result.outcome === "injected") return {};
+    if (result.outcome !== "promptRequired") throw new Error("Codex could not steer the worker");
+    if (this.proc !== proc || !canPrompt()) return { stopReason: "cancelled" };
+    return this.prompt({ sessionId, text });
   }
 
   cancel(sessionId: string): void {

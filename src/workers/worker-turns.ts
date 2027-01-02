@@ -91,6 +91,7 @@ export class WorkerTurns {
         const stopReason = typeof res?.stopReason === "string" ? res.stopReason : "end_turn";
         worker.inFlightPrompts = Math.max(0, worker.inFlightPrompts - 1);
         if (worker.inFlightPrompts === 0) {
+          worker.mcpCalls.clear();
           const completedTurnText = worker.currentTurnText;
           const messagedThisTurn = new Set(worker.messagedRecipientsThisTurn);
           worker.messagedRecipientsThisTurn.clear();
@@ -121,6 +122,7 @@ export class WorkerTurns {
           text: message,
         });
         if (worker.inFlightPrompts === 0) {
+          worker.mcpCalls.clear();
           worker.messagedRecipientsThisTurn.clear();
           if (worker.currentTurnText.trim().length > 0) {
             worker.assistantChunks.push(worker.currentTurnText);
@@ -143,15 +145,15 @@ export class WorkerTurns {
   ): Promise<AcpPromptResult> {
     const { acp } = this.deps;
     const params = { sessionId: worker.sessionId, text };
-    const prompt = () => (steer ? steer(acp, params) : acp.prompt(params));
+    const cancellations = worker.cancellations;
+    const canPrompt = () =>
+      this.deps.registry.isActive(worker) && worker.cancellations === cancellations;
+    const prompt = () => (steer ? steer(acp, params, canPrompt) : acp.prompt(params));
     if (!worker.detached) return prompt();
 
-    const cancellations = worker.cancellations;
     return this.deps
       .resume(worker)
-      .then(() =>
-        worker.cancellations === cancellations ? prompt() : { stopReason: "cancelled" },
-      );
+      .then(() => (canPrompt() ? prompt() : { stopReason: "cancelled" }));
   }
 
   /** Records `prompt` as the user's and dispatches it, or `sentText` in its place. */
@@ -239,6 +241,7 @@ export class WorkerTurns {
         });
       });
       worker.cancellations = (worker.cancellations ?? 0) + 1;
+      worker.mcpCalls.clear();
       acp.cancel(worker.sessionId);
       this.deps.report.turnCancelled(worker);
       await settled;

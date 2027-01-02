@@ -38,6 +38,7 @@ export function workerFromSaved(saved: SavedWorker, events: WorkerEvent[]): Work
       pendingPermissions.map((p) => [String(p.requestId), { ...p, resolve: () => {} }]),
     ),
     permissionRules: [],
+    mcpCalls: new Map(),
     toolStates: new Map(toolStates),
     modifiedFiles: new Set(modifiedFiles),
     messagedRecipientsThisTurn: new Set(),

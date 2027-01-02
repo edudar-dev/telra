@@ -6,36 +6,55 @@ import { createManager, waitForStatus } from "../helpers/worker-test-utils.ts";
 
 const SERVER = "telra_bus_0123456789abcdef";
 
-it("recognizes only Codex tool approvals for the worker's own bus", (t) => {
+it("correlates a Codex approval only with a live tool call in the same session", async (t) => {
   process.env.TELRA_HOST = "codex";
   t.after(() => {
     delete process.env.TELRA_HOST;
   });
-  const request = {
-    mode: "form",
-    _meta: { codex_approval_kind: "mcp_tool_call" },
-    message: `Allow the ${SERVER} MCP server to run tool "post_message"?`,
-  };
-  const rawInput = { server_name: SERVER, id: "mcp_tool_call_approval_call_1", request };
-  const match = (input: unknown) =>
-    busToolOfPermission(
-      {
-        toolCall: { toolCallId: "call_1", title: "Approve MCP tool call", rawInput: input },
-      },
-      SERVER,
-    );
-  assert.equal(match(rawInput), "post_message");
-  assert.equal(match({ ...rawInput, server_name: "other" }), undefined);
-  assert.equal(match({ ...rawInput, id: "elicitation" }), undefined);
-  assert.equal(match({ ...rawInput, request: { ...request, _meta: {} } }), undefined);
+  const script = `
+    const lines = require("node:readline").createInterface({input: process.stdin});
+    const send = (msg) => console.log(JSON.stringify({jsonrpc:"2.0", ...msg}));
+    let turn;
+    lines.on("line", line => {
+      const {id, method, params, result} = JSON.parse(line);
+      if (result) {
+        send({id:turn, result:{stopReason:"end_turn"}});
+      } else if (method === "session/new") {
+        send({id, result:{sessionId:"s", server:params.mcpServers[0].name}});
+        global.server = params.mcpServers[0].name;
+      } else if (method === "session/prompt") {
+        turn = id;
+        const variant = params.prompt[0].text;
+        const toolCall = {toolCallId:"call", kind:"execute"};
+        const update = {...toolCall, sessionUpdate:"tool_call", status:"in_progress",
+          _meta:{is_mcp_tool_call:true}, rawInput:{server:global.server, tool:"post_message", arguments:{}}};
+        const sessionId = variant === "other session" ? "other" : "s";
+        send({method:"session/update", params:{sessionId, update}});
+        if (variant === "completed") {
+          send({method:"session/update", params:{sessionId, update:{...toolCall, sessionUpdate:"tool_call_update", status:"completed"}}});
+        }
+        send({id:"approval", method:"session/request_permission", params:{
+          sessionId:"s", toolCall:{...toolCall, status:"pending"},
+          _meta:{is_mcp_tool_approval:variant !== "unmarked"},
+          options:[{optionId:"allow_once", kind:"allow_once", name:"Allow"}]
+        }});
+      } else send({id, result:{}});
+    });
+  `;
+  const manager = createManager({ acpArgs: ["-e", script] });
+  t.after(() => manager.shutdown());
+  const { worker_id: id } = await manager.spawnWorker({ prompt: "bus" });
+  await waitForStatus(manager, id, "idle");
   assert.equal(
-    match({
-      ...rawInput,
-      request: { ...request, message: request.message.replace("post_message", "unknown") },
-    }),
-    undefined,
+    manager.pollEvents(id).events.find((e) => e.status === "auto_approved")?.title,
+    "telra_bus/post_message",
   );
-  assert.equal(match(mcpToolCall(SERVER, "post_message").rawInput), undefined);
+  for (const variant of ["other session", "completed", "unmarked"]) {
+    await manager.followUpWorker(id, variant);
+    await waitForStatus(manager, id, "needs_permission");
+    await manager.resolvePermission(id, "approval", "deny");
+    await waitForStatus(manager, id, "idle");
+  }
 });
 
 /** The `toolCall` agy acp 1.6.5 sends for an MCP tool call. */

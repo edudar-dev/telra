@@ -51,6 +51,7 @@ export function compactClosedWorker(worker: WorkerRecord): void {
       ]
     : [];
   worker.currentTurnText = "";
+  worker.mcpCalls.clear();
   worker.toolStates = new Map(
     Array.from(worker.toolStates)
       .slice(-MAX_CLOSED_WORKER_ENTRIES)
