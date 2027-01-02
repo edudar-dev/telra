@@ -6,6 +6,38 @@ import { createManager, waitForStatus } from "../helpers/worker-test-utils.ts";
 
 const SERVER = "telra_bus_0123456789abcdef";
 
+it("recognizes only Codex tool approvals for the worker's own bus", (t) => {
+  process.env.TELRA_HOST = "codex";
+  t.after(() => {
+    delete process.env.TELRA_HOST;
+  });
+  const request = {
+    mode: "form",
+    _meta: { codex_approval_kind: "mcp_tool_call" },
+    message: `Allow the ${SERVER} MCP server to run tool "post_message"?`,
+  };
+  const rawInput = { server_name: SERVER, id: "mcp_tool_call_approval_call_1", request };
+  const match = (input: unknown) =>
+    busToolOfPermission(
+      {
+        toolCall: { toolCallId: "call_1", title: "Approve MCP tool call", rawInput: input },
+      },
+      SERVER,
+    );
+  assert.equal(match(rawInput), "post_message");
+  assert.equal(match({ ...rawInput, server_name: "other" }), undefined);
+  assert.equal(match({ ...rawInput, id: "elicitation" }), undefined);
+  assert.equal(match({ ...rawInput, request: { ...request, _meta: {} } }), undefined);
+  assert.equal(
+    match({
+      ...rawInput,
+      request: { ...request, message: request.message.replace("post_message", "unknown") },
+    }),
+    undefined,
+  );
+  assert.equal(match(mcpToolCall(SERVER, "post_message").rawInput), undefined);
+});
+
 /** The `toolCall` agy acp 1.6.5 sends for an MCP tool call. */
 function mcpToolCall(serverName: string, toolName: string): Record<string, unknown> {
   const rawInput = { Arguments: {}, ServerName: serverName, ToolName: toolName };

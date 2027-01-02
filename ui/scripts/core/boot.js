@@ -96,6 +96,7 @@ els.promptInput.addEventListener("input", () => {
 });
 els.promptInput.addEventListener("click", () => updateMentionFromInput());
 els.promptInput.addEventListener("keydown", (e) => {
+  if (codexListOnly) return;
   if (state.mentionOpen && state.mentionItems.length > 0) {
     if (e.key === "ArrowDown") {
       e.preventDefault();

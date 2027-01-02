@@ -1,5 +1,5 @@
 function renderComposer(worker) {
-  const hideComposer = shouldHideComposer(worker);
+  const hideComposer = codexListOnly || shouldHideComposer(worker);
   els.composerWrap.style.display = hideComposer ? "none" : "";
   els.promptInput.disabled = hideComposer;
   if (hideComposer) {

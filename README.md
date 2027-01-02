@@ -199,19 +199,22 @@ hook injects. When the host names the calling conversation in a call's `_meta`
 
 The Codex plugin in this checkout uses `_meta.threadId` for both model and sidebar calls.
 It requires that ID on every call. The plugin registers a Telra side panel entry for the
-current thread. A new chat has a temporary ID until its first message. The sidebar uses
-`list_workers` because Codex can omit the UI extension required by `poll_events`.
+current thread. A new chat has a temporary ID until its first message. The sidebar falls
+back to `list_workers` when Codex omits the UI extension required by `poll_events`.
 The Codex sidebar uses host theme variables when supplied and falls back to system fonts
 and a neutral light or dark palette. It follows theme changes while the tab is open.
-Worker launches and desktop verification of opening and reopening the tab with the saved
-thread ID await [#348](https://github.com/edudar-dev/telra/issues/348).
+Codex workers require the `codex` CLI and `codex-acp` from `@zed-industries/codex-acp` on
+the desktop app's PATH. Sign in with `codex login`. The adapter embeds Codex core, disables
+plugin discovery for workers and receives each worker's own bus over ACP. Codex requires
+a prompt and defaults to `read-only`. Its presets in increasing order of access are
+`read-only`, `auto` and `full-access`. Unknown presets rank as read-only.
 
 - **`spawn_worker`** (`prompt`, `agent?`, `name?`, `cwd?`, `model?`, `thought_level?`,
   `mode?`): starts a worker and returns its `worker_id`, `name`, `session_id`, `status`
   and `warnings` without waiting for the turn to finish. `agent` prepends a role file to the
   prompt. A `name` already used by an open worker gets a `-2`, `-3` suffix. `model`,
-  `thought_level` and `mode` apply in that order; `mode` defaults to `auto`. Without a
-  `prompt`, it only shows the pane and lists workers.
+  `thought_level` and `mode` apply in that order. In Antigravity, `mode` defaults to
+  `auto` and omitting `prompt` only shows the pane and lists workers.
 - **`follow_up_worker`** (`worker_id`, `prompt`, `interrupt?`): sends another prompt
   without waiting for the reply. An idle worker starts a new turn and a running one is
   steered mid-turn, which fails while a permission request is open. With
@@ -287,7 +290,7 @@ So that a restricted worker cannot act through a less restricted one, `telra_bus
 `@name` handoffs enforce these rules. The main agent and the sidebar are not limited.
 
 - A child's `cwd` is its parent's or a directory below it, with symlinks followed.
-- A child's `mode` is not more permissive than its parent's. From least to most
+- A child's `mode` is not more permissive than its parent's. In Antigravity, from least to most
   permissive: `plan`, `default`, `accept-edits`, `auto`, `always-proceed`.
 - A worker follows up on, waits for and closes only its descendants: its children, their
   children and so on. It cannot follow up on one that has since been given a more permissive mode.
@@ -501,8 +504,6 @@ requests are not scanned. Dependabot proposes Actions and npm updates weekly.
 - `TELRA_HOST`: The plugin selects its host. Each host runs its own daemon and keeps its
   own saved workers. `telra-ctl` accepts `--host antigravity` or `--host codex` before
   or after the command, overriding the environment. The default is `antigravity`.
-  The Codex daemon uses `codex-acp` and a signed-in `codex` CLI. The Codex MCP server
-  still refuses launches until the thread-scoped launch path is enabled.
 
   | Host | Runtime (macOS/Linux) | Runtime (Windows) | Saved workers |
   | --- | --- | --- | --- |
