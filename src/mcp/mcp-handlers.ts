@@ -151,6 +151,11 @@ export async function handleToolCall(
     case "spawn_worker": {
       // Entrypoint launches may pass {} with no prompt; fall back gracefully to pane view.
       if (typeof args.prompt !== "string" || !args.prompt.trim()) {
+        if (host === "codex") {
+          return toolError({
+            error: { code: "INVALID_INPUT", message: "Codex workers require a non-empty prompt." },
+          });
+        }
         const focusParam = conversationId ? "&focus=1" : "";
         const res = await daemonHttpRequest<PaneSummaryResult>(
           info,

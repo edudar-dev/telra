@@ -139,6 +139,8 @@ it("uses the calling thread for the pane, launches and sidebar", async (t) => {
         conversation_id: wConvA.conversation_id,
       }),
       call(8, "spawn_worker", "other", { prompt: "hello", mode: "plan" }),
+      call(9, "spawn_worker", "other", { prompt: "" }),
+      call(10, "spawn_worker", "other", { prompt: " \t " }),
     ],
     { TELRA_HOST: "codex", TELRA_RUNTIME_DIR: runtimeDir, ANTIGRAVITY_CONVERSATION_ID: "other" },
   );
@@ -167,5 +169,10 @@ it("uses the calling thread for the pane, launches and sidebar", async (t) => {
   assert.equal(daemon.manager.listWorkers("new")[0]?.mode, "read-only");
   assert.equal(result(8).isError, true);
   assert.equal(result(8).structuredContent, undefined);
+  for (const id of [9, 10]) {
+    assert.equal(result(id).isError, true);
+    assert.match(result(id).content[0]?.text ?? "", /INVALID_INPUT.*prompt/);
+    assert.equal(result(id).structuredContent, undefined);
+  }
   assert.equal(daemon.manager.listWorkers("other").length, 0);
 });
