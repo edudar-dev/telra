@@ -1,6 +1,7 @@
 // Running a planned spawn: the ACP session, the worker record, cancellation and rollback.
 
 import { readChoices } from "../acp/session-choices.ts";
+import { parseHost } from "../daemon/host.ts";
 import crypto from "node:crypto";
 import type { AcpClient } from "../acp/acp-client.ts";
 import type { AcpMcpServerHttp } from "../acp/acp-messages.ts";
@@ -71,8 +72,29 @@ export async function runSpawn(
   }
 
   let sessionRes: { sessionId: string; [key: string]: unknown };
+  const { pid } = acp;
+  const closeUnregistered = (sessionId: string) => {
+    if (sessionId && acp.pid === pid) acp.closeSession(sessionId);
+  };
   try {
-    sessionRes = await acp.newSession({ cwd, mcpServers }, signal ? { signal } : undefined);
+    if (signal && parseHost(process.env.TELRA_HOST) === "codex") {
+      // Keep the adapter's reply observable after caller cancellation so the
+      // new session can be released even when the caller has already gone.
+      const pending = acp.newSession({ cwd, mcpServers });
+      sessionRes = await raceWithAbort(pending, signal).catch((error) => {
+        if (signal.aborted) {
+          void pending.then(
+            ({ sessionId }) => closeUnregistered(sessionId),
+            () => {
+              // A failed session/new acquired no session.
+            },
+          );
+        }
+        throw error;
+      });
+    } else {
+      sessionRes = await acp.newSession({ cwd, mcpServers }, signal ? { signal } : undefined);
+    }
   } catch (err) {
     loopbackMcp()?.unregisterWorker(workerId);
     if (signal?.aborted) {
@@ -84,6 +106,7 @@ export async function runSpawn(
     const currentParent = registry.workers.get(parentWorkerId);
     if (!currentParent || currentParent.status === "closed") {
       loopbackMcp()?.unregisterWorker(workerId);
+      closeUnregistered(sessionRes.sessionId);
       throw new WorkerError(
         "WORKER_CLOSED",
         `Parent worker was closed while spawning child: ${parentWorkerId}`,
@@ -94,6 +117,7 @@ export async function runSpawn(
   }
   if (signal?.aborted) {
     loopbackMcp()?.unregisterWorker(workerId);
+    closeUnregistered(sessionRes.sessionId);
     throw createSpawnCancelledError(signal);
   }
   const sessionId = sessionRes.sessionId;

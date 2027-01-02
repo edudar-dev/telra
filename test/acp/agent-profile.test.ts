@@ -11,6 +11,37 @@ import { getModePermissiveness } from "../../src/workers/worker-limits.ts";
 import { createManager, waitForStatus } from "../helpers/worker-test-utils.ts";
 import { once } from "node:events";
 
+it("releases a child session returned after the parent closes", async (t) => {
+  process.env.TELRA_HOST = "codex";
+  t.after(() => {
+    delete process.env.TELRA_HOST;
+  });
+  const manager = createManager();
+  t.after(() => manager.shutdown());
+  const parent = await manager.spawnWorker({ prompt: "parent" });
+  const closed = t.mock.method(AcpClient.prototype, "closeSession");
+  const newSession = t.mock.method(AcpClient.prototype, "newSession", async () => {
+    await manager.closeWorker(parent.worker_id);
+    return { sessionId: "child" };
+  });
+  await assert.rejects(
+    manager.spawnWorker({ prompt: "child", parent_worker_id: parent.worker_id }),
+    /Parent worker was closed/,
+  );
+  assert.deepEqual(
+    closed.mock.calls.map((c) => c.arguments[0]),
+    [parent.session_id, "child"],
+  );
+  newSession.mock.restore();
+  const controller = new AbortController();
+  t.mock.method(AcpClient.prototype, "newSession", async () => {
+    controller.abort();
+    return { sessionId: "late" };
+  });
+  await assert.rejects(manager.spawnWorker({ prompt: "cancel" }, { signal: controller.signal }));
+  assert.equal(closed.mock.calls.at(-1)?.arguments[0], "late");
+});
+
 it("keeps a replacement prompt running when the cancelled prompt settles late", async (t) => {
   process.env.TELRA_HOST = "codex";
   t.after(() => {
