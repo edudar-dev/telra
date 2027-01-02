@@ -91,6 +91,18 @@ it("opens the sidebar with the tools Codex advertises without the UI extension",
   }
   const bar = sidebar.elementsById.get("configBar") as { style: { display: string } };
   assert.equal(bar.style.display, "none");
+  const closed = createSidebarHarness({ html: resource.contents[0]?.text });
+  await closed.answerInit({ hostContext: {}, hostCapabilities: {} });
+  const late = closed.toolCalls("poll_events")[0];
+  assert.ok(late);
+  closed.sendFromHost({ jsonrpc: "2.0", id: 100, method: "ui/resource-teardown" });
+  closed.sendFromHost({
+    jsonrpc: "2.0",
+    id: late.id,
+    error: { code: -32602, message: "Unknown tool: poll_events" },
+  });
+  await closed.flush();
+  assert.equal(closed.toolCalls("list_workers").length, 0);
 });
 
 it("advertises exactly one Codex thread entrypoint", async () => {

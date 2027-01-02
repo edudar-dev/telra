@@ -357,6 +357,7 @@ async function fetchWorkers(conversationId) {
   try {
     return await callServerTool("poll_events", args);
   } catch (error) {
+    if (tornDown) return;
     if (!/Unknown tool: poll_events/i.test(error.message)) throw error;
     codexListOnly = true;
     return callServerTool("list_workers", scope);
