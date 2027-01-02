@@ -151,7 +151,8 @@ export class WorkerTurns {
     const cancellations = worker.cancellations;
     const canPrompt = () =>
       this.deps.registry.isActive(worker) && worker.cancellations === cancellations;
-    const beginFallback = () => {
+    const beginFallback = async () => {
+      if (!canPrompt()) return { stopReason: "cancelled" };
       const previous = this.codexPrompts.get(worker);
       const next = Promise.resolve(previous).then((result) => {
         if (!canPrompt()) return { stopReason: "cancelled" };
@@ -162,7 +163,16 @@ export class WorkerTurns {
       return next;
     };
     const prompt = () => {
-      if (steer) return steer(acp, params, beginFallback);
+      if (steer) {
+        const original = this.codexPrompts.get(worker);
+        return steer(acp, params, beginFallback).then((result) => {
+          if (result.outcome !== "injected") return result;
+          // Acknowledging the injection says nothing about the turn's outcome.
+          // A replacement prompt may have started after an interrupt timed out.
+          const turn = canPrompt() ? this.codexPrompts.get(worker) : original;
+          return turn ?? result;
+        });
+      }
       const turn = acp.prompt(params);
       if (agentProfile().defaultMode === "read-only") this.codexPrompts.set(worker, turn);
       return turn;

@@ -487,7 +487,7 @@ export class AcpClient {
       },
       this.withDefaultTimeout(),
     );
-    if (result.outcome === "injected") return {};
+    if (result.outcome === "injected") return result;
     if (result.outcome !== "promptRequired") throw new Error("Codex could not steer the worker");
     if (this.proc !== proc) return { stopReason: "cancelled" };
     return beginFallback();

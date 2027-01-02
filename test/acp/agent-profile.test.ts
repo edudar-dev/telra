@@ -157,6 +157,41 @@ it("injects a Codex steer without creating a second prompt", async (t) => {
   assert.equal(manager.listWorkers().find((w) => w.worker_id === id)?.status, "closed");
 });
 
+it("keeps cancelled and failed Codex output out of main regardless of steer reply order", async (t) => {
+  process.env.TELRA_HOST = "codex";
+  t.after(() => {
+    delete process.env.TELRA_HOST;
+  });
+  const script = `
+    const lines = require("node:readline").createInterface({input: process.stdin});
+    let turn;
+    const send = msg => console.log(JSON.stringify({jsonrpc:"2.0", ...msg}));
+    lines.on("line", line => {
+      const {id, method, params} = JSON.parse(line);
+      if (method === "session/prompt") {
+        turn = id;
+        const update = {sessionUpdate:"agent_message_chunk", content:{type:"text", text:"@main partial"}};
+        send({method:"session/update", params:{sessionId:"s", update}});
+      } else if (method === "_session/steering") {
+        const ack = {id, result:{outcome:"injected"}};
+        const failure = params.prompt[0].text === "failed";
+        const end = failure ? {id:turn, error:{code:-32603,message:"failed"}} :
+          {id:turn,result:{stopReason:"cancelled"}};
+        if (params.prompt[0].text === "early") { send(ack); send(end); }
+        else { send(end); send(ack); }
+      } else send({id, result:{sessionId:"s"}});
+    });
+  `;
+  const manager = createManager({ acpArgs: ["-e", script] });
+  t.after(() => manager.shutdown());
+  for (const order of ["early", "late", "failed"]) {
+    const { worker_id: id } = await manager.spawnWorker({ prompt: "first" });
+    await manager.steerWorker(id, order);
+    await waitForStatus(manager, id, order === "failed" ? "error" : "idle");
+    assert.deepEqual(manager.getMainMessages(), []);
+  }
+});
+
 it("keeps answers distinct when two Codex steers reach an idle session", async (t) => {
   process.env.TELRA_HOST = "codex";
   t.after(() => {
