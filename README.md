@@ -199,7 +199,9 @@ hook injects. When the host names the calling conversation in a call's `_meta`
 
 The Codex plugin in this checkout uses `_meta.threadId` for both model and sidebar calls.
 It requires that ID on every call. The plugin registers a Telra side panel entry for the
-current thread. A new chat has a temporary ID until its first message. The sidebar falls
+current thread. Its pane tool embeds monochrome icons for light and dark themes so Codex
+can display them offline. The plugin listing keeps the colored logo.
+A new chat has a temporary ID until its first message. The sidebar falls
 back to `list_workers` when Codex omits the UI extension required by `poll_events`.
 The Codex sidebar uses host theme variables when supplied and falls back to system fonts
 and a neutral light or dark palette. It follows theme changes while the tab is open.

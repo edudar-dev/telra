@@ -45,6 +45,13 @@ export interface ToolAnnotations {
 
 export interface ToolDefinition {
   name: string;
+  /** MCP selects the icon matching the host theme. */
+  icons?: readonly {
+    theme: "light" | "dark";
+    src: string;
+    mimeType: string;
+    sizes: readonly string[];
+  }[];
   title?: string;
   description: string;
   inputSchema: ToolInputSchema;

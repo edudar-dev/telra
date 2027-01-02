@@ -352,6 +352,25 @@ export const TOOLS: ToolDefinition[] = [
   },
 ];
 
+/** Keep the links legible at tab size without the plugin listing's colored tile. */
+function paneIcon(theme: "light" | "dark") {
+  const ink = theme === "light" ? "#000" : "#fff";
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="${ink}">
+    <path d="M7.5 6.5 9 5.8 M6 11.5 9.2 15 M12 8v6 M18 11.5 14.8 15"
+      stroke="${ink}" stroke-width="1.7"/>
+    <circle cx="4" cy="8.5" r="2.25"/>
+    <circle cx="12" cy="4.5" r="2.25"/>
+    <circle cx="20" cy="8.5" r="2.25"/>
+    <circle cx="12" cy="18.5" r="3.5"/>
+  </svg>`;
+  return {
+    theme,
+    src: `data:image/svg+xml;base64,${Buffer.from(svg).toString("base64")}`,
+    mimeType: "image/svg+xml",
+    sizes: ["any"],
+  };
+}
+
 const CODEX_TOOLS = TOOLS.map((tool) => {
   if (tool.name === "spawn_worker" || tool.name === "set_worker_config") {
     const properties = {
@@ -363,6 +382,7 @@ const CODEX_TOOLS = TOOLS.map((tool) => {
   if (tool.name === "open_workers_pane") {
     return {
       ...tool,
+      icons: [paneIcon("light"), paneIcon("dark")],
       _meta: { ui: PANE_META.ui, "openai/ui": { entrypoints: [{ type: "thread" }] } },
     };
   }
