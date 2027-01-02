@@ -41,6 +41,7 @@ export class AcpClient {
   private startPromise: Promise<void> | null = null;
   private options: AcpClientOptions;
   private closed = false;
+  private startGeneration = 0;
 
   constructor(options: AcpClientOptions = {}) {
     this.options = options;
@@ -86,8 +87,9 @@ export class AcpClient {
     const env = agentEnvironment(this.options.env ?? process.env);
     const checkCodex = host === "codex" && !this.options.command;
     if (checkCodex) {
+      const generation = this.startGeneration;
       await checkCodexLogin(env, this.options.cwd);
-      if (this.closed) throw new Error("ACP client closed");
+      if (generation !== this.startGeneration) throw new Error("ACP client closed");
     }
     const target = resolveSpawnCommand(command, args, { env });
     const proc = spawn(target.command, target.args, {
@@ -502,6 +504,7 @@ export class AcpClient {
   }
 
   async close(): Promise<void> {
+    this.startGeneration += 1;
     this.closed = true;
     const proc = this.proc;
     this.proc = null;
