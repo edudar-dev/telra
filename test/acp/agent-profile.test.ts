@@ -10,6 +10,31 @@ import { readChoices } from "../../src/acp/session-choices.ts";
 import { getModePermissiveness } from "../../src/workers/worker-limits.ts";
 import { createManager, waitForStatus } from "../helpers/worker-test-utils.ts";
 import { once } from "node:events";
+import { MemoryWorkerStore } from "../helpers/memory-worker-store.ts";
+
+it("releases a Codex session acquired while its restored worker closes", async (t) => {
+  process.env.TELRA_HOST = "codex";
+  t.after(() => {
+    delete process.env.TELRA_HOST;
+  });
+  const store = new MemoryWorkerStore();
+  const before = createManager({ store });
+  const worker = await before.spawnWorker({ prompt: "first" });
+  await before.shutdown();
+  const manager = createManager({ store });
+  t.after(() => manager.shutdown());
+  await manager.start();
+  const closed = t.mock.method(AcpClient.prototype, "closeSession");
+  t.mock.method(AcpClient.prototype, "resumeSession", async () => {
+    await manager.closeWorker(worker.worker_id);
+    return {};
+  });
+  await assert.rejects(manager.setWorkerConfig(worker.worker_id, { model: "next" }), /closed/i);
+  assert.deepEqual(
+    closed.mock.calls.map((c) => c.arguments[0]),
+    [worker.session_id],
+  );
+});
 
 it("releases a child session returned after the parent closes", async (t) => {
   process.env.TELRA_HOST = "codex";

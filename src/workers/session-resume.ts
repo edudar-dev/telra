@@ -52,12 +52,14 @@ export class SessionResume {
       });
     }
 
+    let attached = false;
     try {
       const response = await acp.resumeSession({
         sessionId: worker.sessionId,
         cwd: worker.cwd,
         mcpServers,
       });
+      attached = true;
       assertWorkerOpen(worker);
       worker.choices = readChoices(response).choices;
       // A mode that cannot be set again fails the resume: the default may allow more.
@@ -72,6 +74,7 @@ export class SessionResume {
       if (acp.pid !== pid) throw new Error("ACP process exited while resuming the session");
     } catch (err) {
       bus?.unregisterWorker(worker.workerId);
+      if (attached && acp.pid === pid) acp.closeSession(worker.sessionId);
       throw err;
     }
     worker.detached = false;
