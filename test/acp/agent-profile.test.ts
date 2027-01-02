@@ -157,7 +157,7 @@ it("injects a Codex steer without creating a second prompt", async (t) => {
   assert.equal(manager.listWorkers().find((w) => w.worker_id === id)?.status, "closed");
 });
 
-it("keeps answers distinct when a Codex steer reaches an idle session", async (t) => {
+it("keeps answers distinct when two Codex steers reach an idle session", async (t) => {
   process.env.TELRA_HOST = "codex";
   t.after(() => {
     delete process.env.TELRA_HOST;
@@ -165,6 +165,7 @@ it("keeps answers distinct when a Codex steer reaches an idle session", async (t
   const script = `
     const lines = require("node:readline").createInterface({input: process.stdin});
     let first;
+    let steering = 0;
     const send = msg => console.log(JSON.stringify({jsonrpc:"2.0", ...msg}));
     lines.on("line", line => {
       const {id, method, params} = JSON.parse(line);
@@ -174,20 +175,30 @@ it("keeps answers distinct when a Codex steer reaches an idle session", async (t
         if (!first) first = id;
         else send({id, result:{stopReason:"end_turn"}});
       } else if (method === "_session/steering") {
-        send({id:first, result:{stopReason:"end_turn"}});
+        if (!steering++) send({id:first, result:{stopReason:"end_turn"}});
         send({id, result:{outcome:"promptRequired"}});
       } else send({id, result:{sessionId:"s"}});
     });
   `;
   const manager = createManager({ acpArgs: ["-e", script] });
   t.after(() => manager.shutdown());
-  const { worker_id: id } = await manager.spawnWorker({ prompt: "first" });
-  await manager.steerWorker(id, "second");
+  const { worker_id: id } = await manager.spawnWorker({ prompt: "@main first" });
+  const states: string[] = [];
+  manager.on("worker_status", (_, state) => states.push(state));
+  await Promise.all([manager.steerWorker(id, "second"), manager.steerWorker(id, "third")]);
   await waitForStatus(manager, id, "idle");
-  assert.equal(manager.getWorkerResult(id).final_message, "second");
+  assert.deepEqual(
+    states.filter((state) => state === "idle"),
+    ["idle"],
+  );
+  assert.equal(manager.getWorkerResult(id).final_message, "third");
   assert.equal(
     manager.getWorkerResult(id, undefined, undefined, true).final_message,
-    "first\n\nsecond",
+    "@main first\n\nsecond\n\nthird",
+  );
+  assert.deepEqual(
+    manager.getMainMessages().map((m) => m.body),
+    ["@main first"],
   );
 });
 

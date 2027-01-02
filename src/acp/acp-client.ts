@@ -475,7 +475,7 @@ export class AcpClient {
   /** An injected steer shares the running prompt. Only Telra owns an idle fallback. */
   async steerCodex(
     { sessionId, text }: { sessionId: string; text: string },
-    beginFallback: () => boolean,
+    beginFallback: () => Promise<AcpPromptResult>,
   ) {
     const proc = this.proc;
     const result = await this.request<{ outcome: string }>(
@@ -489,8 +489,8 @@ export class AcpClient {
     );
     if (result.outcome === "injected") return {};
     if (result.outcome !== "promptRequired") throw new Error("Codex could not steer the worker");
-    if (this.proc !== proc || !beginFallback()) return { stopReason: "cancelled" };
-    return this.prompt({ sessionId, text });
+    if (this.proc !== proc) return { stopReason: "cancelled" };
+    return beginFallback();
   }
 
   cancel(sessionId: string): void {

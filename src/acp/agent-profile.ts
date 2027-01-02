@@ -2,7 +2,7 @@
 import { type Host, parseHost } from "../daemon/host.ts";
 import { codexPermissionCall } from "./codex-approval.ts";
 import type { AcpClient } from "./acp-client.ts";
-import type { AcpClientOptions, AcpRequestOptions } from "./acp-messages.ts";
+import type { AcpClientOptions, AcpPromptResult, AcpRequestOptions } from "./acp-messages.ts";
 
 export const CONFIG_OPTION_ORDER = ["model", "thought_level", "mode"] as const;
 export type ConfigOptionKey = (typeof CONFIG_OPTION_ORDER)[number];
@@ -114,7 +114,11 @@ const codex = {
   modeRanks: { "read-only": 0, "workspace-write": 1, agent: 2, "agent-full-access": 3 },
   defaultMode: "read-only" as const,
 
-  steer(acp: AcpClient, params: { sessionId: string; text: string }, beginFallback: () => boolean) {
+  steer(
+    acp: AcpClient,
+    params: { sessionId: string; text: string },
+    beginFallback: () => Promise<AcpPromptResult>,
+  ) {
     return acp.steerCodex(params, beginFallback);
   },
 
